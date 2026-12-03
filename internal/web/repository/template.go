@@ -91,7 +91,7 @@ func (r *TemplateRepository) GetByName(name string) (*models.Template, error) {
 }
 
 // List returns templates with optional filtering
-func (r *TemplateRepository) List(filter models.TemplateListFilter) ([]models.TemplateWithStatus, int, error) {
+func (r *TemplateRepository) List(filter models.TemplateListFilter) ([]models.Template, int, error) {
 	// Count total
 	countQuery := "SELECT COUNT(*) FROM templates WHERE 1=1"
 	args := []any{}
@@ -112,17 +112,8 @@ func (r *TemplateRepository) List(filter models.TemplateListFilter) ([]models.Te
 
 	// Get templates
 	query := `
-		SELECT t.id, t.name, t.description, t.subject, t.preheader, t.html, t.text, t.variables, t.folder, t.current_version, t.use_blocks, t.container_radius, t.container_transparent, t.container_width, t.container_padding_v, t.container_padding_h, t.page_background, t.container_radius_top, t.container_radius_bottom, t.created_at, t.updated_at,
-			COALESCE(d.deployed_count, 0) as deployed_count,
-			COALESCE(d.out_of_sync_count, 0) as out_of_sync_count
+		SELECT t.id, t.name, t.description, t.subject, t.preheader, t.html, t.text, t.variables, t.folder, t.current_version, t.use_blocks, t.container_radius, t.container_transparent, t.container_width, t.container_padding_v, t.container_padding_h, t.page_background, t.container_radius_top, t.container_radius_bottom, t.created_at, t.updated_at
 		FROM templates t
-		LEFT JOIN (
-			SELECT template_id,
-				COUNT(*) as deployed_count,
-				SUM(CASE WHEN deployed_version < (SELECT current_version FROM templates WHERE id = template_id) THEN 1 ELSE 0 END) as out_of_sync_count
-			FROM template_deployments
-			GROUP BY template_id
-		) d ON t.id = d.template_id
 		WHERE 1=1`
 
 	args = []any{}
@@ -152,25 +143,15 @@ func (r *TemplateRepository) List(filter models.TemplateListFilter) ([]models.Te
 	}
 	defer rows.Close()
 
-	templates := []models.TemplateWithStatus{}
+	templates := []models.Template{}
 	for rows.Next() {
-		var t models.TemplateWithStatus
+		var t models.Template
 		err := rows.Scan(
 			&t.ID, &t.Name, &t.Description, &t.Subject, &t.Preheader, &t.HTML, &t.Text,
 			&t.Variables, &t.Folder, &t.CurrentVersion, &t.UseBlocks, &t.ContainerRadius, &t.ContainerTransparent, &t.ContainerWidth, &t.ContainerPaddingV, &t.ContainerPaddingH, &t.PageBackground, &t.ContainerRadiusTop, &t.ContainerRadiusBottom, &t.CreatedAt, &t.UpdatedAt,
-			&t.DeployedCount, &t.OutOfSyncCount,
 		)
 		if err != nil {
 			return nil, 0, err
-		}
-
-		// Determine status
-		if t.DeployedCount == 0 {
-			t.Status = "draft"
-		} else if t.OutOfSyncCount > 0 {
-			t.Status = "out-of-sync"
-		} else {
-			t.Status = "deployed"
 		}
 
 		templates = append(templates, t)

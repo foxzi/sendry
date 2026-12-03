@@ -60,14 +60,6 @@ type TemplateDeployment struct {
 	DeployedAt      time.Time `json:"deployed_at"`
 }
 
-// TemplateWithStatus includes deployment status info
-type TemplateWithStatus struct {
-	Template
-	DeployedCount  int    `json:"deployed_count"`
-	OutOfSyncCount int    `json:"out_of_sync_count"`
-	Status         string `json:"status"` // draft, deployed, out-of-sync
-}
-
 // TemplateListFilter for filtering template list
 type TemplateListFilter struct {
 	Search string

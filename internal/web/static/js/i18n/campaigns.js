@@ -2,9 +2,8 @@
 I18n.register({
     en: {
         'cmp.overview': 'Overview',
-        'cmp.view_all': 'View all',
         'cmp.active_runs': 'Active runs',
-        'cmp.servers_status': 'Servers Status',
+        'cmp.servers_status': 'Servers status',
         'cmp.all_servers': 'All servers',
         'cmp.env': 'Env',
         'cmp.queue': 'Queue',
@@ -385,7 +384,6 @@ I18n.register({
     },
     ru: {
         'cmp.overview': 'Обзор',
-        'cmp.view_all': 'Показать все',
         'cmp.active_runs': 'Активные запуски',
         'cmp.servers_status': 'Состояние серверов',
         'cmp.all_servers': 'Все серверы',

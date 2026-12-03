@@ -837,7 +837,8 @@ body {
     font-size: 1.375rem;
     font-weight: 600;
     line-height: 1.3;
-    color: var(--primary);
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
 }
 
 .stat-label {
@@ -853,6 +854,23 @@ body {
 
 .stat-link {
     font-size: 0.875rem;
+}
+
+/* A stat card that is itself the link to its list */
+.stat-card-link {
+    display: block;
+    color: inherit;
+    transition: border-color 0.15s ease;
+}
+
+.stat-card-link:hover {
+    text-decoration: none;
+    border-color: color-mix(in srgb, var(--text) 24%, transparent);
+}
+
+.stat-card-link:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
 }
 
 /* Cards and card grids stacked in the page flow keep a gap; margins
@@ -2298,7 +2316,8 @@ td.actions form {
 }
 
 /* Tracking: numbers, long URLs, click map */
-.table td.num {
+.table td.num,
+.table th.num {
     text-align: right;
     font-variant-numeric: tabular-nums;
 }

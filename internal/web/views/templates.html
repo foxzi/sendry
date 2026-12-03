@@ -32,7 +32,6 @@
                     <th data-i18n="name">Name</th>
                     <th data-i18n="tpl.folder">Folder</th>
                     <th data-i18n="tpl.version">Version</th>
-                    <th data-i18n="status">Status</th>
                     <th data-i18n="common.updated">Updated</th>
                     <th data-i18n="actions">Actions</th>
                 </tr>
@@ -54,15 +53,6 @@
                         {{end}}
                     </td>
                     <td>v{{.CurrentVersion}}</td>
-                    <td>
-                        {{if eq .Status "draft"}}
-                        <span class="badge badge-secondary" data-i18n="tpl.badge_draft">Draft</span>
-                        {{else if eq .Status "deployed"}}
-                        <span class="badge badge-success"><span data-i18n="tpl.badge_deployed">Deployed</span> ({{.DeployedCount}})</span>
-                        {{else if eq .Status "out-of-sync"}}
-                        <span class="badge badge-warning"><span data-i18n="tpl.badge_out_of_sync">Out of Sync</span> ({{.OutOfSyncCount}}/{{.DeployedCount}})</span>
-                        {{end}}
-                    </td>
                     <td class="nowrap">{{.UpdatedAt.Format "2006-01-02 15:04"}}</td>
                     <td class="actions">
                         <a href="/templates/{{.ID}}/builder" class="btn btn-sm" data-i18n="edit">Edit</a>
