@@ -69,9 +69,7 @@
             </select>
             {{end}}
             <button type="submit" class="btn" data-i18n="filter">Filter</button>
-            {{if or .Search .Status .Tag}}
-            <a href="/recipients/{{.List.ID}}" class="btn btn-secondary" data-i18n="common.clear">Clear</a>
-            {{end}}
+            <a href="/recipients/{{.List.ID}}" class="btn btn-secondary filter-clear{{if not (or .Search .Status .Tag)}} is-idle{{end}}"{{if not (or .Search .Status .Tag)}} aria-hidden="true" tabindex="-1"{{end}} data-i18n="common.clear">Clear</a>
         </form>
     </div>
     <div class="card-body">

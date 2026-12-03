@@ -20,9 +20,7 @@
                 <option value="cancelled" {{if eq .Status "cancelled"}}selected{{end}} data-i18n="cmp.opt_cancelled">Cancelled</option>
             </select>
             <button type="submit" class="btn" data-i18n="filter">Filter</button>
-            {{if .Status}}
-            <a href="/jobs" class="btn btn-secondary" data-i18n="common.clear">Clear</a>
-            {{end}}
+            <a href="/jobs" class="btn btn-secondary filter-clear{{if not .Status}} is-idle{{end}}"{{if not .Status}} aria-hidden="true" tabindex="-1"{{end}} data-i18n="common.clear">Clear</a>
         </form>
     </div>
     <div class="card-body">

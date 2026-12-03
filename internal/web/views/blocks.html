@@ -51,9 +51,7 @@
                 {{end}}
             </select>
             <button type="submit" class="btn" data-i18n="filter">Filter</button>
-            {{if or .Search .Category}}
-            <a href="/blocks" class="btn btn-secondary" data-i18n="common.clear">Clear</a>
-            {{end}}
+            <a href="/blocks" class="btn btn-secondary filter-clear{{if not (or .Search .Category)}} is-idle{{end}}"{{if not (or .Search .Category)}} aria-hidden="true" tabindex="-1"{{end}} data-i18n="common.clear">Clear</a>
         </form>
         <a href="/blocks/new" class="btn btn-primary" data-i18n="tpl.new_block">New Block</a>
     </div>
