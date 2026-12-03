@@ -24,11 +24,18 @@ type Send struct {
 	CreatedAt    time.Time  `json:"created_at"`
 	SentAt       *time.Time `json:"sent_at,omitempty"`
 	ClientIP     string     `json:"client_ip,omitempty"`
+	Kind         string     `json:"kind"`                // api or test
 	OpenedAt     *time.Time `json:"opened_at,omitempty"` // first non-machine open
 	OpenCount    int        `json:"open_count"`
 	ClickedAt    *time.Time `json:"clicked_at,omitempty"` // first non-machine click
 	ClickCount   int        `json:"click_count"`
 }
+
+// Send kinds: how the email got to the MTA
+const (
+	SendKindAPI  = "api"  // through the panel API
+	SendKindTest = "test" // a test email sent from the panel
+)
 
 // SendStatus constants
 const (
@@ -45,6 +52,7 @@ type SendFilter struct {
 	SenderDomain string
 	ServerName   string
 	TemplateID   string
+	Kind         string // "", api or test
 	FromDate     *time.Time
 	ToDate       *time.Time
 	Search       string // Search in from/to/subject

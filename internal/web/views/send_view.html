@@ -1,7 +1,7 @@
 {{define "content"}}
 <div class="page-header">
     <div class="page-header-left">
-        <a href="/sends" class="btn btn-secondary" data-i18n="cmp.back_to_sends">&larr; Back to API sends</a>
+        <a href="/sends" class="btn btn-secondary" data-i18n="cmp.back_to_sends">&larr; Back to sends</a>
         <h1 data-i18n="cmp.send_details">Send Details</h1>
     </div>
 </div>
@@ -18,6 +18,7 @@
             {{else}}
             <span class="badge badge-scheduled" data-i18n="status.{{.Send.Status}}">{{.Send.Status}}</span>
             {{end}}
+            {{if eq .Send.Kind "test"}}<span class="badge badge-draft" data-i18n="cmp.kind_test_badge">test</span>{{end}}
             {{.Send.Subject}}
         </h2>
     </div>

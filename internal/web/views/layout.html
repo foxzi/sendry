@@ -83,7 +83,7 @@
             </a>
             <a href="/sends" class="nav-item{{if eq $section "sends"}} active{{end}}"{{if eq $section "sends"}} aria-current="page"{{end}}>
                 <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg>
-                <span class="nav-label" data-i18n="nav.sends">API sends</span>
+                <span class="nav-label" data-i18n="nav.sends">Sends</span>
             </a>
             <div class="nav-group-label" data-i18n="nav.group_system">System</div>
             <div class="nav-section{{if eq $section "infra"}} current open{{end}}" data-section="infra">
@@ -192,7 +192,7 @@
             <a href="/settings/tracking" class="subnav-item{{if eq .Active "tracking"}} active{{end}}"{{if eq .Active "tracking"}} aria-current="page"{{end}}><span data-i18n="sub.tracking">Tracking</span></a>
             <a href="/settings/audit" class="subnav-item{{if eq .Active "audit"}} active{{end}}"{{if eq .Active "audit"}} aria-current="page"{{end}}><span data-i18n="sub.audit">Audit log</span></a>
             {{else}}
-            {{if eq $section "overview"}}<span class="subnav-title" data-i18n="nav.overview">Overview</span>{{else if eq $section "audience"}}<span class="subnav-title" data-i18n="nav.audience">Audience</span>{{else if eq $section "sends"}}<span class="subnav-title" data-i18n="nav.sends">API sends</span>{{end}}
+            {{if eq $section "overview"}}<span class="subnav-title" data-i18n="nav.overview">Overview</span>{{else if eq $section "audience"}}<span class="subnav-title" data-i18n="nav.audience">Audience</span>{{else if eq $section "sends"}}<span class="subnav-title" data-i18n="nav.sends">Sends</span>{{end}}
             {{end}}
             </nav>
             <div class="topbar-end">

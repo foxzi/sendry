@@ -159,7 +159,7 @@ func (h *Handlers) SettingsTestEmail(w http.ResponseWriter, r *http.Request) {
 			req.Body = r.FormValue("body")
 		}
 
-		resp, err := client.Send(r.Context(), req)
+		resp, err := h.sendTest(r, client, selectedServer, "", req)
 		if err != nil {
 			data["Error"] = err.Error()
 		} else {

@@ -1,8 +1,8 @@
 {{define "content"}}
 <div class="page-header">
     <div>
-        <h1 data-i18n="cmp.api_sends">API sends</h1>
-        <p class="text-muted" data-i18n="cmp.api_sends_subtitle">Emails sent through the API</p>
+        <h1 data-i18n="cmp.api_sends">Sends</h1>
+        <p class="text-muted" data-i18n="cmp.api_sends_subtitle">Emails sent through the API and test emails from the panel</p>
     </div>
 </div>
 
@@ -89,6 +89,11 @@
                 <option value="{{.}}" {{if eq $.Server .}}selected{{end}}>{{.}}</option>
                 {{end}}
             </select>
+            <select name="kind" class="input">
+                <option value="" data-i18n="cmp.all_kinds">All sources</option>
+                <option value="api" {{if eq .Kind "api"}}selected{{end}} data-i18n="cmp.kind_api">API</option>
+                <option value="test" {{if eq .Kind "test"}}selected{{end}} data-i18n="cmp.kind_test">Test emails</option>
+            </select>
             <select name="error_type" class="input">
                 <option value="" data-i18n="cmp.all_errors">All Errors</option>
                 {{range .ErrorTypes}}
@@ -96,9 +101,7 @@
                 {{end}}
             </select>
             <button type="submit" class="btn" data-i18n="filter">Filter</button>
-            {{if or .Search .Status .Domain .Server .ErrorType}}
-            <a href="/sends#results" class="btn btn-secondary" data-i18n="common.clear">Clear</a>
-            {{end}}
+            <a href="/sends#results" class="btn btn-secondary filter-clear{{if not (or .Search .Status .Domain .Server .ErrorType .Kind)}} is-idle{{end}}"{{if not (or .Search .Status .Domain .Server .ErrorType .Kind)}} aria-hidden="true" tabindex="-1"{{end}} data-i18n="common.clear">Clear</a>
         </form>
     </div>
     <div class="card-body">
@@ -121,7 +124,7 @@
                 <tbody>
                     {{range .Sends}}
                     <tr>
-                        <td><a href="/sends/{{.ID}}">{{slice .ID 0 8}}...</a></td>
+                        <td><a href="/sends/{{.ID}}">{{slice .ID 0 8}}...</a>{{if eq .Kind "test"}} <span class="badge badge-draft" data-i18n="cmp.kind_test_badge">test</span>{{end}}</td>
                         <td class="cell-break">{{emailBreak .FromAddress}}</td>
                         <td class="cell-break">{{with jsonList .ToAddresses}}<span title="{{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}}">{{emailBreak (index . 0)}}</span>{{if gt (len .) 1}} <span class="text-muted">+{{sub (len .) 1}}</span>{{end}}{{end}}</td>
                         <td>{{if .Subject}}{{if gt (len .Subject) 40}}{{slice .Subject 0 40}}...{{else}}{{.Subject}}{{end}}{{else}}<em data-i18n="cmp.no_subject">No subject</em>{{end}}</td>
@@ -149,18 +152,18 @@
         {{if gt .TotalPages 1}}
         <div class="pagination">
             {{if gt .Page 1}}
-            <a data-i18n="cmp.prev" href="/sends?page={{sub .Page 1}}{{if .Search}}&search={{.Search}}{{end}}{{if .Status}}&status={{.Status}}{{end}}{{if .Domain}}&domain={{.Domain}}{{end}}{{if .Server}}&server={{.Server}}{{end}}{{if .ErrorType}}&error_type={{.ErrorType}}{{end}}#results" class="btn btn-sm">&laquo; Prev</a>
+            <a data-i18n="cmp.prev" href="/sends?page={{sub .Page 1}}{{if .Search}}&search={{.Search}}{{end}}{{if .Status}}&status={{.Status}}{{end}}{{if .Domain}}&domain={{.Domain}}{{end}}{{if .Server}}&server={{.Server}}{{end}}{{if .ErrorType}}&error_type={{.ErrorType}}{{end}}{{if .Kind}}&kind={{.Kind}}{{end}}#results" class="btn btn-sm">&laquo; Prev</a>
             {{end}}
             <span class="pagination-info"><span data-i18n="common.page">Page</span> {{.Page}} <span data-i18n="common.of">of</span> {{.TotalPages}} ({{.Total}} <span data-i18n="cmp.total_lc">total</span>)</span>
             {{if lt .Page .TotalPages}}
-            <a data-i18n="cmp.next" href="/sends?page={{add .Page 1}}{{if .Search}}&search={{.Search}}{{end}}{{if .Status}}&status={{.Status}}{{end}}{{if .Domain}}&domain={{.Domain}}{{end}}{{if .Server}}&server={{.Server}}{{end}}{{if .ErrorType}}&error_type={{.ErrorType}}{{end}}#results" class="btn btn-sm">Next &raquo;</a>
+            <a data-i18n="cmp.next" href="/sends?page={{add .Page 1}}{{if .Search}}&search={{.Search}}{{end}}{{if .Status}}&status={{.Status}}{{end}}{{if .Domain}}&domain={{.Domain}}{{end}}{{if .Server}}&server={{.Server}}{{end}}{{if .ErrorType}}&error_type={{.ErrorType}}{{end}}{{if .Kind}}&kind={{.Kind}}{{end}}#results" class="btn btn-sm">Next &raquo;</a>
             {{end}}
         </div>
         {{end}}
         {{else}}
         <div class="empty-state">
             <p data-i18n="cmp.no_sends">No sends found</p>
-            <p class="text-muted" data-i18n="cmp.no_sends_hint">Sends appear here when emails are sent via the API</p>
+            <p class="text-muted" data-i18n="cmp.no_sends_hint">Sends appear here when emails are sent via the API or as a test from the panel</p>
         </div>
         {{end}}
     </div>

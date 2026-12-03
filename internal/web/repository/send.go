@@ -23,15 +23,18 @@ func NewSendRepository(db *sql.DB) *SendRepository {
 func (r *SendRepository) Create(s *models.Send) error {
 	s.ID = uuid.New().String()
 	s.CreatedAt = time.Now()
+	if s.Kind == "" {
+		s.Kind = models.SendKindAPI
+	}
 
 	_, err := r.db.Exec(`
 		INSERT INTO sends (id, api_key_id, from_address, to_addresses, cc_addresses, bcc_addresses,
 			subject, template_id, sender_domain, server_name, server_msg_id, status, error_message,
-			created_at, sent_at, client_ip)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			created_at, sent_at, client_ip, kind)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		s.ID, nullString(s.APIKeyID), s.FromAddress, s.ToAddresses, nullString(s.CCAddresses), nullString(s.BCCAddresses),
 		s.Subject, nullString(s.TemplateID), s.SenderDomain, s.ServerName, nullString(s.ServerMsgID),
-		s.Status, nullString(s.ErrorMessage), s.CreatedAt, s.SentAt, nullString(s.ClientIP),
+		s.Status, nullString(s.ErrorMessage), s.CreatedAt, s.SentAt, nullString(s.ClientIP), s.Kind,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create send: %w", err)
@@ -49,12 +52,12 @@ func (r *SendRepository) GetByID(id string) (*models.Send, error) {
 		SELECT id, api_key_id, from_address, to_addresses, cc_addresses, bcc_addresses,
 			subject, template_id, sender_domain, server_name, server_msg_id, status, error_message,
 			created_at, sent_at, client_ip,
-			opened_at, COALESCE(open_count, 0), clicked_at, COALESCE(click_count, 0)
+			opened_at, COALESCE(open_count, 0), clicked_at, COALESCE(click_count, 0), kind
 		FROM sends WHERE id = ?`, id,
 	).Scan(&s.ID, &apiKeyID, &s.FromAddress, &s.ToAddresses, &ccAddr, &bccAddr,
 		&s.Subject, &templateID, &s.SenderDomain, &s.ServerName, &serverMsgID,
 		&s.Status, &errorMsg, &s.CreatedAt, &sentAt, &clientIP,
-		&openedAt, &s.OpenCount, &clickedAt, &s.ClickCount)
+		&openedAt, &s.OpenCount, &clickedAt, &s.ClickCount, &s.Kind)
 
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -110,6 +113,10 @@ func (r *SendRepository) List(filter models.SendFilter) ([]models.SendWithDetail
 		countQuery += " AND template_id = ?"
 		args = append(args, filter.TemplateID)
 	}
+	if filter.Kind != "" {
+		countQuery += " AND kind = ?"
+		args = append(args, filter.Kind)
+	}
 	if filter.FromDate != nil {
 		countQuery += " AND created_at >= ?"
 		args = append(args, *filter.FromDate)
@@ -148,7 +155,7 @@ func (r *SendRepository) List(filter models.SendFilter) ([]models.SendWithDetail
 		SELECT s.id, s.api_key_id, s.from_address, s.to_addresses, s.cc_addresses, s.bcc_addresses,
 			s.subject, s.template_id, s.sender_domain, s.server_name, s.server_msg_id, s.status,
 			s.error_message, s.created_at, s.sent_at, s.client_ip,
-			s.opened_at, COALESCE(s.open_count, 0), s.clicked_at, COALESCE(s.click_count, 0),
+			s.opened_at, COALESCE(s.open_count, 0), s.clicked_at, COALESCE(s.click_count, 0), s.kind,
 			COALESCE(k.name, '') as api_key_name,
 			COALESCE(t.name, '') as template_name
 		FROM sends s
@@ -176,6 +183,10 @@ func (r *SendRepository) List(filter models.SendFilter) ([]models.SendWithDetail
 	if filter.TemplateID != "" {
 		query += " AND s.template_id = ?"
 		queryArgs = append(queryArgs, filter.TemplateID)
+	}
+	if filter.Kind != "" {
+		query += " AND s.kind = ?"
+		queryArgs = append(queryArgs, filter.Kind)
 	}
 	if filter.FromDate != nil {
 		query += " AND s.created_at >= ?"
@@ -229,7 +240,7 @@ func (r *SendRepository) List(filter models.SendFilter) ([]models.SendWithDetail
 		if err := rows.Scan(&s.ID, &apiKeyID, &s.FromAddress, &s.ToAddresses, &ccAddr, &bccAddr,
 			&s.Subject, &templateID, &s.SenderDomain, &s.ServerName, &serverMsgID,
 			&s.Status, &errorMsg, &s.CreatedAt, &sentAt, &clientIP,
-			&openedAt, &s.OpenCount, &clickedAt, &s.ClickCount,
+			&openedAt, &s.OpenCount, &clickedAt, &s.ClickCount, &s.Kind,
 			&s.APIKeyName, &s.TemplateName); err != nil {
 			return nil, 0, err
 		}

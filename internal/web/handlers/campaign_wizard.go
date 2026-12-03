@@ -565,7 +565,7 @@ func (h *Handlers) CampaignWizardTest(w http.ResponseWriter, r *http.Request) {
 		req.Headers = map[string]string{"Reply-To": replyTo}
 	}
 
-	resp, err := client.Send(r.Context(), req)
+	resp, err := h.sendTest(r, client, serverName, t.ID, req)
 	if err != nil {
 		h.logger.Error("failed to send wizard test email", "error", err, "template_id", t.ID, "server", serverName)
 		fail(http.StatusInternalServerError, "Failed to send test email: "+err.Error())

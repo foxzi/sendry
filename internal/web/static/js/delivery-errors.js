@@ -1,4 +1,4 @@
-// Delivery error donuts for the API sends page and the campaign run page.
+// Delivery error donuts for the sends page and the campaign run page.
 // Reads JSON from #delivery-errors-data and renders two panels into #delivery-errors-panels;
 // its data-items-url (default /sends) is the filtered list the segments link to.
 (function() {
