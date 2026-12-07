@@ -20,8 +20,8 @@ all:
         mx4:
           # 176.57.214.169 (Timeweb Cloud). Shares the host with the click/pixel
           # proxy (nginx on 80/443): upgrade.yml touches only the sendry package.
-          # See docs/mx4-click-funtik.ru.md.
-          ansible_host: click.funtik.tech
+          # MTA name duck.funtik.tech (HELO, PTR); see docs/mx4-duck-funtik.ru.md.
+          ansible_host: duck.funtik.tech
 
     sendry_panel:
       hosts:

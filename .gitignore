@@ -53,3 +53,6 @@ configs/web.yaml
 
 # Ansible DKIM keys (contain private keys)
 ansible/dkim_keys/
+
+# Local working files: plans, analysis, notes (not in git)
+/tmp/
