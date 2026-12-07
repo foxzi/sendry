@@ -645,8 +645,7 @@ func (h *Handlers) TemplateTest(w http.ResponseWriter, r *http.Request) {
 		HTML:    html,
 		Body:    text,
 	}
-	ctx := r.Context()
-	resp, err := client.Send(ctx, req)
+	resp, err := h.sendTest(r, client, serverName, t.ID, req)
 	if err != nil {
 		h.logger.Error("failed to send test email", "error", err, "template_id", id, "server", serverName)
 		h.error(w, r, http.StatusInternalServerError, "Failed to send test email: "+err.Error())
@@ -687,6 +686,8 @@ func (h *Handlers) testSendViaSMTP(w http.ResponseWriter, r *http.Request, t *mo
 	}
 	html = makeAbsoluteURLs(html, h.cfg.Server.PublicURL, h.cfg.Server.PublicUploadURL)
 
+	// An external SMTP server reports no delivery status: the record is sent or failed at once
+	send := h.recordTestSend(r, srv.FromAddress, []string{to}, "[TEST] "+subject, t.ID, "SMTP: "+srv.Name)
 	err = smtpclient.Send(smtpclient.Server{
 		Host:       srv.Host,
 		Port:       srv.Port,
@@ -700,6 +701,14 @@ func (h *Handlers) testSendViaSMTP(w http.ResponseWriter, r *http.Request, t *mo
 		Subject:  "[TEST] " + subject,
 		HTML:     html,
 	})
+	if send != nil {
+		if err != nil {
+			h.updateSendStatus(send.ID, models.SendStatusFailed, err.Error(), "", nil)
+		} else {
+			now := time.Now()
+			h.updateSendStatus(send.ID, models.SendStatusSent, "", "", &now)
+		}
+	}
 	if err != nil {
 		h.logger.Error("smtp test send", "template_id", t.ID, "smtp_id", smtpID, "error", err)
 		h.error(w, r, http.StatusInternalServerError, "SMTP send failed: "+err.Error())

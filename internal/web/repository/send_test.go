@@ -114,3 +114,52 @@ func TestSendRepository_GetQueuedSendsCursor(t *testing.T) {
 		t.Errorf("second batch = %+v, want only %s", rest, ids[4])
 	}
 }
+
+func TestSendRepository_Kind(t *testing.T) {
+	db := setupTestDB(t)
+	createSends(t, db, [][2]string{{"queued", ""}}) // API send: kind left empty
+	repo := NewSendRepository(db)
+	test := &models.Send{
+		Kind:         models.SendKindTest,
+		FromAddress:  "shop@example.com",
+		ToAddresses:  `["me@example.org"]`,
+		SenderDomain: "example.com",
+		ServerName:   "mx1",
+		Status:       models.SendStatusPending,
+	}
+	if err := repo.Create(test); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := repo.UpdateStatus(test.ID, models.SendStatusQueued, "", "msg-test", nil); err != nil {
+		t.Fatalf("UpdateStatus: %v", err)
+	}
+
+	got, err := repo.GetByID(test.ID)
+	if err != nil || got == nil || got.Kind != models.SendKindTest {
+		t.Fatalf("GetByID() = %+v, %v; want kind test", got, err)
+	}
+
+	for kind, want := range map[string]int{"": 2, models.SendKindAPI: 1, models.SendKindTest: 1} {
+		sends, total, err := repo.List(models.SendFilter{Kind: kind, Limit: 50})
+		if err != nil {
+			t.Fatalf("List(kind=%q) error = %v", kind, err)
+		}
+		if total != want || len(sends) != want {
+			t.Errorf("List(kind=%q) = %d rows, total %d; want %d", kind, len(sends), total, want)
+		}
+		if kind != "" && sends[0].Kind != kind {
+			t.Errorf("List(kind=%q) row kind = %q", kind, sends[0].Kind)
+		}
+	}
+
+	// A queued test send is followed by the delivery worker like an API send
+	queued, _, err := repo.GetQueuedSends(0, 10)
+	if err != nil || len(queued) != 2 {
+		t.Errorf("GetQueuedSends() = %d sends, %v; want 2", len(queued), err)
+	}
+
+	st, err := repo.GetStats(models.SendFilter{})
+	if err != nil || st.Total != 2 {
+		t.Errorf("GetStats() = %+v, %v; want total 2", st, err)
+	}
+}

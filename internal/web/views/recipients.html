@@ -12,9 +12,7 @@
         <form class="filter-form" method="get" action="/recipients">
             <input type="text" name="search" placeholder="List name or email address" data-i18n-placeholder="cmp.search_lists" value="{{.Search}}" class="input">
             <button type="submit" class="btn" data-i18n="search">Search</button>
-            {{if .Search}}
-            <a href="/recipients" class="btn btn-secondary" data-i18n="common.clear">Clear</a>
-            {{end}}
+            <a href="/recipients" class="btn btn-secondary filter-clear{{if not .Search}} is-idle{{end}}"{{if not .Search}} aria-hidden="true" tabindex="-1"{{end}} data-i18n="common.clear">Clear</a>
         </form>
     </div>
     {{if .Addresses}}

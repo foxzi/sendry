@@ -183,6 +183,7 @@ func (db *DB) Migrate() error {
 		"ALTER TABLE sends ADD COLUMN open_count INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE sends ADD COLUMN clicked_at TIMESTAMP",
 		"ALTER TABLE sends ADD COLUMN click_count INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE sends ADD COLUMN kind TEXT NOT NULL DEFAULT 'api'",
 		"ALTER TABLE job_variant_snapshots ADD COLUMN template_subject TEXT",
 		"ALTER TABLE job_variant_snapshots ADD COLUMN template_html TEXT",
 		"ALTER TABLE job_variant_snapshots ADD COLUMN template_text TEXT",

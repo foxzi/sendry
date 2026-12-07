@@ -16,6 +16,10 @@ func (h *Handlers) SendsList(w http.ResponseWriter, r *http.Request) {
 	status := r.URL.Query().Get("status")
 	domain := r.URL.Query().Get("domain")
 	server := r.URL.Query().Get("server")
+	kind := r.URL.Query().Get("kind")
+	if kind != models.SendKindAPI && kind != models.SendKindTest {
+		kind = ""
+	}
 	errorType := stats.ParseErrorType(r.URL.Query().Get("error_type"))
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	if page < 1 {
@@ -30,6 +34,7 @@ func (h *Handlers) SendsList(w http.ResponseWriter, r *http.Request) {
 		Status:       status,
 		SenderDomain: domain,
 		ServerName:   server,
+		Kind:         kind,
 		ErrorType:    errorType,
 		Limit:        limit,
 		Offset:       offset,
@@ -56,7 +61,7 @@ func (h *Handlers) SendsList(w http.ResponseWriter, r *http.Request) {
 	totalPages := (total + limit - 1) / limit
 
 	data := map[string]any{
-		"Title":      "API sends",
+		"Title":      "Sends",
 		"Active":     "sends",
 		"User":       h.getUserFromContext(r),
 		"Sends":      sends,
@@ -68,6 +73,7 @@ func (h *Handlers) SendsList(w http.ResponseWriter, r *http.Request) {
 		"Status":     status,
 		"Domain":     domain,
 		"Server":     server,
+		"Kind":       kind,
 		"Domains":    domains,
 		"Servers":    servers,
 		"Errors":     summarizeErrors(errorCounts),

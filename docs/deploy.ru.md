@@ -105,7 +105,7 @@ sudo systemctl start sendry-web
 | Секрет | Что это |
 |---|---|
 | `DEPLOY_SSH_KEY` | приватный ключ ed25519 пользователя деплоя. Сгенерировать на ноутбуке: `ssh-keygen -t ed25519 -f sendry-deploy -C sendry-deploy -N ""`, в секрет положить содержимое `sendry-deploy` целиком |
-| `DEPLOY_KNOWN_HOSTS` | необязательно. Вывод `ssh-keyscan mx1.semena.run mx2.semena.run sendry-marketing.semena.run sendry.soroka.app`. Если задан, SSH проверяет отпечатки хостов; если нет, workflow пишет предупреждение и работает без проверки |
+| `DEPLOY_KNOWN_HOSTS` | необязательно. Вывод `ssh-keyscan mx1.semena.run mx2.semena.run sendry-marketing.semena.run duck.funtik.tech sendry.soroka.app`. Если задан, SSH проверяет отпечатки хостов; если нет, workflow пишет предупреждение и работает без проверки |
 
 Кнопке релиза секреты не нужны.
 
@@ -127,8 +127,6 @@ sudo chmod 440 /etc/sudoers.d/deploy
 Если заходить под `root` удобнее, достаточно положить ключ в `/root/.ssh/authorized_keys` и поменять `ansible_user: root` в `prod.yml`.
 
 ### Панель перед первым деплоем
-
-Из плана `ci-cd-plan.ru.md`, раздел 4:
 
 - `systemctl cat sendry-web | grep ExecStart` должен указывать на `/usr/bin/sendry-web`. Если стоит override на `/usr/local/bin/sendry-web`, убрать его, удалить лишний бинарник, `systemctl daemon-reload`. Playbook откажется обновлять панель, пока override на месте.
 - Решить, нужен ли локальный `sendry` на панели: если в `web.yaml` среди `servers` нет `localhost`/`127.0.0.1:8080`, выполнить `systemctl disable --now sendry`. Иначе он будет обновляться вместе с панелью, это тоже нормально.

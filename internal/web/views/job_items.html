@@ -40,9 +40,7 @@
                 <option value="no" {{if eq .Clicked "no"}}selected{{end}} data-i18n="trk.clicked_no">Not clicked</option>
             </select>
             <button type="submit" class="btn" data-i18n="filter">Filter</button>
-            {{if or .Status .ErrorType .Opened .Clicked}}
-            <a href="/jobs/{{.Job.ID}}/items" class="btn btn-secondary" data-i18n="common.clear">Clear</a>
-            {{end}}
+            <a href="/jobs/{{.Job.ID}}/items" class="btn btn-secondary filter-clear{{if not (or .Status .ErrorType .Opened .Clicked)}} is-idle{{end}}"{{if not (or .Status .ErrorType .Opened .Clicked)}} aria-hidden="true" tabindex="-1"{{end}} data-i18n="common.clear">Clear</a>
         </form>
         <span class="text-muted">{{.Total}} <span data-i18n="cmp.items_lc">items</span></span>
     </div>
