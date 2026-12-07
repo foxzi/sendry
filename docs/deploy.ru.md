@@ -105,7 +105,7 @@ sudo systemctl start sendry-web
 | Секрет | Что это |
 |---|---|
 | `DEPLOY_SSH_KEY` | приватный ключ ed25519 пользователя деплоя. Сгенерировать на ноутбуке: `ssh-keygen -t ed25519 -f sendry-deploy -C sendry-deploy -N ""`, в секрет положить содержимое `sendry-deploy` целиком |
-| `DEPLOY_KNOWN_HOSTS` | необязательно. Вывод `ssh-keyscan mx1.semena.run mx2.semena.run sendry-marketing.semena.run sendry.soroka.app`. Если задан, SSH проверяет отпечатки хостов; если нет, workflow пишет предупреждение и работает без проверки |
+| `DEPLOY_KNOWN_HOSTS` | необязательно. Вывод `ssh-keyscan mx1.semena.run mx2.semena.run sendry-marketing.semena.run click.funtik.tech sendry.soroka.app`. Если задан, SSH проверяет отпечатки хостов; если нет, workflow пишет предупреждение и работает без проверки |
 
 Кнопке релиза секреты не нужны.
 

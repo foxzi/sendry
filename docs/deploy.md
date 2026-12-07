@@ -92,7 +92,7 @@ Repository → Settings → Secrets and variables → Actions → New repository
 | Secret | Value |
 |---|---|
 | `DEPLOY_SSH_KEY` | private ed25519 key of the deploy user (`ssh-keygen -t ed25519 -f sendry-deploy -C sendry-deploy -N ""`, paste the whole `sendry-deploy` file) |
-| `DEPLOY_KNOWN_HOSTS` | optional, output of `ssh-keyscan mx1.semena.run mx2.semena.run sendry-marketing.semena.run sendry.soroka.app`. When set, host keys are verified; otherwise the workflow warns and skips verification |
+| `DEPLOY_KNOWN_HOSTS` | optional, output of `ssh-keyscan mx1.semena.run mx2.semena.run sendry-marketing.semena.run click.funtik.tech sendry.soroka.app`. When set, host keys are verified; otherwise the workflow warns and skips verification |
 
 To require a manual approval per deploy, the owner can create an environment `production` with Required reviewers, move the secrets there and add `environment: production` to both deploy jobs in `deploy.yml`.
 

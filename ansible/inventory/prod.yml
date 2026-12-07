@@ -17,6 +17,11 @@ all:
           ansible_host: mx2.semena.run   # 49.13.12.61
         mx3:
           ansible_host: sendry-marketing.semena.run   # 162.55.35.18, new MTA (docs/new-mta-server.ru.md)
+        mx4:
+          # 176.57.214.169 (Timeweb Cloud). Shares the host with the click/pixel
+          # proxy (nginx on 80/443): upgrade.yml touches only the sendry package.
+          # See docs/mx4-click-funtik.ru.md.
+          ansible_host: click.funtik.tech
 
     sendry_panel:
       hosts:
