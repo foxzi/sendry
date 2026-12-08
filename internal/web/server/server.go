@@ -163,7 +163,6 @@ func (s *Server) setupRoutes() http.Handler {
 	protected.HandleFunc("GET /templates/{id}/export", h.TemplateExport)
 	protected.HandleFunc("GET /templates/{id}/test", h.TemplateTestPage)
 	protected.HandleFunc("POST /templates/{id}/test", h.TemplateTest)
-	protected.HandleFunc("POST /templates/{id}/deploy", h.TemplateDeploy)
 	protected.HandleFunc("GET /templates/{id}/preview", h.TemplatePreview)
 	protected.HandleFunc("GET /templates/{id}/frame", h.TemplateFrame)
 
@@ -267,6 +266,7 @@ func (s *Server) setupRoutes() http.Handler {
 	// Servers
 	protected.HandleFunc("GET /servers", h.ServerList)
 	protected.HandleFunc("GET /servers/{name}", h.ServerView)
+	protected.HandleFunc("POST /servers/{name}/dnsbl", h.ServerDNSBLCheck)
 	protected.HandleFunc("GET /servers/{name}/queue", h.ServerQueue)
 	protected.HandleFunc("POST /servers/{name}/queue/purge", h.QueuePurge)
 	protected.HandleFunc("GET /servers/{name}/queue/{id}", h.QueueMessageView)
@@ -328,7 +328,6 @@ func (s *Server) setupRoutes() http.Handler {
 	protected.HandleFunc("GET /servers/{server}/dkim/{id}", h.DKIMView)
 
 	// DNS/IP Checks (per server)
-	protected.HandleFunc("GET /servers/{server}/ip-check", h.IPCheck)
 
 	// Tracking settings, stop list, click map
 	protected.HandleFunc("GET /settings/tracking", adminOnly(http.HandlerFunc(h.TrackingSettings)).ServeHTTP)

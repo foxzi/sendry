@@ -248,61 +248,6 @@ func (r *TemplateRepository) GetVersion(templateID string, version int) (*models
 	return v, nil
 }
 
-// GetDeployment returns a single deployment for a template on a specific server
-func (r *TemplateRepository) GetDeployment(templateID, serverName string) (*models.TemplateDeployment, error) {
-	var d models.TemplateDeployment
-	err := r.db.QueryRow(`
-		SELECT id, template_id, server_name, remote_id, deployed_version, deployed_at
-		FROM template_deployments WHERE template_id = ? AND server_name = ?`,
-		templateID, serverName,
-	).Scan(&d.ID, &d.TemplateID, &d.ServerName, &d.RemoteID, &d.DeployedVersion, &d.DeployedAt)
-
-	if err == sql.ErrNoRows {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &d, nil
-}
-
-// GetDeployments returns all deployments for a template
-func (r *TemplateRepository) GetDeployments(templateID string) ([]models.TemplateDeployment, error) {
-	rows, err := r.db.Query(`
-		SELECT id, template_id, server_name, remote_id, deployed_version, deployed_at
-		FROM template_deployments WHERE template_id = ? ORDER BY server_name`, templateID,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	deployments := []models.TemplateDeployment{}
-	for rows.Next() {
-		var d models.TemplateDeployment
-		err := rows.Scan(&d.ID, &d.TemplateID, &d.ServerName, &d.RemoteID, &d.DeployedVersion, &d.DeployedAt)
-		if err != nil {
-			return nil, err
-		}
-		deployments = append(deployments, d)
-	}
-	return deployments, nil
-}
-
-// SaveDeployment saves or updates a deployment record
-func (r *TemplateRepository) SaveDeployment(d *models.TemplateDeployment) error {
-	_, err := r.db.Exec(`
-		INSERT INTO template_deployments (template_id, server_name, remote_id, deployed_version, deployed_at)
-		VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(template_id, server_name) DO UPDATE SET
-			remote_id = excluded.remote_id,
-			deployed_version = excluded.deployed_version,
-			deployed_at = excluded.deployed_at`,
-		d.TemplateID, d.ServerName, d.RemoteID, d.DeployedVersion, time.Now(),
-	)
-	return err
-}
-
 func (r *TemplateRepository) SetBlockRefs(templateID string, refs []models.TemplateBlockRef) error {
 	tx, err := r.db.Begin()
 	if err != nil {

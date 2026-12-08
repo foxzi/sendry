@@ -122,40 +122,12 @@ func (h *Handlers) TemplateView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	deployments, err := h.templates.GetDeployments(id)
-	if err != nil {
-		h.logger.Error("failed to get deployments", "error", err)
-	}
-
-	// Get available servers from config
-	servers := make([]map[string]any, 0)
-	for _, s := range h.cfg.Sendry.Servers {
-		deployed := false
-		deployedVersion := 0
-		for _, d := range deployments {
-			if d.ServerName == s.Name {
-				deployed = true
-				deployedVersion = d.DeployedVersion
-				break
-			}
-		}
-		servers = append(servers, map[string]any{
-			"Name":            s.Name,
-			"Env":             s.Env,
-			"Deployed":        deployed,
-			"DeployedVersion": deployedVersion,
-			"OutOfSync":       deployed && deployedVersion < t.CurrentVersion,
-		})
-	}
-
 	skeleton, _ := json.MarshalIndent(buildSampleData(t.HTML+" "+t.Subject+" "+t.Preheader), "", "  ")
 	data := map[string]any{
 		"Title":          t.Name,
 		"Active":         "templates",
 		"User":           h.getUserFromContext(r),
 		"Template":       t,
-		"Deployments":    deployments,
-		"Servers":        servers,
 		"VariablesShape": string(skeleton),
 	}
 
@@ -205,91 +177,6 @@ func (h *Handlers) TemplateVersions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.render(w, "template_versions", data)
-}
-
-func (h *Handlers) TemplateDeploy(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-
-	if err := r.ParseForm(); err != nil {
-		h.error(w, r, http.StatusBadRequest, "Invalid form data")
-		return
-	}
-
-	serverName := r.FormValue("server")
-	if serverName == "" {
-		h.error(w, r, http.StatusBadRequest, "Server name is required")
-		return
-	}
-
-	t, err := h.templates.GetByID(id)
-	if err != nil || t == nil {
-		h.error(w, r, http.StatusNotFound, "Template not found")
-		return
-	}
-
-	// Get Sendry client for this server
-	client, err := h.sendry.GetClient(serverName)
-	if err != nil {
-		h.error(w, r, http.StatusBadRequest, "Server not found: "+serverName)
-		return
-	}
-
-	// Check if template was already deployed to this server
-	existingDeployment, _ := h.templates.GetDeployment(id, serverName)
-
-	// Build template request for Sendry API
-	// Convert {{variable}} to {{.variable}} for Go templates compatibility
-	req := &sendry.TemplateCreateRequest{
-		Name:        t.Name,
-		Description: t.Description,
-		Subject:     convertToGoTemplate(t.Subject),
-		// The MTA stores only HTML, so the preheader is baked into it
-		HTML: convertToGoTemplate(emailtpl.InsertPreheader(t.HTML, t.Preheader)),
-		Text: convertToGoTemplate(t.Text),
-	}
-
-	var remoteID string
-	ctx := r.Context()
-
-	if existingDeployment != nil && existingDeployment.RemoteID != "" {
-		// Update existing template on Sendry
-		resp, err := client.UpdateTemplate(ctx, existingDeployment.RemoteID, req)
-		if err != nil {
-			h.logger.Error("failed to update template on Sendry", "server", serverName, "error", err)
-			h.error(w, r, http.StatusInternalServerError, "Failed to deploy template: "+err.Error())
-			return
-		}
-		remoteID = resp.ID
-	} else {
-		// Create new template on Sendry
-		resp, err := client.CreateTemplate(ctx, req)
-		if err != nil {
-			h.logger.Error("failed to create template on Sendry", "server", serverName, "error", err)
-			h.error(w, r, http.StatusInternalServerError, "Failed to deploy template: "+err.Error())
-			return
-		}
-		remoteID = resp.ID
-	}
-
-	// Save deployment record
-	deployment := &models.TemplateDeployment{
-		TemplateID:      id,
-		ServerName:      serverName,
-		RemoteID:        remoteID,
-		DeployedVersion: t.CurrentVersion,
-	}
-
-	if err := h.templates.SaveDeployment(deployment); err != nil {
-		h.logger.Error("failed to save deployment", "error", err)
-		h.error(w, r, http.StatusInternalServerError, "Failed to save deployment record")
-		return
-	}
-
-	h.logger.Info("template deployed", "template_id", id, "server", serverName, "remote_id", remoteID, "version", t.CurrentVersion)
-	user := h.getUserFromContext(r)
-	h.settings.LogAction(r, middleware.GetUserID(r), user["Email"].(string),
-		"deploy", "template", id, `{"server":"`+serverName+`"}`)
-	http.Redirect(w, r, "/templates/"+id, http.StatusSeeOther)
 }
 
 func (h *Handlers) TemplateDiff(w http.ResponseWriter, r *http.Request) {
@@ -737,113 +624,6 @@ func renderTestEmail(t *models.Template, data map[string]any) (subject, html, te
 		return "", "", "", fmt.Errorf("render text: %w", err)
 	}
 	return subject, emailtpl.InsertPreheader(html, preheader), text, nil
-}
-
-// indexString returns the index of substr in s, or -1 if not found
-func indexString(s, substr string) int {
-	for i := 0; i <= len(s)-len(substr); i++ {
-		if s[i:i+len(substr)] == substr {
-			return i
-		}
-	}
-	return -1
-}
-
-// convertToGoTemplate converts {{variable}} syntax to {{.variable}} for Go templates
-// This is needed because Sendry MTA uses Go's text/template which requires dot notation
-func convertToGoTemplate(template string) string {
-	if template == "" {
-		return template
-	}
-
-	result := template
-	i := 0
-	for i < len(result) {
-		// Find {{
-		start := indexString(result[i:], "{{")
-		if start == -1 {
-			break
-		}
-		start += i
-
-		// Find }}
-		end := indexString(result[start:], "}}")
-		if end == -1 {
-			break
-		}
-		end += start
-
-		// Extract content between {{ and }}
-		content := result[start+2 : end]
-
-		// Skip if already has a dot prefix or is a Go template function/action
-		trimmed := content
-		for len(trimmed) > 0 && (trimmed[0] == ' ' || trimmed[0] == '\t') {
-			trimmed = trimmed[1:]
-		}
-
-		// Skip if:
-		// - already starts with . (e.g., {{.name}})
-		// - is a range/if/else/end/define/template/block/with action
-		// - contains a pipe | (function call)
-		// - is empty
-		needsConvert := len(trimmed) > 0 &&
-			trimmed[0] != '.' &&
-			trimmed[0] != '$' &&
-			!startsWithKeyword(trimmed, "range") &&
-			!startsWithKeyword(trimmed, "if") &&
-			!startsWithKeyword(trimmed, "else") &&
-			!startsWithKeyword(trimmed, "end") &&
-			!startsWithKeyword(trimmed, "define") &&
-			!startsWithKeyword(trimmed, "template") &&
-			!startsWithKeyword(trimmed, "block") &&
-			!startsWithKeyword(trimmed, "with") &&
-			!containsChar(content, '|')
-
-		if needsConvert {
-			// Add dot prefix: {{name}} -> {{.name}}
-			// Preserve any leading whitespace
-			leadingSpace := ""
-			for j := 0; j < len(content); j++ {
-				if content[j] == ' ' || content[j] == '\t' {
-					leadingSpace += string(content[j])
-				} else {
-					break
-				}
-			}
-			newContent := leadingSpace + "." + trimmed
-			result = result[:start+2] + newContent + result[end:]
-			i = start + 2 + len(newContent) + 2
-		} else {
-			i = end + 2
-		}
-	}
-
-	return result
-}
-
-// startsWithKeyword checks if s starts with keyword followed by space or end
-func startsWithKeyword(s, keyword string) bool {
-	if len(s) < len(keyword) {
-		return false
-	}
-	if s[:len(keyword)] != keyword {
-		return false
-	}
-	if len(s) == len(keyword) {
-		return true
-	}
-	return s[len(keyword)] == ' ' || s[len(keyword)] == '\t'
-}
-
-// containsChar checks if s contains char c
-func containsChar(s string, c byte) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] == c {
-			return true
-		}
-	}
-	return false
 }
 
 func buildSampleData(body string) map[string]any {

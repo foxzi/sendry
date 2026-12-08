@@ -139,6 +139,7 @@ func (s *Server) setupRoutes() {
 		r.Get("/status/{id}", s.handleStatus)
 		r.Get("/queue", s.handleQueue)
 		r.Delete("/queue/{id}", s.handleDeleteMessage)
+		r.Get("/server", s.handleServerInfo)
 
 		// Dead Letter Queue routes
 		r.Get("/dlq", s.handleDLQ)

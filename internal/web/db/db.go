@@ -105,7 +105,6 @@ func (db *DB) Migrate() error {
 		migrationSessions,
 		migrationTemplates,
 		migrationTemplateVersions,
-		migrationTemplateDeployments,
 		migrationRecipientLists,
 		migrationRecipients,
 		migrationCampaigns,
@@ -128,6 +127,7 @@ func (db *DB) Migrate() error {
 		migrationEmailEvents,
 		migrationUnsubscribes,
 		migrationJobVariantSnapshots,
+		migrationDNSBLChecks,
 	}
 
 	for _, m := range migrations {
@@ -192,6 +192,8 @@ func (db *DB) Migrate() error {
 		"ALTER TABLE job_variant_snapshots ADD COLUMN template_preheader TEXT NOT NULL DEFAULT ''",
 		// Conditions the recipient list of a launch was narrowed with (JSON)
 		"ALTER TABLE send_jobs ADD COLUMN segment TEXT NOT NULL DEFAULT ''",
+		// Templates are rendered by the panel; uploading them to MTA servers is gone
+		"DROP TABLE IF EXISTS template_deployments",
 	}
 	for _, m := range alterMigrations {
 		db.Exec(m) // Ignore errors (column may already exist)
@@ -480,18 +482,6 @@ CREATE TABLE IF NOT EXISTS template_versions (
     created_by TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(template_id, version)
-);
-`
-
-const migrationTemplateDeployments = `
-CREATE TABLE IF NOT EXISTS template_deployments (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    template_id TEXT NOT NULL REFERENCES templates(id) ON DELETE CASCADE,
-    server_name TEXT NOT NULL,
-    remote_id TEXT,
-    deployed_version INTEGER NOT NULL,
-    deployed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(template_id, server_name)
 );
 `
 
@@ -836,6 +826,19 @@ CREATE TABLE IF NOT EXISTS unsubscribes (
 // the template is edited. html is rendered with placeholder variables for the
 // click map; template_* is the frozen template source (html with data-sl) the
 // worker renders for every recipient of the job.
+// migrationDNSBLChecks keeps the last DNSBL check of each server address:
+// result is the MTA's JSON answer, error the reason the check failed
+const migrationDNSBLChecks = `
+CREATE TABLE IF NOT EXISTS dnsbl_checks (
+    server_name TEXT NOT NULL,
+    ip TEXT NOT NULL,
+    result TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    checked_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (server_name, ip)
+);
+`
+
 const migrationJobVariantSnapshots = `
 CREATE TABLE IF NOT EXISTS job_variant_snapshots (
     job_id TEXT NOT NULL REFERENCES send_jobs(id) ON DELETE CASCADE,

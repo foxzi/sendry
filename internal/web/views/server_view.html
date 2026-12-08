@@ -27,7 +27,16 @@
                 <dt data-i18n="infra.version">Version</dt>
                 <dd>{{.Server.Version}}</dd>
                 <dt data-i18n="infra.uptime">Uptime</dt>
-                <dd>{{.Server.Uptime}}</dd>
+                <dd>{{with .Server.Uptime}}{{if .Key}}<span data-i18n="{{.Key}}" data-i18n-arg-d="{{.Args.d}}" data-i18n-arg-h="{{.Args.h}}" data-i18n-arg-m="{{.Args.m}}">{{.Text}}</span>
+                    <span class="text-muted">· <span data-i18n="infra.uptime_since">since</span> <time class="local-time" datetime="{{.Since.UTC.Format "2006-01-02T15:04:05Z"}}">{{.Since.UTC.Format "2006-01-02 15:04"}} UTC</time></span>{{else}}<span class="text-muted">—</span>{{end}}{{end}}</dd>
+                {{if .Server.Hostname}}
+                <dt data-i18n="infra.hostname">Hostname</dt>
+                <dd><code>{{.Server.Hostname}}</code></dd>
+                {{end}}
+                {{if .Server.Addresses}}
+                <dt data-i18n="infra.ip_addresses">IP addresses</dt>
+                <dd>{{range .Server.Addresses}}<code>{{.IP}}</code>{{if not .Public}} <span class="badge badge-warning" data-i18n="infra.private_ip" data-i18n-title="infra.private_ip_hint" title="Behind NAT: receivers see another address. Check it by hand before putting it into SPF.">private</span>{{end}} {{end}}{{if $.CheckIP}}<form method="post" action="/servers/{{.Server.Name}}/dnsbl" style="display:inline"><button type="submit" class="btn btn-sm btn-secondary" data-i18n="infra.check_in_dnsbl">Check in DNSBL</button></form>{{end}}</dd>
+                {{end}}
                 {{end}}
             </dl>
         </div>
@@ -76,10 +85,90 @@
             <div class="btn-group">
                 <a href="/servers/{{.Server.Name}}/domains" class="btn" data-i18n="infra.domains_on_this_server">Domains on this server</a>
                 <a href="/servers/{{.Server.Name}}/dkim" class="btn" data-i18n="infra.dkim_keys_on_this_server">DKIM keys on this server</a>
-                <a href="/servers/{{.Server.Name}}/ip-check" class="btn" data-i18n="infra.ip_check">IP check</a>
             </div>
             <p class="text-muted" style="margin-top: 0.75rem;" data-i18n="infra.server_local_settings_to_manage_domains_for_all">Server-local settings. To manage domains for all servers use Infrastructure → Domains.</p>
         </div>
     </div>
 </div>
+
+{{if .DNSBLError}}
+<div class="alert alert-danger" id="dnsbl" style="margin-top: 1rem;">
+    <span data-i18n="infra.dnsbl_check_failed">DNSBL check failed</span> (<time class="local-time" datetime="{{.DNSBLCheckedAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.DNSBLCheckedAt.UTC.Format "2006-01-02 15:04"}} UTC</time>): {{.DNSBLError}}
+</div>
+{{end}}
+
+{{if .DNSBL}}
+<div class="card" id="dnsbl" style="margin-top: 1rem;">
+    <div class="card-header">
+        <h3><span data-i18n="infra.dnsbl_results_for">DNSBL check of</span> {{.DNSBL.IP}}</h3>
+        <p class="text-muted" style="margin-top: 0.25rem; font-size: 0.85rem;"><span data-i18n="infra.dnsbl_checked_at">Checked</span> <time class="local-time" datetime="{{.DNSBLCheckedAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.DNSBLCheckedAt.UTC.Format "2006-01-02 15:04"}} UTC</time></p>
+    </div>
+    <div class="card-body">
+        <!-- Summary -->
+        <div class="summary-badges" style="margin-bottom: 1rem;">
+            <span class="badge badge-running">{{.DNSBL.Summary.Clean}} <span data-i18n="infra.clean">Clean</span></span>
+            {{if gt .DNSBL.Summary.Listed 0}}
+            <span class="badge badge-failed">{{.DNSBL.Summary.Listed}} <span data-i18n="infra.listed">Listed</span></span>
+            {{end}}
+            {{if gt .DNSBL.Summary.Errors 0}}
+            <span class="badge badge-warning">{{.DNSBL.Summary.Errors}} <span data-i18n="infra.errors">Errors</span></span>
+            {{end}}
+        </div>
+
+        {{if gt .DNSBL.Summary.Listed 0}}
+        <div class="alert alert-danger" style="margin-bottom: 1rem;">
+            <strong data-i18n="infra.warning_2">Warning:</strong> <span data-i18n="infra.ip_is_listed_in_one_or_more_blacklists_this_may">IP is listed in one or more blacklists. This may affect email deliverability.</span>
+        </div>
+        {{else if eq .DNSBL.Summary.Errors 0}}
+        <div class="alert alert-success alert-persistent" style="margin-bottom: 1rem;" data-i18n="infra.ip_address_is_clean_not_listed_in_any_checked">
+            IP address is clean - not listed in any checked blacklists.
+        </div>
+        {{end}}
+
+        <!-- Results table -->
+        <div class="table-scroll">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th style="width: 100px;" data-i18n="status">Status</th>
+                    <th style="width: 200px;" data-i18n="infra.blacklist">Blacklist</th>
+                    <th data-i18n="common.details">Details</th>
+                </tr>
+            </thead>
+            <tbody>
+                {{range .DNSBL.Results}}
+                <tr>
+                    <td>
+                        {{if .Error}}
+                        <span class="badge badge-warning" data-i18n="infra.error">ERROR</span>
+                        {{else if .Listed}}
+                        <span class="badge badge-failed" data-i18n="infra.listed_2">LISTED</span>
+                        {{else}}
+                        <span class="badge badge-running" data-i18n="infra.clean_2">CLEAN</span>
+                        {{end}}
+                    </td>
+                    <td>
+                        <strong>{{.DNSBL.Name}}</strong>
+                        <br>
+                        <small class="text-muted">{{.DNSBL.Zone}}</small>
+                    </td>
+                    <td>
+                        {{if .Error}}
+                        <span class="text-muted">{{.Error}}</span>
+                        {{else if .Listed}}
+                        {{if .ReturnCodes}}
+                        <span data-i18n="infra.return_codes">Return codes</span>: <code>{{range $i, $v := .ReturnCodes}}{{if $i}}, {{end}}{{$v}}{{end}}</code>
+                        {{end}}
+                        {{else}}
+                        <span class="text-muted">{{.DNSBL.Description}}</span>
+                        {{end}}
+                    </td>
+                </tr>
+                {{end}}
+            </tbody>
+        </table>
+        </div>
+    </div>
+</div>
+{{end}}
 {{end}}

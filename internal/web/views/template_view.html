@@ -13,88 +13,29 @@
     </div>
 </div>
 
-<div class="grid-2">
-    <div class="card">
-        <div class="card-header">
-            <h2 data-i18n="common.details">Details</h2>
-        </div>
-        <div class="card-body">
-            <dl class="details-list">
-                <dt data-i18n="tpl.folder">Folder</dt>
-                <dd>{{if .Template.Folder}}{{.Template.Folder}}{{else}}<span class="text-muted" data-i18n="common.none">None</span>{{end}}</dd>
-
-                <dt data-i18n="common.subject">Subject</dt>
-                <dd><code>{{.Template.Subject}}</code></dd>
-                {{if .Template.Preheader}}<dt data-i18n="tpl.preheader">Preheader</dt>
-                <dd><code>{{.Template.Preheader}}</code></dd>{{end}}
-
-                <dt data-i18n="current_version">Current Version</dt>
-                <dd>v{{.Template.CurrentVersion}}</dd>
-
-                <dt data-i18n="common.created">Created</dt>
-                <dd>{{.Template.CreatedAt.Format "2006-01-02 15:04:05"}}</dd>
-
-                <dt data-i18n="common.updated">Updated</dt>
-                <dd>{{.Template.UpdatedAt.Format "2006-01-02 15:04:05"}}</dd>
-            </dl>
-        </div>
+<div class="card">
+    <div class="card-header">
+        <h2 data-i18n="common.details">Details</h2>
     </div>
+    <div class="card-body">
+        <dl class="details-list">
+            <dt data-i18n="tpl.folder">Folder</dt>
+            <dd>{{if .Template.Folder}}{{.Template.Folder}}{{else}}<span class="text-muted" data-i18n="common.none">None</span>{{end}}</dd>
 
-    <div class="card">
-        <div class="card-header">
-            <h2 data-i18n="tpl.deployment_status">Deployment Status</h2>
-        </div>
-        <div class="card-body">
-            {{if .Servers}}
-            <div class="table-scroll">
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th data-i18n="common.server">Server</th>
-                        <th data-i18n="tpl.env">Env</th>
-                        <th data-i18n="tpl.version">Version</th>
-                        <th data-i18n="tpl.action">Action</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {{range .Servers}}
-                    <tr>
-                        <td>{{.Name}}</td>
-                        <td><span class="badge badge-{{.Env}}">{{.Env}}</span></td>
-                        <td>
-                            {{if .Deployed}}
-                                {{if .OutOfSync}}
-                                <span class="badge badge-warning">v{{.DeployedVersion}} (<span data-i18n="tpl.out_of_sync_lc">out of sync</span>)</span>
-                                {{else}}
-                                <span class="badge badge-success">v{{.DeployedVersion}}</span>
-                                {{end}}
-                            {{else}}
-                            <span class="text-muted" data-i18n="tpl.not_deployed">Not deployed</span>
-                            {{end}}
-                        </td>
-                        <td>
-                            <form method="post" action="/templates/{{$.Template.ID}}/deploy" style="display:inline">
-                                <input type="hidden" name="server" value="{{.Name}}">
-                                {{if .Deployed}}
-                                    {{if .OutOfSync}}
-                                    <button type="submit" class="btn btn-sm btn-warning" data-i18n="tpl.update">Update</button>
-                                    {{else}}
-                                    <button type="submit" class="btn btn-sm btn-secondary" data-i18n="tpl.redeploy">Redeploy</button>
-                                    {{end}}
-                                {{else}}
-                                <button type="submit" class="btn btn-sm btn-primary" data-i18n="template_deploy">Deploy</button>
-                                {{end}}
-                            </form>
-                        </td>
-                    </tr>
-                    {{end}}
-                </tbody>
-            </table>
-            </div>
-            {{else}}
-            <p class="empty-state" data-i18n="monitoring.servers.empty">No servers configured</p>
-            {{end}}
-        </div>
+            <dt data-i18n="common.subject">Subject</dt>
+            <dd><code>{{.Template.Subject}}</code></dd>
+            {{if .Template.Preheader}}<dt data-i18n="tpl.preheader">Preheader</dt>
+            <dd><code>{{.Template.Preheader}}</code></dd>{{end}}
+
+            <dt data-i18n="current_version">Current Version</dt>
+            <dd>v{{.Template.CurrentVersion}}</dd>
+
+            <dt data-i18n="common.created">Created</dt>
+            <dd>{{.Template.CreatedAt.Format "2006-01-02 15:04:05"}}</dd>
+
+            <dt data-i18n="common.updated">Updated</dt>
+            <dd>{{.Template.UpdatedAt.Format "2006-01-02 15:04:05"}}</dd>
+        </dl>
     </div>
 </div>
 
