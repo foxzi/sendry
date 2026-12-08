@@ -18,6 +18,14 @@ type HealthResponse struct {
 	Queue   *QueueStats `json:"queue,omitempty"`
 }
 
+// ServerInfoResponse is the response of GET /api/v1/server: the MTA's
+// hostname and the source addresses its outgoing mail leaves from
+type ServerInfoResponse struct {
+	Hostname string `json:"hostname"`
+	IPv4     string `json:"ipv4,omitempty"`
+	IPv6     string `json:"ipv6,omitempty"`
+}
+
 // QueueStats represents queue statistics
 type QueueStats struct {
 	Pending   int `json:"pending"`
@@ -165,44 +173,6 @@ func (c *RateLimitCfg) UnmarshalJSON(data []byte) error {
 	}
 	return nil
 }
-
-// Template represents a template
-type Template struct {
-	ID          string     `json:"id"`
-	Name        string     `json:"name"`
-	Description string     `json:"description,omitempty"`
-	Subject     string     `json:"subject"`
-	HTML        string     `json:"html,omitempty"`
-	Text        string     `json:"text,omitempty"`
-	Variables   []Variable `json:"variables,omitempty"`
-	Version     int        `json:"version"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
-}
-
-// Variable represents a template variable
-type Variable struct {
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	Default     string `json:"default,omitempty"`
-	Required    bool   `json:"required"`
-}
-
-// TemplateResponse is alias for Template
-type TemplateResponse = Template
-
-// TemplateCreateRequest represents template create request
-type TemplateCreateRequest struct {
-	Name        string     `json:"name"`
-	Description string     `json:"description,omitempty"`
-	Subject     string     `json:"subject"`
-	HTML        string     `json:"html,omitempty"`
-	Text        string     `json:"text,omitempty"`
-	Variables   []Variable `json:"variables,omitempty"`
-}
-
-// TemplateUpdateRequest represents template update request
-type TemplateUpdateRequest = TemplateCreateRequest
 
 // DomainCreateRequest represents domain create/update request
 type DomainCreateRequest struct {

@@ -3,7 +3,9 @@ package sendry
 import (
 	"context"
 	"fmt"
+	"net"
 	"sync"
+	"time"
 
 	"github.com/foxzi/sendry/internal/web/config"
 )
@@ -13,13 +15,26 @@ type Manager struct {
 	clients map[string]*Client
 	servers []config.SendryServer
 	mu      sync.RWMutex
+
+	// Server addresses rarely change, so they are asked for once in
+	// serverInfoTTL instead of on every page with server statuses
+	infoMu sync.Mutex
+	info   map[string]cachedServerInfo
 }
+
+type cachedServerInfo struct {
+	info *ServerInfoResponse
+	at   time.Time
+}
+
+const serverInfoTTL = 10 * time.Minute
 
 // NewManager creates a new Sendry manager
 func NewManager(servers []config.SendryServer) *Manager {
 	m := &Manager{
 		clients: make(map[string]*Client),
 		servers: servers,
+		info:    make(map[string]cachedServerInfo),
 	}
 
 	for _, s := range servers {
@@ -66,6 +81,51 @@ type ServerStatus struct {
 	Uptime    string
 	QueueSize int
 	Error     string
+	// Hostname and Addresses come from GET /api/v1/server; empty for an
+	// offline server or an MTA version without that endpoint
+	Hostname  string
+	Addresses []ServerAddress
+}
+
+// ServerAddress is an outgoing IP address of a server. Public is false for
+// a private address: the server is behind NAT and receivers see another one.
+type ServerAddress struct {
+	IP     string
+	Public bool
+	IPv4   bool
+}
+
+// fillServerInfo adds the hostname and addresses of an online server,
+// from the cache when it is fresh. A failed request keeps the last answer.
+func (m *Manager) fillServerInfo(ctx context.Context, status *ServerStatus, client *Client) {
+	m.infoMu.Lock()
+	cached, ok := m.info[status.Name]
+	m.infoMu.Unlock()
+
+	info := cached.info
+	if !ok || time.Since(cached.at) > serverInfoTTL {
+		if fresh, err := client.ServerInfo(ctx); err == nil {
+			info = fresh
+			m.infoMu.Lock()
+			m.info[status.Name] = cachedServerInfo{info: fresh, at: time.Now()}
+			m.infoMu.Unlock()
+		}
+	}
+	if info == nil {
+		return
+	}
+	status.Hostname = info.Hostname
+	if info.IPv4 != "" {
+		status.Addresses = append(status.Addresses, ServerAddress{IP: info.IPv4, Public: isPublicIP(info.IPv4), IPv4: true})
+	}
+	if info.IPv6 != "" {
+		status.Addresses = append(status.Addresses, ServerAddress{IP: info.IPv6, Public: isPublicIP(info.IPv6)})
+	}
+}
+
+func isPublicIP(s string) bool {
+	ip := net.ParseIP(s)
+	return ip != nil && ip.IsGlobalUnicast() && !ip.IsPrivate()
 }
 
 // GetAllStatus returns health status of all servers
@@ -99,6 +159,7 @@ func (m *Manager) GetAllStatus(ctx context.Context) []*ServerStatus {
 				if health.Queue != nil {
 					status.QueueSize = health.Queue.Pending
 				}
+				m.fillServerInfo(ctx, status, client)
 			}
 
 			results[idx] = status
@@ -138,6 +199,7 @@ func (m *Manager) GetServerStatus(ctx context.Context, name string) (*ServerStat
 		if health.Queue != nil {
 			status.QueueSize = health.Queue.Pending
 		}
+		m.fillServerInfo(ctx, status, client)
 	}
 
 	return status, nil

@@ -60,6 +60,23 @@ GET /health
 }
 ```
 
+### Server Info
+
+The server's hostname and the source addresses the OS picks for outgoing connections, that is the addresses receivers see mail coming from. A family without a route is left out. Behind NAT the address is private and receivers see another one.
+
+```
+GET /api/v1/server
+```
+
+**Response:**
+```json
+{
+  "hostname": "mx1.example.com",
+  "ipv4": "203.0.113.10",
+  "ipv6": "2001:db8::10"
+}
+```
+
 ### Send Email
 
 Queue an email for delivery.

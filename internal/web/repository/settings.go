@@ -3,6 +3,7 @@ package repository
 import (
 	"database/sql"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -57,6 +58,11 @@ func (r *SettingsRepository) GetGlobalVariablesMap() (map[string]string, error) 
 			return nil, err
 		}
 		vars[key] = value
+	}
+	// Built-in: the current year, for footers like "© 2012 — {{current_year}}".
+	// A global variable with the same key takes precedence.
+	if _, ok := vars["current_year"]; !ok {
+		vars["current_year"] = strconv.Itoa(time.Now().Year())
 	}
 	return vars, nil
 }
