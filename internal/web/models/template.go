@@ -51,15 +51,6 @@ type TemplateVersion struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
-type TemplateDeployment struct {
-	ID              int64     `json:"id"`
-	TemplateID      string    `json:"template_id"`
-	ServerName      string    `json:"server_name"`
-	RemoteID        string    `json:"remote_id"`
-	DeployedVersion int       `json:"deployed_version"`
-	DeployedAt      time.Time `json:"deployed_at"`
-}
-
 // TemplateListFilter for filtering template list
 type TemplateListFilter struct {
 	Search string

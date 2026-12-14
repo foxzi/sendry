@@ -20,6 +20,7 @@
                 </div>
                 <div class="server-info">
                     <p class="text-muted">{{.BaseURL}}</p>
+                    {{if .Addresses}}<p>{{range .Addresses}}<code>{{.IP}}</code>{{if not .Public}} <span class="badge badge-warning" data-i18n="infra.private_ip" data-i18n-title="infra.private_ip_hint" title="Behind NAT: receivers see another address. Check it by hand before putting it into SPF.">private</span>{{end}} {{end}}</p>{{end}}
                     <span class="badge badge-{{.Env}}">{{.Env}}</span>
                     {{if .Version}}<span class="text-muted">{{.Version}}</span>{{end}}
                     <p class="text-muted"><span data-i18n="queue.title">Queue</span>: {{.QueueSize}}</p>

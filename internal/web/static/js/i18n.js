@@ -54,7 +54,6 @@ var I18n = (function() {
             'template_text': 'Text Content',
             'template_variables': 'Variables',
             'template_preview': 'Preview',
-            'template_deploy': 'Deploy',
             'current_version': 'Current Version',
 
             // Recipients
@@ -187,7 +186,6 @@ var I18n = (function() {
             'template_text': 'Текстовое содержимое',
             'template_variables': 'Переменные',
             'template_preview': 'Предпросмотр',
-            'template_deploy': 'Деплой',
             'current_version': 'Текущая версия',
 
             // Recipients

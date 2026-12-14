@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- MTA API: `GET /api/v1/server` returns the hostname and the outgoing IPv4/IPv6 addresses, as the OS routes them. sendry-web shows them on the server list and the server page (asked once in 10 minutes), a private address is marked as behind NAT
 - sendry-web: address card: clicking an email in a recipient list or in the recipients of a launch opens the address with its status, the other lists it is in and every campaign message sent to it with sent / opened / clicked and its events (the latest 50 per message, with the count of all). The name, tags and variables are edited in one form; an active address can be unsubscribed by hand (source `manual`) and an unsubscribed one resubscribed. Edits, unsubscribes and resubscribes go to the audit log
 - sendry-web: segment a recipient list for one launch: on the "To" step of the launch form, up to 20 conditions joined by "all" or "any" on the date added, opens, clicks and received messages, tags, variables and the address. The number of matching active recipients is counted while editing, tags and variable names of the list are suggested. The segment is stored with the launch (`send_jobs.segment`), shown on the campaign and launch pages and kept when a scheduled launch is changed; a launch whose segment matches nobody is refused. Lists in the form scroll in their own box and get a search field when there are more than five
 - sendry-web: the search on the Audience page also finds addresses in all lists, from three characters
@@ -41,8 +42,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - sendry-web: block page and block form: the appearance inputs (radius, padding, background) line up in one row, the details table has left-aligned labels
 
 ### Removed
+- sendry-web: template deploy to MTA servers (the "Deployment Status" card on the template page, `POST /templates/{id}/deploy` and the `template_deployments` table). Campaigns and test emails render templates in the panel; the MTA templates API stays
 - MTA API: `GET /api/v1/dns/check/{domain}`; domain records are checked by the panel. IP checks (`/api/v1/ip/check/{ip}`, `/api/v1/ip/dnsbls`) stay
 - sendry-web: the per-server DNS check page (`/servers/{server}/dns-check`); the domain page has the same check
+- sendry-web: the per-server IP check page (`/servers/{server}/ip-check`); the server page checks its own outgoing IPv4 in DNSBL with one button and keeps the last result with its time (`dnsbl_checks`)
 
 ### Security
 - sendry-web: API keys have permissions: `send` (send email and check its status) and `lists` (recipient list API). A new key gets `send` by default, `lists` is off; a key cannot be saved without a permission; existing keys keep only `send` (old `template` and `status` values count as `send`). Before, any active key could read and change every recipient list. Requests outside the key's permissions get `403 PERMISSION_DENIED`

@@ -4,7 +4,7 @@ Web interface for managing Sendry email servers.
 
 ## Features
 
-- Template management with versioning and deployment
+- Template management with versioning
 - Recipient list management with CSV/JSON import
 - Campaign management with A/B testing support
 - Send job management with pause/resume/cancel
@@ -166,7 +166,6 @@ sendry-web cleanup --days 90 --dry-run    # preview what would be deleted
 
 - Create and edit email templates with HTML editor
 - Version history with diff comparison
-- Deploy templates to Sendry servers
 - Preview with variable substitution
 
 ### Recipients

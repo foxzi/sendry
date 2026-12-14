@@ -257,7 +257,6 @@ sendry:
    - **Blocks** (Editor.js) - block-based editing
    - **Code** (CodeMirror) - raw HTML
 4. Click **Save**
-5. Click **Deploy** to send template to MTA server
 
 #### 3. Create a Recipient List
 

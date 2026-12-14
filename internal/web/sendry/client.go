@@ -81,6 +81,15 @@ func (c *Client) Health(ctx context.Context) (*HealthResponse, error) {
 	return &resp, nil
 }
 
+// ServerInfo returns the server's hostname and outgoing IP addresses
+func (c *Client) ServerInfo(ctx context.Context) (*ServerInfoResponse, error) {
+	var resp ServerInfoResponse
+	if err := c.request(ctx, http.MethodGet, "/api/v1/server", nil, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
 // Send sends an email
 func (c *Client) Send(ctx context.Context, req *SendRequest) (*SendResponse, error) {
 	var resp SendResponse
@@ -201,24 +210,6 @@ func (c *Client) UpdateDomain(ctx context.Context, domain string, req *DomainUpd
 // DeleteDomain deletes a domain
 func (c *Client) DeleteDomain(ctx context.Context, domain string) error {
 	return c.request(ctx, http.MethodDelete, "/api/v1/domains/"+domain, nil, nil)
-}
-
-// CreateTemplate creates a new template
-func (c *Client) CreateTemplate(ctx context.Context, req *TemplateCreateRequest) (*TemplateResponse, error) {
-	var resp TemplateResponse
-	if err := c.request(ctx, http.MethodPost, "/api/v1/templates", req, &resp); err != nil {
-		return nil, err
-	}
-	return &resp, nil
-}
-
-// UpdateTemplate updates a template
-func (c *Client) UpdateTemplate(ctx context.Context, id string, req *TemplateUpdateRequest) (*TemplateResponse, error) {
-	var resp TemplateResponse
-	if err := c.request(ctx, http.MethodPut, "/api/v1/templates/"+id, req, &resp); err != nil {
-		return nil, err
-	}
-	return &resp, nil
 }
 
 // UploadDKIM uploads an existing DKIM key to the server

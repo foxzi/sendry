@@ -45,6 +45,7 @@ type Handlers struct {
 	router     *router.EmailRouter
 	tracking   *repository.TrackingRepository
 	unsubs     *repository.UnsubscribeRepository
+	dnsbl      *repository.DNSBLRepository
 	proxies    tracking.TrustedProxies // reverse proxies allowed to set the client IP
 
 	dnsProviders []dnsprovider.Provider // DNS hosting accounts from dns_providers
@@ -115,6 +116,7 @@ func New(cfg *config.Config, db *db.DB, logger *slog.Logger, v *views.Engine, oi
 		router:     emailRouter,
 		tracking:   repository.NewTrackingRepository(db.DB),
 		unsubs:     repository.NewUnsubscribeRepository(db.DB),
+		dnsbl:      repository.NewDNSBLRepository(db.DB),
 		proxies:    proxies,
 
 		dnsProviders: dnsprovider.FromConfig(cfg.DNSProviders),

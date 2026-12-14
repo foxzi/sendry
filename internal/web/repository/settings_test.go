@@ -3,7 +3,9 @@ package repository
 import (
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/tracking"
@@ -64,6 +66,28 @@ func TestSettingsRepository_GlobalVariables(t *testing.T) {
 	got, _ = repo.GetAllVariables()
 	if len(got) != 2 {
 		t.Errorf("GetAllVariables() after delete returned %d variables, want 2", len(got))
+	}
+}
+
+func TestSettingsRepository_CurrentYearBuiltin(t *testing.T) {
+	db := setupTestDB(t)
+	repo := NewSettingsRepository(db)
+
+	gotMap, err := repo.GetGlobalVariablesMap()
+	if err != nil {
+		t.Fatalf("GetGlobalVariablesMap() error = %v", err)
+	}
+	if want := strconv.Itoa(time.Now().Year()); gotMap["current_year"] != want {
+		t.Errorf("current_year = %q, want %q", gotMap["current_year"], want)
+	}
+
+	// A global variable with the same key wins over the built-in
+	if err := repo.SetVariable("current_year", "1999", ""); err != nil {
+		t.Fatalf("SetVariable() error = %v", err)
+	}
+	gotMap, _ = repo.GetGlobalVariablesMap()
+	if gotMap["current_year"] != "1999" {
+		t.Errorf("current_year with override = %q, want %q", gotMap["current_year"], "1999")
 	}
 }
 
