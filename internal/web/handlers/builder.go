@@ -47,32 +47,92 @@ func (h *Handlers) BuilderPage(w http.ResponseWriter, r *http.Request) {
 			h.error(w, r, http.StatusNotFound, "Template not found")
 			return
 		}
-		refs, _ := h.templates.GetBlockRefs(id)
+		sections, err := ParseSections(t.Sections)
+		if err != nil {
+			h.logger.Error("bad template sections", "template_id", id, "error", err)
+		}
 		recovered := false
-
-		if len(refs) == 0 && t.HTML != "" {
-			if rebuilt := h.detectBlocksInHTML(t.HTML); len(rebuilt) > 0 {
-				refs = rebuilt
+		if len(sections) == 0 && t.HTML != "" {
+			if found := h.detectBlocksInHTML(t.HTML); len(found) > 0 {
+				sections = found
 				recovered = true
 			}
 		}
-		initial := make([]map[string]any, 0, len(refs))
-		for _, r := range refs {
-			initial = append(initial, map[string]any{
-				"block_id":   r.BlockID,
-				"gap_height": r.GapHeight,
-				"gap_color":  r.GapColor,
-				"condition":  r.Condition,
-			})
+		if sections == nil {
+			sections = []models.TemplateSection{}
 		}
 		data["Title"] = "Edit: " + t.Name
 		data["Template"] = t
-		data["InitialBlocks"] = initial
+		data["InitialSections"] = sections
 		data["LegacyRecovered"] = recovered
-		data["LegacyEmpty"] = len(refs) == 0 && t.HTML != ""
+		data["LegacyEmpty"] = len(sections) == 0 && t.HTML != ""
 	}
 
 	h.render(w, "template_builder", data)
+}
+
+// builderForm is the template content posted by the builder
+type builderForm struct {
+	Name, Subject, Preheader, Description, Folder, Variables string
+	Sections                                                 []models.TemplateSection
+	Container                                                containerForm
+}
+
+func parseBuilderForm(r *http.Request) (*builderForm, error) {
+	f := &builderForm{
+		Name:        strings.TrimSpace(r.FormValue("name")),
+		Subject:     r.FormValue("subject"),
+		Preheader:   r.FormValue("preheader"),
+		Description: r.FormValue("description"),
+		Folder:      r.FormValue("folder"),
+		Variables:   r.FormValue("variables"),
+		Container:   parseContainerSettings(r),
+	}
+	if f.Name == "" || strings.TrimSpace(f.Subject) == "" {
+		return nil, fmt.Errorf("Name and subject are required")
+	}
+	sections, err := ParseSections(r.FormValue("sections"))
+	if err != nil {
+		return nil, fmt.Errorf("Invalid sections: %v", err)
+	}
+	if len(sections) == 0 {
+		return nil, fmt.Errorf("Please add at least one block to the email")
+	}
+	f.Sections = sections
+	return f, nil
+}
+
+// apply copies the form into t and assembles its HTML from the sections
+func (f *builderForm) apply(t *models.Template, publicURL, publicUploadURL string) error {
+	t.Name = f.Name
+	t.Description = f.Description
+	t.Subject = f.Subject
+	t.Preheader = f.Preheader
+	t.Variables = f.Variables
+	t.Folder = f.Folder
+	t.ContainerRadius = f.Container.Radius
+	t.ContainerRadiusTop = f.Container.RadiusTop
+	t.ContainerRadiusBottom = f.Container.RadiusBottom
+	t.ContainerTransparent = f.Container.Transparent
+	t.ContainerWidth = f.Container.Width
+	t.ContainerPaddingV = f.Container.PaddingV
+	t.ContainerPaddingH = f.Container.PaddingH
+	t.PageBackground = f.Container.PageBG
+
+	html, err := AssembleSections(f.Sections, wrapperOptsOf(t))
+	if err != nil {
+		return err
+	}
+	if err := emailtpl.ValidateHTML("builder", html); err != nil {
+		return fmt.Errorf("The email HTML is not a valid template: %v", err)
+	}
+	html = makeAbsoluteURLs(html, publicURL, publicUploadURL)
+	raw, _ := json.Marshal(f.Sections)
+	t.Sections = string(raw)
+	t.UseBlocks = true
+	t.HTML = html
+	t.Text = stripHTMLTags(html)
+	return nil
 }
 
 func (h *Handlers) BuilderUpdate(w http.ResponseWriter, r *http.Request) {
@@ -88,68 +148,21 @@ func (h *Handlers) BuilderUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name := r.FormValue("name")
-	subject := r.FormValue("subject")
-	preheader := r.FormValue("preheader")
-	description := r.FormValue("description")
-	folder := r.FormValue("folder")
-	html := r.FormValue("html")
-	variables := r.FormValue("variables")
-	if name == "" || subject == "" {
-		h.error(w, r, http.StatusBadRequest, "Name and subject are required")
+	f, err := parseBuilderForm(r)
+	if err != nil {
+		h.error(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
-	if html == "" {
-		h.error(w, r, http.StatusBadRequest, "Please add at least one block to the email")
+	if err := f.apply(t, h.cfg.Server.PublicURL, h.cfg.Server.PublicUploadURL); err != nil {
+		h.error(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
-	cs := parseContainerSettings(r)
-	t.Name = name
-	t.Description = description
-	t.Subject = subject
-	t.Preheader = preheader
-	t.Variables = variables
-	t.Folder = folder
-	t.ContainerRadius = cs.Radius
-	t.ContainerRadiusTop = cs.RadiusTop
-	t.ContainerRadiusBottom = cs.RadiusBottom
-	t.ContainerTransparent = cs.Transparent
-	t.ContainerWidth = cs.Width
-	t.ContainerPaddingV = cs.PaddingV
-	t.ContainerPaddingH = cs.PaddingH
-	t.PageBackground = cs.PageBG
-
-	blockRefs := parseBlockRefs(r.FormValue("block_refs"))
-	t.UseBlocks = len(blockRefs) > 0
-
-	if len(blockRefs) > 0 {
-		opts := WrapperOpts{
-			Radius:       t.ContainerRadius,
-			RadiusTop:    t.ContainerRadiusTop,
-			RadiusBottom: t.ContainerRadiusBottom,
-			Transparent:  t.ContainerTransparent,
-			Width:        t.ContainerWidth,
-			PaddingV:     t.ContainerPaddingV,
-			PaddingH:     t.ContainerPaddingH,
-			PageBG:       t.PageBackground,
-		}
-		if rebuilt, rerr := h.rebuildTemplateHTML(blockRefs, opts); rerr == nil && rebuilt != "" {
-			html = rebuilt
-		}
-	}
-	html = makeAbsoluteURLs(html, h.cfg.Server.PublicURL, h.cfg.Server.PublicUploadURL)
-	text := stripHTMLTags(html)
-	t.HTML = html
-	t.Text = text
 
 	user := h.getUserFromContext(r)
 	if err := h.templates.Update(t, "Edited via builder", user["Email"].(string)); err != nil {
 		h.logger.Error("failed to update template via builder", "error", err)
 		h.error(w, r, http.StatusInternalServerError, "Failed to save template")
 		return
-	}
-	if err := h.templates.SetBlockRefs(t.ID, blockRefs); err != nil {
-		h.logger.Error("failed to update block refs", "template_id", t.ID, "error", err)
 	}
 
 	h.settings.LogAction(r, middleware.GetUserID(r), user["Email"].(string),
@@ -163,47 +176,15 @@ func (h *Handlers) BuilderCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name := r.FormValue("name")
-	subject := r.FormValue("subject")
-	preheader := r.FormValue("preheader")
-	description := r.FormValue("description")
-	folder := r.FormValue("folder")
-	html := r.FormValue("html")
-	variables := r.FormValue("variables")
-
-	if name == "" || subject == "" {
-		h.error(w, r, http.StatusBadRequest, "Name and subject are required")
+	f, err := parseBuilderForm(r)
+	if err != nil {
+		h.error(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
-
-	if html == "" {
-		h.error(w, r, http.StatusBadRequest, "Please add at least one block to the email")
+	t := &models.Template{}
+	if err := f.apply(t, h.cfg.Server.PublicURL, h.cfg.Server.PublicUploadURL); err != nil {
+		h.error(w, r, http.StatusBadRequest, err.Error())
 		return
-	}
-
-	html = makeAbsoluteURLs(html, h.cfg.Server.PublicURL, h.cfg.Server.PublicUploadURL)
-	text := stripHTMLTags(html)
-
-	cs := parseContainerSettings(r)
-	blockRefs := parseBlockRefs(r.FormValue("block_refs"))
-	t := &models.Template{
-		Name:                  name,
-		Description:           description,
-		Subject:               subject,
-		Preheader:             preheader,
-		HTML:                  html,
-		Text:                  text,
-		Variables:             variables,
-		Folder:                folder,
-		UseBlocks:             len(blockRefs) > 0,
-		ContainerRadius:       cs.Radius,
-		ContainerRadiusTop:    cs.RadiusTop,
-		ContainerRadiusBottom: cs.RadiusBottom,
-		ContainerTransparent:  cs.Transparent,
-		ContainerWidth:        cs.Width,
-		ContainerPaddingV:     cs.PaddingV,
-		ContainerPaddingH:     cs.PaddingH,
-		PageBackground:        cs.PageBG,
 	}
 
 	user := h.getUserFromContext(r)
@@ -211,12 +192,6 @@ func (h *Handlers) BuilderCreate(w http.ResponseWriter, r *http.Request) {
 		h.logger.Error("failed to create template from builder", "error", err)
 		h.error(w, r, http.StatusInternalServerError, "Failed to create template")
 		return
-	}
-
-	if len(blockRefs) > 0 {
-		if err := h.templates.SetBlockRefs(t.ID, blockRefs); err != nil {
-			h.logger.Error("failed to save block refs on create", "template_id", t.ID, "error", err)
-		}
 	}
 
 	h.settings.LogAction(r, middleware.GetUserID(r), user["Email"].(string),
@@ -399,14 +374,16 @@ func (h *Handlers) BuilderRenderPreview(w http.ResponseWriter, r *http.Request) 
 	w.Write([]byte(out))
 }
 
-func (h *Handlers) detectBlocksInHTML(html string) []models.TemplateBlockRef {
+// detectBlocksInHTML recovers the layout of a template saved without sections
+// by finding library blocks in its HTML. Returns copies of the found blocks.
+func (h *Handlers) detectBlocksInHTML(html string) []models.TemplateSection {
 	blocks, _, err := h.blocks.List(models.BlockListFilter{Limit: 1000})
 	if err != nil || len(blocks) == 0 {
 		return nil
 	}
 	type hit struct {
-		idx     int
-		blockID string
+		idx   int
+		block models.EmailBlock
 	}
 	var hits []hit
 	for _, b := range blocks {
@@ -415,7 +392,7 @@ func (h *Handlers) detectBlocksInHTML(html string) []models.TemplateBlockRef {
 			continue
 		}
 		if i := strings.Index(html, body); i >= 0 {
-			hits = append(hits, hit{idx: i, blockID: b.ID})
+			hits = append(hits, hit{idx: i, block: b})
 		}
 	}
 	if len(hits) == 0 {
@@ -423,12 +400,18 @@ func (h *Handlers) detectBlocksInHTML(html string) []models.TemplateBlockRef {
 	}
 
 	sort.Slice(hits, func(i, j int) bool { return hits[i].idx < hits[j].idx })
-	refs := make([]models.TemplateBlockRef, 0, len(hits))
-	for i, h := range hits {
-		refs = append(refs, models.TemplateBlockRef{
-			BlockID:  h.blockID,
-			Position: i + 1,
+	out := make([]models.TemplateSection, 0, len(hits))
+	for _, hh := range hits {
+		b := hh.block
+		out = append(out, models.TemplateSection{
+			Name:          b.Name,
+			SourceBlockID: b.ID,
+			HTML:          b.HTML,
+			BorderRadius:  b.BorderRadius,
+			PaddingV:      b.PaddingV,
+			PaddingH:      b.PaddingH,
+			Background:    b.Background,
 		})
 	}
-	return refs
+	return out
 }

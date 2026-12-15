@@ -247,6 +247,134 @@
     background: rgba(116, 185, 8, 0.08);
 }
 
+
+/* Section HTML editor */
+.builder-block-code {
+    padding: 0.5rem 0.75rem;
+    border-top: 1px dashed var(--border);
+}
+.builder-block-code textarea {
+    width: 100%;
+    box-sizing: border-box;
+    font-family: monospace;
+    font-size: 12px;
+}
+
+/* Selectable elements of the canvas */
+.builder-block-preview .builder-pickable { cursor: pointer; }
+.builder-block-preview img.builder-pickable:hover,
+.builder-block-preview a.builder-pickable:hover {
+    outline: 1px dashed var(--primary);
+    outline-offset: 2px;
+}
+.builder-block-preview .builder-selected,
+.builder-block-preview .builder-selected:hover {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+/* Shared fields of the inspector and the block panel */
+.builder-field { display: grid; gap: 0.25rem; min-width: 0; }
+.builder-field-label {
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.builder-field .input { width: 100%; box-sizing: border-box; }
+.builder-field textarea.input { resize: vertical; font-family: inherit; line-height: 1.4; }
+.builder-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.builder-hint { margin: 0; color: var(--text-muted); font-size: 0.78rem; }
+.builder-check { display: flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; color: var(--text); }
+.builder-img-row { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 0.75rem; align-items: start; }
+.builder-thumb {
+    width: 72px; height: 72px; object-fit: contain;
+    background: #fff; border: 1px solid var(--border); border-radius: 6px;
+}
+.builder-thumb:not([src]) { background: repeating-conic-gradient(var(--border) 0 25%, transparent 0 50%) 0 0 / 12px 12px; }
+.builder-img-fields { display: grid; gap: 0.5rem; min-width: 0; }
+.builder-img-actions { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
+.builder-img-status { color: var(--text-muted); font-size: 0.78rem; }
+.builder-gallery {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 0.4rem;
+    max-height: 220px; overflow-y: auto; padding: 0.4rem; margin-top: 0.4rem;
+    border: 1px solid var(--border); border-radius: 6px; background: var(--bg);
+    font-size: 0.8rem; color: var(--text-muted);
+}
+.builder-gallery[hidden] { display: none; }
+.builder-gallery button {
+    padding: 0; height: 64px; cursor: pointer;
+    border: 1px solid var(--border); border-radius: 4px; background: #fff;
+}
+.builder-gallery button:hover, .builder-gallery button:focus-visible { border-color: var(--primary); outline: none; }
+.builder-gallery img { width: 100%; height: 100%; object-fit: contain; }
+.builder-icon-btn {
+    border: none; background: none; cursor: pointer; color: var(--text-muted);
+    width: 26px; height: 26px; border-radius: 4px; font-size: 0.8rem; line-height: 1;
+}
+.builder-icon-btn:hover { background: var(--bg); color: var(--text); }
+.builder-icon-btn:focus-visible { outline: 2px solid var(--primary); }
+
+/* Inspector: attached under the selected link or image */
+.builder-inspector {
+    position: absolute;
+    z-index: 1000;
+    width: 380px;
+    max-width: calc(100vw - 16px);
+    box-sizing: border-box;
+    display: grid;
+    gap: 0.6rem;
+    padding: 0.5rem 0.75rem 0.75rem;
+    background: var(--bg-card);
+    border: 1px solid var(--primary);
+    border-radius: var(--radius);
+    box-shadow: 0 10px 28px rgba(17, 24, 39, 0.16);
+    font-size: 0.85rem;
+}
+.builder-inspector::before {
+    content: '';
+    position: absolute;
+    top: -6px;
+    left: var(--notch-x, 20px);
+    width: 10px; height: 10px;
+    background: var(--bg-card);
+    border-left: 1px solid var(--primary);
+    border-top: 1px solid var(--primary);
+    transform: rotate(45deg);
+}
+.builder-inspector-head { display: flex; align-items: center; justify-content: space-between; }
+.builder-inspector-head span { font-weight: 600; font-size: 0.85rem; }
+
+/* Block panel: every image, link and text of the block */
+.builder-block-panel {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0.75rem 0.75rem 1rem;
+    border-top: 2px solid var(--primary);
+    background: var(--bg);
+    font-size: 0.85rem;
+}
+.builder-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.builder-panel-title { font-weight: 600; }
+.builder-panel-section { border: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; min-width: 0; }
+.builder-panel-section legend { font-weight: 600; color: var(--text-muted); font-size: 0.8rem; padding: 0; margin-bottom: 0.4rem; }
+.builder-panel-section + .builder-panel-section { padding-top: 0.75rem; border-top: 1px solid var(--border); }
+.builder-block-controls .builder-edit-btn { font-size: 0.75rem; padding: 0.125rem 0.4rem; }
+.builder-block-controls .builder-edit-btn.active { background: var(--primary-soft); color: var(--primary); }
+.builder-block:has(.builder-block-panel) .builder-block-controls { display: flex; }
+
+/* Links tab */
+.builder-link-row {
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--border);
+}
+.builder-link-row:last-child { border-bottom: none; }
+.builder-link-row-top { display: flex; gap: 0.5rem; align-items: center; }
+.builder-link-row-top .input { flex: 1; font-family: monospace; font-size: 12px; }
+.builder-link-count { color: var(--text-muted); font-size: 0.8rem; min-width: 2.5rem; text-align: right; }
+.builder-link-places { color: var(--text-muted); font-size: 0.78rem; margin-top: 0.25rem; }
+
 /* Drop zone indicator */
 .builder-drop-zone {
     height: 4px;
@@ -468,6 +596,7 @@
                     <div class="canvas-tabs">
                         <button type="button" class="canvas-tab active" data-tab="build" data-i18n="tpl.tab_build">Build</button>
                         <button type="button" class="canvas-tab" data-tab="preview" data-i18n="template_preview">Preview</button>
+                        <button type="button" class="canvas-tab" data-tab="links" data-i18n="tpl.tab_links">Links</button>
                         <button type="button" class="canvas-tab" data-tab="code" data-i18n="tpl.tab_code">HTML Code</button>
                     </div>
                     <span class="block-count" id="block-count">0 blocks</span>
@@ -501,6 +630,11 @@
                     </div>
                 </div>
 
+                <div class="builder-canvas-body" id="canvas-links" style="display:none;">
+                    <p class="text-muted" style="font-size:0.85rem; margin-top:0;" data-i18n="tpl.links_help">All links of the email, grouped by address. Changing an address changes every link that has it. A variable works too, e.g. {{"{{.ProductURL}}"}}. To change the links of one block only, use its ✎ button.</p>
+                    <div class="builder-links-list"></div>
+                </div>
+
                 <div class="builder-canvas-body" id="canvas-code" style="display:none;">
                     <textarea id="code-output" class="input code" rows="20" readonly style="font-family:monospace; font-size:12px; width:100%;"></textarea>
                 </div>
@@ -520,7 +654,7 @@
 
     <input type="hidden" name="html" id="html-hidden">
     <input type="hidden" name="variables" id="variables-hidden">
-    <input type="hidden" name="block_refs" id="block-refs-hidden">
+    <input type="hidden" name="sections" id="sections-hidden">
 </form>
 
 <script>
@@ -539,7 +673,7 @@ function setPreviewWidth(w, btn) {
 window.__builderData = {
     categories: {{toJSON .Categories}},
     wrapper: {{toJSON .Wrapper}},
-    initialBlocks: {{if .InitialBlocks}}{{toJSON .InitialBlocks}}{{else}}[]{{end}}
+    initialSections: {{if .InitialSections}}{{toJSON .InitialSections}}{{else}}[]{{end}}
 };
 </script>
 <script src="/static/js/builder.js"></script>

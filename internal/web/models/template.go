@@ -22,10 +22,29 @@ type Template struct {
 	ContainerPaddingV     int       `json:"container_padding_v"`
 	ContainerPaddingH     int       `json:"container_padding_h"`
 	PageBackground        string    `json:"page_background"` // CSS colour around the email container; empty -> "#F5F5F5"
+	Sections              string    `json:"sections"`        // JSON []TemplateSection; the template's own copy of its blocks
 	CreatedAt             time.Time `json:"created_at"`
 	UpdatedAt             time.Time `json:"updated_at"`
 }
 
+// TemplateSection is a part of a builder template. It is a copy of a library
+// block taken when the block was added: edits of the section never touch the
+// block and edits of the block never touch the template.
+type TemplateSection struct {
+	Name          string `json:"name"`
+	SourceBlockID string `json:"source_block_id,omitempty"` // block it was copied from, informational
+	HTML          string `json:"html"`
+	BorderRadius  int    `json:"border_radius"`
+	PaddingV      int    `json:"padding_v"`
+	PaddingH      int    `json:"padding_h"`
+	Background    string `json:"background"`
+	GapHeight     int    `json:"gap_height"`
+	GapColor      string `json:"gap_color"`
+	Condition     string `json:"condition"`
+}
+
+// TemplateBlockRef is the legacy link of a template to a library block. Only
+// read by the startup migration that turns links into sections.
 type TemplateBlockRef struct {
 	ID         int64     `json:"id"`
 	TemplateID string    `json:"template_id"`

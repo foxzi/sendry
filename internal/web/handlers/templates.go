@@ -67,47 +67,6 @@ func (h *Handlers) TemplateList(w http.ResponseWriter, r *http.Request) {
 	h.render(w, "templates", data)
 }
 
-func parseBlockRefs(raw string) []models.TemplateBlockRef {
-	if raw == "" {
-		return nil
-	}
-	type wireRef struct {
-		BlockID   string `json:"block_id"`
-		GapHeight int    `json:"gap_height"`
-		GapColor  string `json:"gap_color"`
-		Condition string `json:"condition"`
-	}
-	var rich []wireRef
-	if err := json.Unmarshal([]byte(raw), &rich); err == nil {
-		out := make([]models.TemplateBlockRef, 0, len(rich))
-		for _, r := range rich {
-			if r.BlockID == "" {
-				continue
-			}
-			out = append(out, models.TemplateBlockRef{
-				BlockID:   r.BlockID,
-				GapHeight: r.GapHeight,
-				GapColor:  r.GapColor,
-				Condition: sanitizeIdentifier(r.Condition),
-			})
-		}
-		if len(out) > 0 {
-			return out
-		}
-	}
-	var ids []string
-	if err := json.Unmarshal([]byte(raw), &ids); err != nil {
-		return nil
-	}
-	out := make([]models.TemplateBlockRef, 0, len(ids))
-	for _, id := range ids {
-		if id != "" {
-			out = append(out, models.TemplateBlockRef{BlockID: id})
-		}
-	}
-	return out
-}
-
 func (h *Handlers) TemplateView(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
