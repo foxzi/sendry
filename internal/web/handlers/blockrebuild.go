@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"fmt"
 	"html"
 	"strings"
@@ -10,23 +9,30 @@ import (
 	"github.com/foxzi/sendry/internal/web/models"
 )
 
-// AssembleSections builds the template HTML from its sections: each section
-// in its shell, gaps between them, {{if}} around conditional ones, all inside
-// the email wrapper.
-func AssembleSections(sections []models.TemplateSection, opts WrapperOpts) (string, error) {
-	if len(sections) == 0 {
+func (h *Handlers) rebuildTemplateHTML(refs []models.TemplateBlockRef, opts WrapperOpts) (string, error) {
+	if len(refs) == 0 {
 		return "", nil
 	}
+
 	var sb strings.Builder
-	for i, sec := range sections {
-		cond := strings.TrimSpace(sec.Condition)
+	for i, ref := range refs {
+		b, err := h.blocks.GetByID(ref.BlockID)
+		if err != nil {
+			return "", fmt.Errorf("load block %s: %w", ref.BlockID, err)
+		}
+		if b == nil {
+			continue
+		}
+		_ = i
+		wrapped := WrapBlockShell(b.HTML, b.BorderRadius, b.PaddingV, b.PaddingH, b.Background)
+		cond := strings.TrimSpace(ref.Condition)
 		if cond != "" {
 			sb.WriteString(fmt.Sprintf("{{if .%s}}\n", cond))
 		}
-		sb.WriteString(WrapBlockShell(sec.HTML, sec.BorderRadius, sec.PaddingV, sec.PaddingH, sec.Background))
+		sb.WriteString(wrapped)
 		sb.WriteString("\n")
-		if i < len(sections)-1 && sec.GapHeight > 0 {
-			sb.WriteString(spacerRow(sec.GapHeight, sec.GapColor))
+		if i < len(refs)-1 && ref.GapHeight > 0 {
+			sb.WriteString(spacerRow(ref.GapHeight, ref.GapColor))
 			sb.WriteString("\n")
 		}
 		if cond != "" {
@@ -34,87 +40,6 @@ func AssembleSections(sections []models.TemplateSection, opts WrapperOpts) (stri
 		}
 	}
 	return ApplyWrapper(sb.String(), opts)
-}
-
-// ParseSections decodes the sections JSON of a template and normalises the
-// values the same way the builder form limits them. Sections with empty HTML
-// are dropped.
-func ParseSections(raw string) ([]models.TemplateSection, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil, nil
-	}
-	var in []models.TemplateSection
-	if err := json.Unmarshal([]byte(raw), &in); err != nil {
-		return nil, err
-	}
-	out := make([]models.TemplateSection, 0, len(in))
-	for _, sec := range in {
-		if strings.TrimSpace(sec.HTML) == "" {
-			continue
-		}
-		sec.Name = strings.TrimSpace(sec.Name)
-		sec.BorderRadius = clampInt(sec.BorderRadius, 0, 64)
-		sec.PaddingV = clampInt(sec.PaddingV, 0, 200)
-		sec.PaddingH = clampInt(sec.PaddingH, 0, 200)
-		sec.GapHeight = clampInt(sec.GapHeight, 0, 200)
-		sec.Background = strings.TrimSpace(sec.Background)
-		sec.GapColor = strings.TrimSpace(sec.GapColor)
-		sec.Condition = sanitizeIdentifier(sec.Condition)
-		out = append(out, sec)
-	}
-	return out, nil
-}
-
-func clampInt(n, lo, hi int) int {
-	if n < lo {
-		return lo
-	}
-	if n > hi {
-		return hi
-	}
-	return n
-}
-
-// sectionsFromBlockRefs copies the current content of the linked library
-// blocks into sections. Links to deleted blocks are skipped.
-func (h *Handlers) sectionsFromBlockRefs(refs []models.TemplateBlockRef) ([]models.TemplateSection, error) {
-	out := make([]models.TemplateSection, 0, len(refs))
-	for _, ref := range refs {
-		b, err := h.blocks.GetByID(ref.BlockID)
-		if err != nil {
-			return nil, fmt.Errorf("load block %s: %w", ref.BlockID, err)
-		}
-		if b == nil {
-			continue
-		}
-		out = append(out, models.TemplateSection{
-			Name:          b.Name,
-			SourceBlockID: b.ID,
-			HTML:          b.HTML,
-			BorderRadius:  b.BorderRadius,
-			PaddingV:      b.PaddingV,
-			PaddingH:      b.PaddingH,
-			Background:    b.Background,
-			GapHeight:     ref.GapHeight,
-			GapColor:      ref.GapColor,
-			Condition:     ref.Condition,
-		})
-	}
-	return out, nil
-}
-
-func wrapperOptsOf(t *models.Template) WrapperOpts {
-	return WrapperOpts{
-		Radius:       t.ContainerRadius,
-		RadiusTop:    t.ContainerRadiusTop,
-		RadiusBottom: t.ContainerRadiusBottom,
-		Transparent:  t.ContainerTransparent,
-		Width:        t.ContainerWidth,
-		PaddingV:     t.ContainerPaddingV,
-		PaddingH:     t.ContainerPaddingH,
-		PageBG:       t.PageBackground,
-	}
 }
 
 func WrapBlockShell(inner string, radius, padV, padH int, background string) string {
@@ -238,70 +163,50 @@ func spacerRow(height int, color string) string {
 	)
 }
 
-// MigrateBlockRefsToSections turns the legacy block links of every template
-// into its own sections, so later block edits no longer reach the template.
-// The template HTML is left as it is and no version is created. Returns the
-// number of migrated templates.
-func (h *Handlers) MigrateBlockRefsToSections() (int, error) {
-	ids, err := h.templates.TemplateIDsWithBlockRefs()
-	if err != nil {
-		return 0, fmt.Errorf("list templates: %w", err)
-	}
-	migrated := 0
-	for _, id := range ids {
-		t, err := h.templates.GetByID(id)
-		if err != nil {
-			return migrated, fmt.Errorf("load template %s: %w", id, err)
-		}
-		if t != nil && strings.TrimSpace(t.Sections) == "" {
-			refs, err := h.templates.GetBlockRefs(id)
-			if err != nil {
-				return migrated, fmt.Errorf("load refs %s: %w", id, err)
-			}
-			sections, err := h.sectionsFromBlockRefs(refs)
-			if err != nil {
-				return migrated, err
-			}
-			raw, _ := json.Marshal(sections)
-			if err := h.templates.SetSections(id, string(raw)); err != nil {
-				return migrated, fmt.Errorf("save sections %s: %w", id, err)
-			}
-			migrated++
-		}
-		if err := h.templates.ClearBlockRefs(id); err != nil {
-			return migrated, fmt.Errorf("clear refs %s: %w", id, err)
-		}
-	}
-	return migrated, nil
-}
-
-// RebuildAllBuilderTemplates reassembles the HTML of every builder template
-// from its sections, e.g. after the email wrapper changed.
-func (h *Handlers) RebuildAllBuilderTemplates(actorEmail string) (rebuilt, skipped, failed int, err error) {
+func (h *Handlers) RebuildAllBlockTemplates(actorEmail string) (rebuilt, skipped, failed int, err error) {
 	all, _, lerr := h.templates.List(models.TemplateListFilter{Limit: 100000})
 	if lerr != nil {
 		return 0, 0, 0, fmt.Errorf("list templates: %w", lerr)
 	}
-	for i := range all {
-		t := &all[i]
-		sections, perr := ParseSections(t.Sections)
-		if perr != nil {
-			h.logger.Error("rebuild-all: parse sections", "template_id", t.ID, "error", perr)
-			failed++
-			continue
-		}
-		if len(sections) == 0 {
+	for _, t := range all {
+		if !t.UseBlocks {
 			skipped++
 			continue
 		}
-		newHTML, herr := AssembleSections(sections, wrapperOptsOf(t))
+		refs, rerr := h.templates.GetBlockRefs(t.ID)
+		if rerr != nil {
+			h.logger.Error("rebuild-all: load refs", "template_id", t.ID, "error", rerr)
+			failed++
+			continue
+		}
+		if len(refs) == 0 {
+			skipped++
+			continue
+		}
+		full, ferr := h.templates.GetByID(t.ID)
+		if ferr != nil || full == nil {
+			h.logger.Error("rebuild-all: load template", "template_id", t.ID, "error", ferr)
+			failed++
+			continue
+		}
+		newHTML, herr := h.rebuildTemplateHTML(refs, WrapperOpts{
+			Radius:       full.ContainerRadius,
+			RadiusTop:    full.ContainerRadiusTop,
+			RadiusBottom: full.ContainerRadiusBottom,
+			Transparent:  full.ContainerTransparent,
+			Width:        full.ContainerWidth,
+			PaddingV:     full.ContainerPaddingV,
+			PaddingH:     full.ContainerPaddingH,
+			PageBG:       full.PageBackground,
+		})
 		if herr != nil {
 			h.logger.Error("rebuild-all: assemble html", "template_id", t.ID, "error", herr)
 			failed++
 			continue
 		}
-		t.HTML = newHTML
-		if uerr := h.templates.Update(t, "Auto-rebuild: wrapper update", actorEmail); uerr != nil {
+		full.HTML = newHTML
+		full.UseBlocks = true
+		if uerr := h.templates.Update(full, "Auto-rebuild: wrapper update", actorEmail); uerr != nil {
 			h.logger.Error("rebuild-all: update template", "template_id", t.ID, "error", uerr)
 			failed++
 			continue
@@ -309,4 +214,49 @@ func (h *Handlers) RebuildAllBuilderTemplates(actorEmail string) (rebuilt, skipp
 		rebuilt++
 	}
 	return rebuilt, skipped, failed, nil
+}
+
+func (h *Handlers) rebuildTemplatesUsingBlock(blockID, actorEmail string) (int, error) {
+	templates, err := h.templates.GetTemplatesByBlockID(blockID)
+	if err != nil {
+		return 0, fmt.Errorf("list templates: %w", err)
+	}
+	count := 0
+	for _, t := range templates {
+		refs, err := h.templates.GetBlockRefs(t.ID)
+		if err != nil {
+			h.logger.Error("rebuild: load refs", "template_id", t.ID, "error", err)
+			continue
+		}
+		if len(refs) == 0 {
+			continue
+		}
+		full, ferr := h.templates.GetByID(t.ID)
+		if ferr != nil || full == nil {
+			h.logger.Error("rebuild: load template", "template_id", t.ID, "error", ferr)
+			continue
+		}
+		newHTML, err := h.rebuildTemplateHTML(refs, WrapperOpts{
+			Radius:       full.ContainerRadius,
+			RadiusTop:    full.ContainerRadiusTop,
+			RadiusBottom: full.ContainerRadiusBottom,
+			Transparent:  full.ContainerTransparent,
+			Width:        full.ContainerWidth,
+			PaddingV:     full.ContainerPaddingV,
+			PaddingH:     full.ContainerPaddingH,
+			PageBG:       full.PageBackground,
+		})
+		if err != nil {
+			h.logger.Error("rebuild: assemble html", "template_id", t.ID, "error", err)
+			continue
+		}
+		full.HTML = newHTML
+		full.UseBlocks = true
+		if err := h.templates.Update(full, "Auto-rebuild after block change", actorEmail); err != nil {
+			h.logger.Error("rebuild: update template", "template_id", t.ID, "error", err)
+			continue
+		}
+		count++
+	}
+	return count, nil
 }

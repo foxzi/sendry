@@ -38,7 +38,7 @@ func runWrapperRebuildMigration(
 		"to_version", wrapperRebuildVersion,
 	)
 
-	rebuilt, skipped, failed, err := h.RebuildAllBuilderTemplates("system@migration")
+	rebuilt, skipped, failed, err := h.RebuildAllBlockTemplates("system@migration")
 	if err != nil {
 		return fmt.Errorf("rebuild: %w", err)
 	}
@@ -53,23 +53,6 @@ func runWrapperRebuildMigration(
 		return fmt.Errorf("save setting: %w", err)
 	}
 	return nil
-}
-
-// runSectionsMigration copies the blocks linked to templates into the
-// templates themselves. Idempotent: links are removed once copied.
-func runSectionsMigration(
-	database *db.DB,
-	viewEngine *views.Engine,
-	cfg *config.Config,
-	oidcProvider *auth.OIDCProvider,
-	logger *slog.Logger,
-) error {
-	h := handlers.New(cfg, database, logger, viewEngine, oidcProvider)
-	migrated, err := h.MigrateBlockRefsToSections()
-	if migrated > 0 {
-		logger.Info("template sections migration: templates detached from blocks", "count", migrated)
-	}
-	return err
 }
 
 func getSetting(d *sql.DB, key string) (string, error) {

@@ -67,10 +67,6 @@ func New(cfg *config.Config, logger *slog.Logger) (*Server, error) {
 		oidc:   oidcProvider,
 	}
 
-	// Before the wrapper rebuild: it assembles templates from sections
-	if err := runSectionsMigration(database, viewEngine, cfg, oidcProvider, logger); err != nil {
-		logger.Error("template sections migration failed", "error", err)
-	}
 	if err := runWrapperRebuildMigration(database, viewEngine, cfg, oidcProvider, logger); err != nil {
 		logger.Error("wrapper rebuild migration failed", "error", err)
 	}
@@ -185,6 +181,7 @@ func (s *Server) setupRoutes() http.Handler {
 	protected.HandleFunc("POST /blocks/{id}", h.BlockUpdate)
 	protected.HandleFunc("POST /blocks/{id}/preview", h.BlockPreview)
 	protected.HandleFunc("POST /blocks/{id}/appearance", h.BlockUpdateAppearance)
+	protected.HandleFunc("POST /blocks/{id}/inline-edit", h.BlockInlineEdit)
 	protected.HandleFunc("POST /blocks/{id}/delete", h.BlockDelete)
 
 	protected.HandleFunc("GET /settings/smtp", h.SMTPList)

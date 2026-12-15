@@ -37,6 +37,27 @@
     </div>
 </div>
 
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title" data-i18n="tpl.used_in">Used in templates</h2>
+    </div>
+    <div class="card-body">
+        {{if .UsedIn}}
+        <p class="text-muted" style="margin-bottom:0.5rem;" data-i18n="tpl.used_in_hint">Editing this block automatically rebuilds the HTML of every template below.</p>
+        <ul style="margin:0; padding-left:1.25rem;">
+            {{range .UsedIn}}
+            <li>
+                <a href="/templates/{{.ID}}">{{.Name}}</a>
+                {{if .Folder}}<span class="text-muted">— {{.Folder}}</span>{{end}}
+            </li>
+            {{end}}
+        </ul>
+        {{else}}
+        <p class="text-muted" style="margin:0;" data-i18n="tpl.not_used">This block is not yet referenced by any template. Add it via the email builder and any future edits to the block will flow through to those templates automatically.</p>
+        {{end}}
+    </div>
+</div>
+
 <div class="card" style="margin-bottom:1rem;">
     <div class="card-header">
         <h2 class="card-title" data-i18n="tpl.appearance">Appearance</h2>
