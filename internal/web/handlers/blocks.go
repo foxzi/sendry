@@ -129,11 +129,6 @@ func (h *Handlers) BlockView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	usedIn, err := h.templates.GetTemplatesByBlockID(id)
-	if err != nil {
-		h.logger.Error("failed to list templates using block", "block_id", id, "error", err)
-	}
-
 	sampleJSON, _ := json.MarshalIndent(buildSampleData(b.HTML), "", "  ")
 
 	data := map[string]any{
@@ -141,7 +136,6 @@ func (h *Handlers) BlockView(w http.ResponseWriter, r *http.Request) {
 		"Active":     "blocks",
 		"User":       h.getUserFromContext(r),
 		"Block":      b,
-		"UsedIn":     usedIn,
 		"SampleJSON": string(sampleJSON),
 	}
 
@@ -227,68 +221,7 @@ func (h *Handlers) BlockUpdate(w http.ResponseWriter, r *http.Request) {
 	h.settings.LogAction(r, middleware.GetUserID(r), user["Email"].(string),
 		"update", "block", b.ID, auditJSON(map[string]any{"name": b.Name}))
 
-	if rebuilt, err := h.rebuildTemplatesUsingBlock(b.ID, user["Email"].(string)); err != nil {
-		h.logger.Error("auto-rebuild templates", "block_id", b.ID, "error", err)
-	} else if rebuilt > 0 {
-		h.logger.Info("auto-rebuilt templates after block change", "block_id", b.ID, "count", rebuilt)
-	}
-
 	http.Redirect(w, r, "/blocks/"+b.ID, http.StatusSeeOther)
-}
-
-func (h *Handlers) BlockInlineEdit(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	b, err := h.blocks.GetByID(id)
-	if err != nil {
-		http.Error(w, "load failed", http.StatusInternalServerError)
-		return
-	}
-	if b == nil {
-		http.Error(w, "not found", http.StatusNotFound)
-		return
-	}
-	var payload struct {
-		HTML string `json:"html"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-		http.Error(w, "invalid JSON", http.StatusBadRequest)
-		return
-	}
-	newHTML := strings.TrimSpace(payload.HTML)
-	if newHTML == "" {
-		http.Error(w, "html cannot be empty", http.StatusBadRequest)
-		return
-	}
-	oldOpen := strings.Count(b.HTML, "{{")
-	oldClose := strings.Count(b.HTML, "}}")
-	newOpen := strings.Count(newHTML, "{{")
-	newClose := strings.Count(newHTML, "}}")
-	if newOpen != oldOpen || newClose != oldClose || newOpen != newClose {
-		http.Error(w, "template variables changed — refusing to save", http.StatusBadRequest)
-		return
-	}
-	if err := emailtpl.ValidateHTML("inline-edit-validate", newHTML); err != nil {
-		h.logger.Warn("inline edit rejected: template parse failed", "block_id", id, "error", err)
-		http.Error(w, "edited HTML is not a valid template: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-	b.HTML = newHTML
-	if err := h.blocks.Update(b); err != nil {
-		h.logger.Error("inline edit", "block_id", id, "error", err)
-		http.Error(w, "save failed", http.StatusInternalServerError)
-		return
-	}
-	user := h.getUserFromContext(r)
-	email, _ := user["Email"].(string)
-	h.settings.LogAction(r, middleware.GetUserID(r), email,
-		"update", "block", b.ID, auditJSON(map[string]any{"inline_edit": true}))
-	if rebuilt, err := h.rebuildTemplatesUsingBlock(b.ID, email); err != nil {
-		h.logger.Error("auto-rebuild templates", "block_id", b.ID, "error", err)
-	} else if rebuilt > 0 {
-		h.logger.Info("auto-rebuilt templates after inline edit", "block_id", b.ID, "count", rebuilt)
-	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"ok": true})
 }
 
 func (h *Handlers) BlockUpdateAppearance(w http.ResponseWriter, r *http.Request) {
@@ -336,11 +269,6 @@ func (h *Handlers) BlockUpdateAppearance(w http.ResponseWriter, r *http.Request)
 	email, _ := user["Email"].(string)
 	h.settings.LogAction(r, middleware.GetUserID(r), email,
 		"update", "block", b.ID, auditJSON(map[string]any{"appearance": true}))
-	if rebuilt, err := h.rebuildTemplatesUsingBlock(b.ID, email); err != nil {
-		h.logger.Error("auto-rebuild templates", "block_id", b.ID, "error", err)
-	} else if rebuilt > 0 {
-		h.logger.Info("auto-rebuilt templates after appearance change", "block_id", b.ID, "count", rebuilt)
-	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
@@ -363,21 +291,6 @@ func (h *Handlers) BlockDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	if b == nil {
 		h.error(w, r, http.StatusNotFound, "Block not found")
-		return
-	}
-
-	used, err := h.templates.GetTemplatesByBlockID(id)
-	if err != nil {
-		h.logger.Error("check block usage", "block_id", id, "error", err)
-		h.error(w, r, http.StatusInternalServerError, "Failed to check block usage")
-		return
-	}
-	if len(used) > 0 {
-		names := make([]string, 0, len(used))
-		for _, t := range used {
-			names = append(names, t.Name)
-		}
-		h.error(w, r, http.StatusConflict, "Block is used in templates: "+strings.Join(names, ", ")+". Remove it from those templates first.")
 		return
 	}
 

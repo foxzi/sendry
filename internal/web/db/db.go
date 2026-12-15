@@ -165,6 +165,8 @@ func (db *DB) Migrate() error {
 		"ALTER TABLE templates ADD COLUMN container_radius_top INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE templates ADD COLUMN container_radius_bottom INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE template_block_refs ADD COLUMN condition TEXT NOT NULL DEFAULT ''",
+		// Builder templates keep their own copy of the blocks (JSON sections)
+		"ALTER TABLE templates ADD COLUMN sections TEXT NOT NULL DEFAULT ''",
 		// Open/click tracking and unsubscribes
 		// Existing campaigns keep sending untracked; the new campaign form has both on
 		"ALTER TABLE campaigns ADD COLUMN track_opens INTEGER NOT NULL DEFAULT 0",

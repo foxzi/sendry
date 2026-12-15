@@ -164,9 +164,28 @@ sendry-web cleanup --days 90 --dry-run    # preview what would be deleted
 
 ### Templates
 
-- Create and edit email templates with HTML editor
+- Create and edit email templates in the block builder
 - Version history with diff comparison
 - Preview with variable substitution
+
+Library blocks are starting points. A block added to an email is copied into the
+template, and from then on the two are independent: editing the text, links or HTML of
+the block in the email does not change the library, and editing the library block does
+not change existing emails.
+
+In the builder:
+
+- clicking a link or an image in the email selects it and opens a small inspector under
+  it: the address for a link (its text is edited right in the email); address, upload,
+  media library, alt text and the image's link for an image. "Also the other links of
+  this block with this address" changes all of them at once. Esc or a click elsewhere
+  closes it;
+- the "✎ Content" button of a block shows all its images, links and texts as fields;
+  "Collapse" hides them. A copy of a block (`❐`) opens with these fields right away —
+  that is how the next product card is made;
+- the `</>` button of a block opens its HTML;
+- the Links tab lists all links of the email grouped by address; changing an address
+  changes every link that has it. The address may be a variable: `{{.ProductURL}}`.
 
 ### Recipients
 
