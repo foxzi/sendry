@@ -502,9 +502,11 @@
         return out;
     }
 
-    // Only the quote is escaped: a bare & stays as typed, as in hand-written
-    // email HTML (link tracking reads the href as is).
+    // The quote and angle brackets are escaped (tags are found by <[^>]*>,
+    // so a raw > would cut the tag); a bare & stays as typed, as in
+    // hand-written email HTML (link tracking reads the href as is).
     function encodeAttr(v, quote) {
+        v = v.replace(/</g, '&lt;').replace(/>/g, '&gt;');
         return quote === '"' ? v.replace(/"/g, '&quot;') : v.replace(/'/g, '&#39;');
     }
 
@@ -521,16 +523,32 @@
 
     // outlookCopies returns the start positions of the Outlook-only (VML)
     // links that duplicate the visible link: those with the same address
-    // right before it, up to the previous visible link, as in the usual
-    // <!--[if mso]>…<![endif]--><a …> button; failing that, right after it.
+    // between it and the neighbouring visible link. Which neighbour is a
+    // property of the whole section: copies usually come right before their
+    // <a> (<!--[if mso]>…<![endif]--><a …>), but if the section has copies
+    // after its last visible link and none before its first, they come after.
+    // Looking the other way is only a fallback for a button without a copy
+    // on the usual side.
     function outlookCopies(html, link) {
         var all = linkTags(html), i = -1, out = [], j;
         for (j = 0; j < all.length; j++) if (all[j].start === link.start) { i = j; break; }
         if (i < 0) return out;
         function hidden(l) { return !l.isA || l.inComment; }
-        for (j = i - 1; j >= 0 && hidden(all[j]); j--) if (all[j].href === link.href) out.push(all[j].start);
-        if (out.length) return out;
-        for (j = i + 1; j < all.length && hidden(all[j]); j++) if (all[j].href === link.href) out.push(all[j].start);
+        var first = -1, last = -1;
+        for (j = 0; j < all.length; j++) if (!hidden(all[j])) { if (first < 0) first = j; last = j; }
+        var hiddenBefore = first > 0, hiddenAfter = last >= 0 && last < all.length - 1;
+        var dir = hiddenAfter && !hiddenBefore ? 1 : -1;
+        function collect(d, onlyAtEdge) {
+            var found = [], k;
+            for (k = i + d; k >= 0 && k < all.length && hidden(all[k]); k += d) {
+                if (all[k].href === link.href) found.push(all[k].start);
+            }
+            // Copies that end at another visible link belong to that link
+            if (onlyAtEdge && k >= 0 && k < all.length) return;
+            out.push.apply(out, found);
+        }
+        collect(dir, false);
+        if (!out.length) collect(-dir, true);
         return out;
     }
 
@@ -881,7 +899,7 @@
                         return l.start === cur.start || copies.indexOf(l.start) !== -1;
                     });
                     changed();
-                }, {mono: true, placeholder: 'https://… или {{.ProductURL}}'});
+                }, {mono: true, placeholder: tr('tpl.b_link_url_ph', 'https://… or {{.ProductURL}}')});
                 if (same > 1) {
                     var lab = document.createElement('label');
                     lab.className = 'builder-check';
@@ -1213,7 +1231,9 @@
         // wrapping placeholders that live inside attributes.
         return html.replace(/<[^>]*>|\{\{\s*\.(\w+(?:\.\w+)*)\s*\}\}/g, function(match, varName) {
             if (match[0] === '<') return match; // a tag — leave untouched
-            return '<span data-placeholder="' + varName + '" style="background:#E4E4E4;color:#959595;padding:1px 4px;border-radius:3px;font-size:12px;">' + varName + '</span>';
+            // Not editable: the caret cannot land inside the chip, so text
+            // typed next to a variable stays outside it.
+            return '<span data-placeholder="' + varName + '" contenteditable="false" style="background:#E4E4E4;color:#959595;padding:1px 4px;border-radius:3px;font-size:12px;">' + varName + '</span>';
         });
     }
 
@@ -1222,7 +1242,13 @@
         node.childNodes.forEach(function(c) {
             if (c.nodeType === 3) parts.push(c.nodeValue);
             else if (c.nodeType === 1) {
-                if (c.dataset && c.dataset.placeholder) parts.push('{{.' + c.dataset.placeholder + '}}');
+                if (c.dataset && c.dataset.placeholder) {
+                    // Text that still got into the chip (e.g. typed with the
+                    // caret at its edge) is kept on the matching side.
+                    var name = c.dataset.placeholder, t = c.textContent, at = t.indexOf(name);
+                    if (at === -1) parts.push('{{.' + name + '}}');
+                    else parts.push(t.slice(0, at) + '{{.' + name + '}}' + t.slice(at + name.length));
+                }
                 else if (c.tagName === 'BR') parts.push('\n');
                 else parts.push(c.textContent);
             }
@@ -1292,10 +1318,11 @@
         }, true);
     }
 
-    function bindEditable(el, original, item, previewEl, srcIndex) {
+    function bindEditable(el, original, item, previewEl, srcIndex, source) {
         el.setAttribute('contenteditable', 'true');
         el.setAttribute('spellcheck', 'false');
         el.dataset.originalText = original;
+        el.dataset.originalSource = source !== undefined ? source : original; // the form found in the source
         if (srcIndex !== undefined && srcIndex >= 0) el.dataset.sourceIndex = String(srcIndex);
         el.addEventListener('mousedown', function(e) { e.stopPropagation(); });
         el.addEventListener('focus', function() {
@@ -1315,11 +1342,18 @@
 
     function enableInlineEdit(previewEl, item) {
         var cursor = 0;
+        // The source may hold the text escaped (5 &gt; 3, as typed text is
+        // saved): bind the node to whichever form is there.
         var locate = function(text) {
-            var at = item.html.indexOf(text, cursor);
-            if (at === -1) return -1;
-            cursor = at + text.length;
-            return at;
+            var forms = [text, encodeText(text)];
+            for (var f = 0; f < forms.length; f++) {
+                var at = item.html.indexOf(forms[f], cursor);
+                if (at === -1) continue;
+                cursor = at + forms[f].length;
+                locate.src = forms[f];
+                return at;
+            }
+            return -1;
         };
         previewEl.querySelectorAll('td, th, span, p, h1, h2, h3, h4, h5, h6, li, a, b, strong, i, em').forEach(function(node) {
             if (node.dataset && node.dataset.placeholder) return;
@@ -1354,13 +1388,13 @@
                         span.dataset.inlineText = '1';
                         span.textContent = raw;
                         ch.parentNode.replaceChild(span, ch);
-                        bindEditable(span, trimmed, item, previewEl, at);
+                        bindEditable(span, trimmed, item, previewEl, at, locate.src);
                     } else if (ch.nodeType === 1 && ch.tagName === 'A') {
                         var aText = canonicalText(ch).trim();
                         if (!aText) return;
                         var aAt = locate(aText);
                         if (aAt === -1) return;
-                        bindEditable(ch, aText, item, previewEl, aAt);
+                        bindEditable(ch, aText, item, previewEl, aAt, locate.src);
                         ch.dataset.inlineDone = '1';
                     }
                 });
@@ -1372,7 +1406,7 @@
             if (!trimmed) return;
             var at = locate(trimmed);
             if (at === -1) return;
-            bindEditable(node, trimmed, item, previewEl, at);
+            bindEditable(node, trimmed, item, previewEl, at, locate.src);
         });
     }
 
@@ -1390,18 +1424,23 @@
         previewEl.querySelectorAll('[contenteditable="true"]').forEach(function(node) {
             var original = node.dataset.originalText;
             var current = canonicalText(node).trim();
+            // Chrome types a space next to a variable chip as a non-breaking
+            // one; keep it plain unless the text already had such spaces.
+            if (original !== undefined && original.indexOf('\u00a0') === -1) current = current.replace(/\u00a0/g, ' ');
             if (original === undefined || original === current) return;
             var origPh = (original.match(/\{\{/g) || []).length;
             var curPh = (current.match(/\{\{/g) || []).length;
             if (origPh !== curPh) return;
+            // The source holds the text escaped: look up and write that form
+            var src = node.dataset.originalSource !== undefined ? node.dataset.originalSource : original;
             var idx = -1;
             if (node.dataset.sourceIndex !== undefined) {
                 var si = parseInt(node.dataset.sourceIndex, 10);
-                if (si >= 0 && item.html.substr(si, original.length) === original) idx = si;
+                if (si >= 0 && item.html.substr(si, src.length) === src) idx = si;
             }
-            if (idx === -1) idx = item.html.indexOf(original);
+            if (idx === -1) idx = item.html.indexOf(src);
             if (idx === -1) return;
-            edits.push({ idx: idx, original: original, current: current, node: node });
+            edits.push({ idx: idx, original: src, current: encodeText(current), text: current, node: node });
         });
 
         edits.sort(function(a, b) { return a.idx - b.idx; });
@@ -1410,7 +1449,8 @@
             var pos = e.idx + offset;
             newSourceHTML = newSourceHTML.slice(0, pos) + e.current + newSourceHTML.slice(pos + e.original.length);
             offset += e.current.length - e.original.length;
-            e.node.dataset.originalText = e.current;
+            e.node.dataset.originalText = e.text;
+            e.node.dataset.originalSource = e.current;
             changes++;
         });
 
@@ -1418,7 +1458,7 @@
             var recur = 0;
             previewEl.querySelectorAll('[contenteditable="true"]').forEach(function(node) {
                 if (node.dataset.sourceIndex === undefined) return;
-                var t = node.dataset.originalText;
+                var t = node.dataset.originalSource !== undefined ? node.dataset.originalSource : node.dataset.originalText;
                 if (t === undefined) return;
                 var at = newSourceHTML.indexOf(t, recur);
                 if (at === -1) return;
@@ -1430,7 +1470,11 @@
         // Only this email's copy of the block changes
         item.html = newSourceHTML;
         var blockEl = previewEl.closest('.builder-block');
-        if (blockEl) refreshPanel(item, blockEl);
+        if (blockEl) {
+            var code = blockEl.querySelector('.builder-block-code textarea');
+            if (code) code.value = item.html;
+            refreshPanel(item, blockEl);
+        }
         syncViews();
     }
 
