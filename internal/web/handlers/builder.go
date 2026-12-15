@@ -119,14 +119,10 @@ func (f *builderForm) apply(t *models.Template, publicURL, publicUploadURL strin
 	t.ContainerPaddingH = f.Container.PaddingH
 	t.PageBackground = f.Container.PageBG
 
-	html, err := AssembleSections(f.Sections, wrapperOptsOf(t))
+	html, err := finalSectionsHTML(f.Sections, t, publicURL, publicUploadURL)
 	if err != nil {
 		return err
 	}
-	if err := emailtpl.ValidateHTML("builder", html); err != nil {
-		return fmt.Errorf("The email HTML is not a valid template: %v", err)
-	}
-	html = makeAbsoluteURLs(html, publicURL, publicUploadURL)
 	raw, _ := json.Marshal(f.Sections)
 	t.Sections = string(raw)
 	t.UseBlocks = true
@@ -197,6 +193,21 @@ func (h *Handlers) BuilderCreate(w http.ResponseWriter, r *http.Request) {
 	h.settings.LogAction(r, middleware.GetUserID(r), user["Email"].(string),
 		"create", "template", t.ID, auditJSON(map[string]any{"name": t.Name, "source": "builder"}))
 	http.Redirect(w, r, "/templates/"+t.ID, http.StatusSeeOther)
+}
+
+// finalSectionsHTML assembles the email HTML of a builder template from its
+// sections the way it is stored and sent: wrapped, validated and with upload
+// and static addresses made absolute. Saving from the builder and rebuilding
+// after a wrapper change both go through it.
+func finalSectionsHTML(sections []models.TemplateSection, t *models.Template, publicURL, publicUploadURL string) (string, error) {
+	html, err := AssembleSections(sections, wrapperOptsOf(t))
+	if err != nil {
+		return "", err
+	}
+	if err := emailtpl.ValidateHTML("builder", html); err != nil {
+		return "", fmt.Errorf("The email HTML is not a valid template: %v", err)
+	}
+	return makeAbsoluteURLs(html, publicURL, publicUploadURL), nil
 }
 
 func makeAbsoluteURLs(html, publicURL, publicUploadURL string) string {

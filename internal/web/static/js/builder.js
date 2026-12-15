@@ -425,10 +425,12 @@
         ta.rows = Math.min(30, Math.max(8, item.html.split('\n').length + 1));
         var timer = null;
         ta.addEventListener('input', function() {
+            // The source is updated at once so a save right after typing
+            // keeps it; only the redraw waits.
+            if (!ta.value.trim()) return; // an empty section would be dropped on save
+            item.html = ta.value;
             clearTimeout(timer);
             timer = setTimeout(function() {
-                if (!ta.value.trim()) return; // an empty section would be dropped on save
-                item.html = ta.value;
                 refreshPreview(item, el);
                 refreshPanel(item, el);
                 syncViews();
@@ -517,6 +519,21 @@
         return html;
     }
 
+    // outlookCopies returns the start positions of the Outlook-only (VML)
+    // links that duplicate the visible link: those with the same address
+    // right before it, up to the previous visible link, as in the usual
+    // <!--[if mso]>…<![endif]--><a …> button; failing that, right after it.
+    function outlookCopies(html, link) {
+        var all = linkTags(html), i = -1, out = [], j;
+        for (j = 0; j < all.length; j++) if (all[j].start === link.start) { i = j; break; }
+        if (i < 0) return out;
+        function hidden(l) { return !l.isA || l.inComment; }
+        for (j = i - 1; j >= 0 && hidden(all[j]); j--) if (all[j].href === link.href) out.push(all[j].start);
+        if (out.length) return out;
+        for (j = i + 1; j < all.length && hidden(all[j]); j++) if (all[j].href === link.href) out.push(all[j].start);
+        return out;
+    }
+
     function visibleLinks(html) {
         return linkTags(html).filter(function(l) { return l.isA && !l.inComment; });
     }
@@ -556,14 +573,19 @@
 
     function sectionFields(html) {
         var skip = skipRanges(html);
-        var images = [], texts = [];
+        var images = [], texts = [], slots = [];
         var tagRE = /<[^>]*>/g, m, last = 0;
+        // Every gap between tags is a slot, whether it holds text or not.
+        // Slot numbers only depend on the tags, which text edits never add or
+        // remove, so a text field stays bound to its slot even when its value
+        // stops counting as text (emptied, or replaced by a {{variable}}).
         function addText(from, to) {
             var raw = html.slice(from, to);
-            if (NOT_TEXT_RE.test(raw)) return;
             var lead = raw.length - raw.replace(/^\s+/, '').length;
             var trimmed = raw.trim();
-            texts.push({start: from + lead, end: from + lead + trimmed.length, value: decodeAttr(trimmed)});
+            var t = {start: from + lead, end: from + lead + trimmed.length, value: decodeAttr(trimmed), slot: slots.length};
+            slots.push(t);
+            if (!NOT_TEXT_RE.test(raw)) texts.push(t);
         }
         while ((m = tagRE.exec(html)) !== null) {
             if (!inRanges(m.index, skip) && !inRanges(last, skip)) addText(last, m.index);
@@ -579,7 +601,7 @@
             });
         }
         if (!inRanges(last, skip)) addText(last, html.length);
-        return {images: images, links: visibleLinks(html), texts: texts};
+        return {images: images, links: visibleLinks(html), texts: texts, slots: slots};
     }
 
     function encodeText(v) {
@@ -602,8 +624,9 @@
         if (img[name]) return writeAttr(html, img[name], value);
         return insertAttr(html, img.tagEnd, name, value);
     }
+    // setText replaces the text in slot n (see sectionFields)
     function setText(html, n, value) {
-        var t = sectionFields(html).texts[n];
+        var t = sectionFields(html).slots[n];
         if (!t) return html;
         return html.slice(0, t.start) + encodeText(value) + html.slice(t.end);
     }
@@ -851,10 +874,11 @@
                     if (!cur || cur.href === v) return;
                     var old = cur.href;
                     var everywhere = all && all.checked;
+                    var copies = everywhere ? [] : outlookCopies(item.html, cur);
                     item.html = setHrefs(item.html, v, function(l) {
                         if (everywhere) return l.href === old;
-                        // this link and its Outlook (VML) copies
-                        return l.start === cur.start || (!l.isA || l.inComment) && l.href === old;
+                        // this link and its own Outlook (VML) copy
+                        return l.start === cur.start || copies.indexOf(l.start) !== -1;
                     });
                     changed();
                 }, {mono: true, placeholder: 'https://… или {{.ProductURL}}'});
@@ -1060,15 +1084,17 @@
 
         if (f.texts.length) {
             var textSec = section(tr('tpl.b_panel_texts', 'Texts'));
-            f.texts.forEach(function(t, n) {
+            f.texts.forEach(function(t) {
+                var applied = t.value;
                 makeField(textSec, '', t.value, function(v, done) {
-                    // Emptying a text removes it from the list of texts, which
-                    // renumbers the ones after it: apply that only on leaving
-                    // the field and rebuild the panel then.
-                    if (!v.trim() && !done) return;
-                    item.html = setText(item.html, n, v);
-                    changed();
-                    if (!v.trim()) refreshPanelNow(item, el);
+                    if (v !== applied) {
+                        item.html = setText(item.html, t.slot, v);
+                        applied = v;
+                        changed();
+                    }
+                    // A text that is now empty or only a variable is no
+                    // longer listed: rebuild the panel on leaving the field.
+                    if (done && NOT_TEXT_RE.test(v)) refreshPanelNow(item, el);
                 }, {multiline: true});
             });
         }

@@ -144,3 +144,29 @@ func TestBuilderPageLoadsSections(t *testing.T) {
 		t.Errorf("page misses the sections or the links tab")
 	}
 }
+
+// Rebuilding after a wrapper change keeps upload addresses absolute, the same
+// as saving from the builder does.
+func TestRebuildKeepsAbsoluteUploadURLs(t *testing.T) {
+	h, database := newSectionsTestHandlers(t)
+	h.cfg.Server.PublicUploadURL = "https://cdn.example"
+	templates := repository.NewTemplateRepository(database.DB)
+	tpl := &models.Template{Name: "t", Subject: "s", HTML: "<html></html>", UseBlocks: true,
+		Sections: `[{"name":"Image","html":"<tr><td><img src=\"/uploads/image.png\" alt=\"\"></td></tr>"}]`}
+	if err := templates.Create(tpl, "u"); err != nil {
+		t.Fatal(err)
+	}
+
+	rebuilt, _, failed, err := h.RebuildAllBuilderTemplates("test")
+	if err != nil || rebuilt != 1 || failed != 0 {
+		t.Fatalf("rebuild: rebuilt=%d failed=%d err=%v", rebuilt, failed, err)
+	}
+	got, _ := templates.GetByID(tpl.ID)
+	if !strings.Contains(got.HTML, `src="https://cdn.example/uploads/image.png"`) {
+		t.Errorf("upload address not absolute after rebuild: %s", got.HTML)
+	}
+	// The section source keeps the relative path for the builder
+	if !strings.Contains(got.Sections, `/uploads/image.png`) || strings.Contains(got.Sections, "cdn.example") {
+		t.Errorf("sections changed: %s", got.Sections)
+	}
+}

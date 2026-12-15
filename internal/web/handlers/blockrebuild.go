@@ -294,13 +294,14 @@ func (h *Handlers) RebuildAllBuilderTemplates(actorEmail string) (rebuilt, skipp
 			skipped++
 			continue
 		}
-		newHTML, herr := AssembleSections(sections, wrapperOptsOf(t))
+		newHTML, herr := finalSectionsHTML(sections, t, h.cfg.Server.PublicURL, h.cfg.Server.PublicUploadURL)
 		if herr != nil {
 			h.logger.Error("rebuild-all: assemble html", "template_id", t.ID, "error", herr)
 			failed++
 			continue
 		}
 		t.HTML = newHTML
+		t.Text = stripHTMLTags(newHTML)
 		if uerr := h.templates.Update(t, "Auto-rebuild: wrapper update", actorEmail); uerr != nil {
 			h.logger.Error("rebuild-all: update template", "template_id", t.ID, "error", uerr)
 			failed++
