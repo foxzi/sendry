@@ -272,7 +272,8 @@ func mapSendryStatus(status string) string {
 // abStep moves the A/B test of a job whose test part has been sent: it starts
 // the wait for the winner, and when the wait is over picks the winner and
 // releases the held items of the final part with it. A test with the manual
-// decision waits for a person (handlers.JobABWinner).
+// decision waits for a person (handlers.JobABWinner); so does an automatic one
+// whose results have no opens (clicks) to pick by.
 func (w *Worker) abStep(job *models.SendJob) {
 	ab := job.AB
 	if !ab.Enabled() || ab.Decided() || ab.Manual {
@@ -297,11 +298,18 @@ func (w *Worker) abStep(job *models.SendJob) {
 		w.logger.Error("failed to count A/B test results", "job_id", job.ID, "error", err)
 		return
 	}
-	best := models.ABWinner(results, ab.Metric)
-	if best < 0 {
-		w.logger.Error("A/B test has no results to pick the winner from", "job_id", job.ID)
+	if !models.ABHasSignal(results, ab.Metric) {
+		// Nothing sent or no opens/clicks at all: every version has 0, an
+		// automatic pick would send version A by chance. A person decides.
+		if err := w.jobs.SetABManual(job.ID); err != nil {
+			w.logger.Error("failed to switch the A/B test to the manual decision", "job_id", job.ID, "error", err)
+			return
+		}
+		w.logger.Warn("A/B test has no results to pick the winner by, waiting for a manual choice",
+			"job_id", job.ID, "metric", ab.Metric)
 		return
 	}
+	best := models.ABWinner(results, ab.Metric)
 	winner := results[best]
 	n, err := w.jobs.ReleaseABHeld(job.ID, winner.VariantID)
 	if errors.Is(err, repository.ErrABDecided) {

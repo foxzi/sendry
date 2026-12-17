@@ -33,6 +33,29 @@ func TestABWinner(t *testing.T) {
 	}
 }
 
+func TestABHasSignal(t *testing.T) {
+	cases := []struct {
+		name    string
+		results []ABVariantResult
+		metric  string
+		want    bool
+	}{
+		{"no results", nil, ABMetricOpens, false},
+		{"all zero", []ABVariantResult{abResult("A", 100, 0, 0), abResult("B", 100, 0, 0)}, ABMetricOpens, false},
+		{"nothing sent", []ABVariantResult{abResult("A", 0, 0, 0), abResult("B", 0, 0, 0)}, ABMetricOpens, false},
+		{"opens but judged by clicks", []ABVariantResult{abResult("A", 100, 20, 0), abResult("B", 100, 30, 0)}, ABMetricClicks, false},
+		{"one version opened", []ABVariantResult{abResult("A", 100, 0, 0), abResult("B", 100, 1, 0)}, ABMetricOpens, true},
+		{"clicks", []ABVariantResult{abResult("A", 100, 0, 2), abResult("B", 100, 0, 0)}, ABMetricClicks, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ABHasSignal(tc.results, tc.metric); got != tc.want {
+				t.Errorf("ABHasSignal() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestImportStatus(t *testing.T) {
 	tests := map[string]string{
 		"": "active", "Active": "active", "Активный": "active", "подписан": "active", "Confirmed": "active", "1": "active",
@@ -46,7 +69,9 @@ func TestImportStatus(t *testing.T) {
 			t.Errorf("%q: %q %v, want %q", in, got, ok, want)
 		}
 	}
-	for _, in := range []string{"Inactive", "Неактивный", "Не подтверждён", "unconfirmed", "pending", "что-то"} {
+	for _, in := range []string{"Inactive", "Неактивный", "Не подтверждён", "unconfirmed", "pending", "что-то",
+		"Not active", "not subscribed", "Not_Confirmed", "non-active", "Не активный", "Не подписан", "неподписан",
+		"Нет", "no"} {
 		if got, ok := ImportStatus(in); ok {
 			t.Errorf("%q: %q, want unknown", in, got)
 		}

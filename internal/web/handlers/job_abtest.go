@@ -27,6 +27,9 @@ type JobABView struct {
 	Stage string
 	// CanPick: a person can send a version to the final part now
 	CanPick bool
+	// NoSignal: the test was automatic, but when the wait was over there
+	// were no opens (clicks) to pick by, so it waits for a person
+	NoSignal bool
 }
 
 // JobABResult is one version of JobABView
@@ -51,6 +54,9 @@ func (h *Handlers) jobABView(job *models.SendJob, stats models.JobStats) *JobABV
 	}
 
 	v := &JobABView{Test: job.AB, Held: stats.Held, Final: final, Leader: models.ABWinner(results, job.AB.Metric)}
+	if !models.ABHasSignal(results, job.AB.Metric) {
+		v.Leader = -1 // all versions at 0: nobody leads
+	}
 	for i, r := range results {
 		v.Results = append(v.Results, JobABResult{ABVariantResult: r, Rate: r.Rate(job.AB.Metric)})
 		if job.AB.Decided() && r.VariantID == job.AB.WinnerID {
@@ -71,6 +77,7 @@ func (h *Handlers) jobABView(job *models.SendJob, stats models.JobStats) *JobABV
 	default:
 		v.Stage = "waiting"
 	}
+	v.NoSignal = job.AB.Manual && job.AB.DecideAt != nil
 	v.CanPick = active && !job.AB.Decided() && stats.Held > 0 && len(v.Results) > 0
 	return v
 }

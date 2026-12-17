@@ -194,3 +194,31 @@ func TestJobStats_Held(t *testing.T) {
 		t.Errorf("batch %+v %v", batch, err)
 	}
 }
+
+func TestABStep_NoSignalGoesManual(t *testing.T) {
+	// no opens at all (tracking turned off after the launch): the timer does
+	// not send version A by chance, the test waits for a person
+	w, d := abTestJob(t, 0, 0, false)
+	w.processJob(runningJob(t, w))
+	if _, err := d.Exec(`UPDATE send_jobs SET ab_decide_at = ?`, time.Now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	w.processJob(runningJob(t, w))
+	job := runningJob(t, w)
+	if job.AB.Decided() || !job.AB.Manual || job.AB.DecideAt == nil {
+		t.Fatalf("winner %q manual %v decide_at %v; want no winner, manual, decide_at kept",
+			job.AB.WinnerID, job.AB.Manual, job.AB.DecideAt)
+	}
+	var held int
+	d.QueryRow(`SELECT COUNT(*) FROM send_job_items WHERE status = 'held'`).Scan(&held)
+	if held != 5 {
+		t.Errorf("held %d, want 5", held)
+	}
+	w.processJob(job)
+	if job := runningJob(t, w); job.AB.Decided() {
+		t.Fatal("winner picked by itself after switching to manual")
+	}
+	if n, err := w.jobs.ReleaseABHeld("j1", "vB"); err != nil || n != 5 {
+		t.Fatalf("manual pick: %d, %v", n, err)
+	}
+}

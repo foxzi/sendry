@@ -3,6 +3,7 @@ package models
 import (
 	"strings"
 	"time"
+	"unicode"
 )
 
 // RecipientList represents a list of email recipients
@@ -96,13 +97,30 @@ func ImportStatus(s string) (status string, ok bool) {
 		"не сущест", "несущест", "not exist", "возврат"):
 		return RecipientStatusBounced, true
 	// "inactive", "unconfirmed" and the like are not "active"
-	case has("inactiv", "неактив", "unconfirm", "not confirm", "не подтв", "неподтв", "pending", "ожида"):
+	case has("inactiv", "неактив", "nonactiv", "unconfirm", "не подтв", "неподтв", "неподпис", "unverif",
+		"pending", "ожида"):
+		return "", false
+	// a negated status ("Not active", "Не подписан", "non-subscribed") is not "active"
+	case negated(v):
 		return "", false
 	case has("active", "активн", "subscribed", "подписан", "confirmed", "подтвержд", "valid") ||
 		v == "1" || v == "true" || v == "yes" || v == "да":
 		return RecipientStatusActive, true
 	}
 	return "", false
+}
+
+// negated reports whether a status value has a negation word: "not", "no",
+// "non", "не", "нет" as a separate word (also "non-active", "not_subscribed").
+func negated(v string) bool {
+	words := strings.FieldsFunc(v, func(r rune) bool { return !unicode.IsLetter(r) })
+	for _, w := range words {
+		switch w {
+		case "not", "no", "non", "не", "нет":
+			return true
+		}
+	}
+	return false
 }
 
 // RecipientMembership is one address book (recipient list) an email address

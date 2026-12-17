@@ -33,7 +33,9 @@ type ABTest struct {
 	// Metric is ABMetricOpens or ABMetricClicks
 	Metric string `json:"metric"`
 	// Manual: the winner is picked by a person; otherwise automatically
-	// WaitMinutes after the test part has been sent
+	// WaitMinutes after the test part has been sent. An automatic test whose
+	// results have nothing to pick by is switched to manual when the wait is
+	// over (then DecideAt is set, which a manual test never has)
 	Manual      bool `json:"manual"`
 	WaitMinutes int  `json:"wait_minutes"`
 	// DecideAt is when the winner is picked automatically, set when the test
@@ -97,4 +99,17 @@ func ABWinner(results []ABVariantResult, metric string) int {
 		}
 	}
 	return best
+}
+
+// ABHasSignal reports whether the results can pick a winner automatically:
+// some version has sent messages and got the metric (opens or clicks). With
+// nothing sent, or no opens/clicks at all (tracking turned off, the test part
+// failed), every version has 0 and the "winner" would be version A by chance.
+func ABHasSignal(results []ABVariantResult, metric string) bool {
+	for _, r := range results {
+		if r.Stats.Sent > 0 && r.hits(metric) > 0 {
+			return true
+		}
+	}
+	return false
 }

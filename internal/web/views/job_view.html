@@ -219,8 +219,9 @@
         <p class="ab-setup">
             <span data-i18n="ab.setup_test" data-i18n-arg-n="{{.AB.Test.TestPercent}}">Test on {{.AB.Test.TestPercent}}% of the recipients</span> ·
             {{if eq .AB.Test.Metric "clicks"}}<span data-i18n="ab.setup_by_clicks">the winner by clicks</span>{{else}}<span data-i18n="ab.setup_by_opens">the winner by opens</span>{{end}} ·
-            {{if .AB.Test.Manual}}<span data-i18n="ab.setup_manual">picked manually</span>{{else}}<span data-i18n="ab.setup_auto" data-i18n-arg-h="{{.AB.Test.WaitMinutes | waitHours}}">sent automatically {{.AB.Test.WaitMinutes | waitHours}} h after the test</span>{{end}}
+            {{if .AB.NoSignal}}<span data-i18n="ab.setup_auto" data-i18n-arg-h="{{.AB.Test.WaitMinutes | waitHours}}">sent automatically {{.AB.Test.WaitMinutes | waitHours}} h after the test</span>{{else if .AB.Test.Manual}}<span data-i18n="ab.setup_manual">picked manually</span>{{else}}<span data-i18n="ab.setup_auto" data-i18n-arg-h="{{.AB.Test.WaitMinutes | waitHours}}">sent automatically {{.AB.Test.WaitMinutes | waitHours}} h after the test</span>{{end}}
         </p>
+        {{if .AB.NoSignal}}<p class="alert alert-warning ab-nosignal">{{if eq .AB.Test.Metric "clicks"}}<span data-i18n="ab.no_signal_clicks">The test got no clicks: there is nothing to pick the winner by. Choose the version for the rest yourself.</span>{{else}}<span data-i18n="ab.no_signal_opens">The test got no opens: there is nothing to pick the winner by. Choose the version for the rest yourself.</span>{{end}}</p>{{end}}
         {{if .AB.Results}}
         <div class="table-scroll">
         <table class="table ab-table">

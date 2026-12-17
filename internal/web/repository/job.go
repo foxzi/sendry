@@ -869,6 +869,14 @@ func (r *JobRepository) SetABDecideAt(jobID string, at time.Time) error {
 	return err
 }
 
+// SetABManual switches the A/B test of a job to the manual decision while
+// the winner is not picked: the automatic pick has nothing to go by.
+func (r *JobRepository) SetABManual(jobID string) error {
+	_, err := r.db.Exec(`UPDATE send_jobs SET ab_manual = 1, updated_at = ?
+		WHERE id = ? AND COALESCE(ab_winner_id, '') = ''`, time.Now(), jobID)
+	return err
+}
+
 // ErrABDecided is returned by ReleaseABHeld when the winner of the A/B test
 // has already been picked (by the timer or by a person).
 var ErrABDecided = errors.New("the A/B test winner has already been picked")
