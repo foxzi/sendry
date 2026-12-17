@@ -35,8 +35,8 @@
   Задание на отправку мастер не создаёт.
 - На сервер до кнопки ничего не пишется: всё внутри одной `<form action="/campaigns">`. Пока в форме что-то
   менялось, уход со страницы спрашивает подтверждение (`beforeunload`).
-- Название: если поле `name` пустое — тема версии A без `{{переменных}}` + `, ` + дата `ДД.ММ.ГГГГ`.
-  JS показывает это название в заголовке страницы, сервер вычисляет его сам при сохранении.
+- Название (`name`) обязательно и вводится на первом шаге «Основное» вместе с описанием; автоматически оно
+  не строится.
 
 ### Режим `edit`
 - Все строки свёрнуты. «Изменить» открывает строку (одна открыта за раз), внизу «Отмена» и «Сохранить».
@@ -71,7 +71,7 @@
 | `Title`, `Active`, `User` | как везде | `Active` = `campaigns` |
 | `Mode` | string | `create` / `edit` / `launch` |
 | `Campaign` | `*models.Campaign` | никогда не nil; для `create` — пустая, `TrackOpens`/`TrackClicks` = есть проксирующий домен |
-| `Content` | `CampaignContent` | см. ниже; для `create` нулевая, `SplitA` = 50 |
+| `Content` | `CampaignContent` | см. ниже; для `create` нулевая |
 | `Variables` | `[]VarPair` | `{Key, Value string}`, из `Campaign.Variables`, по ключу |
 | `Templates` | `[]WizardTemplate` | `ID, Name, Folder, Subject, HasUnsubscribe` |
 | `Folders` | `[]string` | папки шаблонов |
@@ -85,10 +85,10 @@
 Только на `GET /campaigns/{id}/launch` дополнительно `Job` (`*models.SendJob`, nil для нового запуска),
 `JobServers` (`map[string]bool`, серверы задания) и `ScheduledUTC` (RFC 3339, пусто без расписания).
 
-`CampaignContent`: `ATemplateID, ASubject, BTemplateID, BSubject string; HasB bool; SplitA int; Extra int`.
+`CampaignContent`: `ATemplateID, ASubject, BTemplateID, BSubject string; HasB bool; Extra int`.
 Строится из *активных* версий (weight > 0) в порядке `GetVariants`: первая — A, вторая — B.
 `ASubject`/`BSubject` — `SubjectOverride`, а если он пуст — тема шаблона.
-`SplitA` = round(100·wA / (wA+wB)), ограничено 1–99; без B — 100. `Extra` — сколько активных версий сверх двух.
+У версий нет долей: вес больше нуля значит только «версия включена». `Extra` — сколько активных версий сверх двух.
 
 Помощник: `h.campaignFlowData(r, mode, c) (map[string]any, error)`.
 
@@ -97,7 +97,7 @@
 | Маршрут | Что |
 |---|---|
 | `GET /campaigns/new` | view `campaign_new` (`Mode=create`) |
-| `POST /campaigns` | создание (контракт мастера без `tags`; `name` необязателен) |
+| `POST /campaigns` | создание (контракт мастера без `tags`; `name` обязателен) |
 | `GET /campaigns/{id}` | view `campaign_view` (`Mode=edit`) |
 | `POST /campaigns/{id}/section/{row}` | сохранить строку `from`/`content`/`vars`/`track`/`about` |
 | `GET /campaigns/{id}/launch[?job={jobID}]` | view `campaign_launch` (`Mode=launch`); с `job` — правка запланированного запуска, чужой или не `scheduled` — 404 |
@@ -119,13 +119,13 @@
 | Строка | Поля | Проверка и запись |
 |---|---|---|
 | `from` | `from_email`, `from_name`, `reply_to` | `from_email` обязателен; оба адреса с `@` |
-| `content` | `template_id`, `subject`, `ab_enabled`, `template_id_b`, `subject_b`, `split_a` | как `wizardVariants`; запись версий — ниже |
+| `content` | `template_id`, `subject`, `ab_enabled`, `template_id_b`, `subject_b` (поле `split_a` не читается) | как `wizardVariants`; запись версий — ниже |
 | `vars` | `variables` | пусто или JSON-объект строк |
 | `track` | `track_opens`, `track_clicks`, `add_utm` | без домена открытия и клики принудительно выключены |
 | `about` | `name`, `description` | `name` обязателен (после trim) |
 
 Запись версий (`content`): для A и B по отдельности, с текущей активной версией на этом месте:
-- была и шаблон с темой не поменялись — меняется только вес (`UpdateVariant`);
+- была и шаблон с темой не поменялись — меняется только вес, если он не равен текущему (`UpdateVariant`); при сохранении всем активным версиям пишется вес 1;
 - была, но поменялись шаблон или тема — если версия не использовалась в отправках, обновляется на месте;
   если использовалась (DeleteVariant → `ErrInUse`), старая получает вес 0, добавляется новая с именем `A`/`B`;
 - не было — добавляется (`A`/`B`);
@@ -138,9 +138,7 @@
 
 Только создаёт рассылку и версии. Поле `action`: `save` или пусто — 303 на `/campaigns/{id}`, `launch` — 303 на
 `/campaigns/{id}/launch`, другое — 400. Полей отправки (`recipient_list_id`, `servers` …) форма не читает.
-Поле `tags` больше не читается (колонка в базе остаётся). Пустой `name` → `autoCampaignName(subject, now)`:
-тема версии A (или тема шаблона A, если тема пуста) без `{{…}}`, обрезанная по краям от пробелов и `,.!:;-`,
-сжатые пробелы, + `, ДД.ММ.ГГГГ`; если от темы ничего не осталось — `Campaign ДД.ММ.ГГГГ`.
+Поле `tags` больше не читается (колонка в базе остаётся). Пустой `name` (после trim) — 400 «Name is required».
 
 ### `POST /jobs/{id}/schedule`: правка запланированного запуска
 
@@ -260,23 +258,25 @@ div.cf#cf [data-mode=create|edit|launch] [data-campaign-id]
   `input#reply_to[name=reply_to][type=email]` — подпись «Reply-To», пояснение «Куда придут ответы получателей».
 - `content`:
   - `input[type=hidden]#template_id[name=template_id]`, `#template_id_b[name=template_id_b]`,
-    `input[type=hidden]#ab_enabled[name=ab_enabled][value=on]` (JS ставит `disabled`, когда B нет);
-  - `div.cf-vtabs` (hidden без B) с `span.cf-vtab` на версию: `button[data-ver=a|b]` (у текущей `.on`) и крестик
-    `button.cf-vtab-x[data-act=ver-del][data-del=a|b]`. Крестик у B убирает B; крестик у A убирает A, и B становится A;
-    `p.cf-ab-help` (hidden без B) — «Каждый получатель получит одну из версий, случайно…»;
-  - `div.cf-gal-tools`: `input[type=search]#cf-tpl-search.cf-search`, `div.cf-chips` с
-    `button.cf-chip[data-folder]` («Все» = `data-folder=""`, у выбранной `.on`);
-  - `div.cf-gal#cf-gal` с `button.cf-tpl[data-id][data-name][data-folder][data-subject][data-unsub=1|0][aria-pressed]`
-    → `span.cf-thumb > iframe[src=/templates/{id}/frame][loading=lazy][sandbox=""][tabindex=-1][aria-hidden=true][title=""]`,
-    `span.cf-tpl-name`, `span.cf-tpl-folder`; выбранная — `.sel`. `p.cf-empty#cf-gal-empty[hidden]` «Ничего не нашлось».
-    Без шаблонов — `alert-warning` со ссылкой «Создать шаблон».
-  - `div.field[data-ver-field=a]` с `label[for=subject]#cf-subject-label` + `input#subject[name=subject]`;
-    `div.field[data-ver-field=b][hidden]` с `label[for=subject_b]#cf-subject-b-label` + `input#subject_b[name=subject_b]`;
-  - `div.cf-split[hidden]`: `label[for=split_a]`, `input[type=range]#split_a[name=split_a][min=1][max=99]`, `span.cf-split-label#cf-split-label`;
-  - `button.cf-link[data-act=ab]` «+ Добавить версию B (A/B-тест)», скрыта, когда B есть;
+    `input[type=hidden]#ab_enabled[name=ab_enabled][value=on]` (JS ставит `disabled`, когда второй версии нет);
+  - одна версия: редактор `div.cf-vedit#cf-vedit` внутри `#cf-vsingle` и под ним
+    `button.cf-link#cf-vadd-single[data-act=ver-add]` «+ Добавить вторую версию для A/B-теста»;
+  - две версии и больше: `div.field#cf-vers` со списком `div.cf-vlist > #cf-vitems` (строки собирает JS: буква версии,
+    миниатюра, тема, шаблон, «Изменить» `[data-act=ver-edit]`, «Удалить» `[data-act=ver-del]`). Редактируется одна
+    версия за раз: тот же `#cf-vedit` переносится в её строку, «Готово» — `[data-act=ver-done]`.
+    `#cf-vadd-multi[data-act=ver-add]` добавляет версию, на пределе вместо неё `#cf-vadd-max`. Удаление версии сдвигает
+    следующие вверх. Долей у версий нет: без теста и в тестовой части они делятся поровну;
+  - редактор: `div.cf-gal-tools` (`input[type=search]#cf-tpl-search.cf-search`, `div.cf-chips` с
+    `button.cf-chip[data-folder]`), `div.cf-gal#cf-gal` с `button.cf-tpl[data-id][data-name][data-folder][data-subject][data-unsub=1|0][aria-pressed]`
+    (миниатюра — `iframe[src=/templates/{id}/frame]`), `p.cf-empty#cf-gal-empty[hidden]`; без шаблонов — `alert-warning`
+    со ссылкой «Создать шаблон». Темы: `div.field[data-ver-field=a]` с `input#subject[name=subject]` и
+    `div.field[data-ver-field=b][hidden]` с `input#subject_b[name=subject_b]`;
+  - `div.cf-later#cf-ab-note` (две версии и больше): тест настраивается при отправке и по чему можно выбрать победителя;
+    без отслеживания — жёлтый (`.warn`) с кнопкой «Включить открытия и клики» (без домена — ссылка на настройки или
+    «попросите администратора»);
   - (edit, `Content.Extra > 0`) `p.cf-note` «У рассылки ещё N версий. При сохранении они отключатся.»
-  - Сводка (JS): одна версия — `div.cf-ver` (мини-миниатюра `span.cf-mini > iframe` того же frame, название шаблона,
-    `span.cf-sub` «тема»); две — `div.cf-vers` с двумя `div.cf-ver`, у каждой `b` «Версия A», `span.cf-pct` «50% получателей».
+  - Сводка (JS): одна версия — `div.cf-ver` (миниатюра, название шаблона, `span.cf-sub` «тема»); несколько — список
+    версий с буквами, без процентов.
 - `vars`: `input[type=hidden]#variables[name=variables]`; `div.cf-kv#cf-kv` с `div.cf-kv-row` →
   `input.input.cf-kv-key`, `input.input.cf-kv-val`, `button.cf-kv-del[data-act=kv-del][aria-label]`;
   `button.cf-link[data-act=kv-add]` «+ Добавить переменную»; `button.cf-link[data-act=kv-json]` «Править как JSON»;

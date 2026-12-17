@@ -21,11 +21,21 @@ const (
 	UnsubSourceOneClick = "one_click" // RFC 8058 POST from the mail client
 	UnsubSourceManual   = "manual"    // set by a panel user on the recipient card
 	UnsubSourceAPI      = "api"       // set through the panel API (source_id is the API key)
+	UnsubSourceImport   = "import"    // came unsubscribed in an imported file (e.g. a SendPulse export)
 )
 
-// RecipientStatusUnsubscribed is the recipients.status value of an address
-// that unsubscribed from mail sent to its address book (recipient list)
-const RecipientStatusUnsubscribed = "unsubscribed"
+// Recipient statuses (recipients.status). Campaigns are sent to active
+// addresses only; every other status is kept in the list for the history
+// and the statistics.
+const (
+	RecipientStatusActive = "active"
+	// RecipientStatusUnsubscribed: the address unsubscribed from mail sent to
+	// its address book (recipient list)
+	RecipientStatusUnsubscribed = "unsubscribed"
+	RecipientStatusBounced      = "bounced"    // the address does not accept mail
+	RecipientStatusComplained   = "complained" // the reader marked a message as spam
+	RecipientStatusBlocked      = "blocked"    // excluded from mail by hand or by the previous service
+)
 
 // EmailEvent is one row of the engagement log
 type EmailEvent struct {

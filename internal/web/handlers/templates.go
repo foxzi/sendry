@@ -111,6 +111,28 @@ func (h *Handlers) TemplateDelete(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/templates", http.StatusSeeOther)
 }
 
+// TemplateCopy makes a copy of a template and opens it in the builder
+// (POST /templates/{id}/copy).
+func (h *Handlers) TemplateCopy(w http.ResponseWriter, r *http.Request) {
+	suffix := " (copy)"
+	if ck, err := r.Cookie("lang"); err == nil && ck.Value == "ru" {
+		suffix = " (копия)"
+	}
+	cp, err := h.templates.Copy(r.PathValue("id"), suffix, middleware.GetUserEmail(r))
+	if err != nil {
+		h.logger.Error("failed to copy template", "error", err)
+		h.error(w, r, http.StatusInternalServerError, "Failed to copy template")
+		return
+	}
+	if cp == nil {
+		h.error(w, r, http.StatusNotFound, "Template not found")
+		return
+	}
+	h.settings.LogAction(r, middleware.GetUserID(r), middleware.GetUserEmail(r),
+		"copy", "template", cp.ID, "from "+r.PathValue("id"))
+	http.Redirect(w, r, "/templates/"+cp.ID+"/builder", http.StatusSeeOther)
+}
+
 func (h *Handlers) TemplateVersions(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
@@ -808,7 +830,7 @@ func sampleValueFor(name string) string {
 	case strings.Contains(low, "date"):
 		return "2026-01-01"
 	case strings.Contains(low, "price") || strings.Contains(low, "amount") || strings.Contains(low, "total") || strings.Contains(low, "sum"):
-		return "100 ₽"
+		return "100"
 	case strings.Contains(low, "percent"):
 		return "10%"
 	case strings.Contains(low, "quantity") || strings.Contains(low, "count"):

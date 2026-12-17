@@ -162,6 +162,7 @@ func (s *Server) setupRoutes() http.Handler {
 	protected.HandleFunc("POST /templates/import", h.TemplateImport)
 	protected.HandleFunc("GET /templates/{id}", h.TemplateView)
 	protected.HandleFunc("DELETE /templates/{id}", h.TemplateDelete)
+	protected.HandleFunc("POST /templates/{id}/copy", h.TemplateCopy)
 	protected.HandleFunc("GET /templates/{id}/versions", h.TemplateVersions)
 	protected.HandleFunc("GET /templates/{id}/diff", h.TemplateDiff)
 	protected.HandleFunc("GET /templates/{id}/export", h.TemplateExport)
@@ -214,7 +215,7 @@ func (s *Server) setupRoutes() http.Handler {
 	protected.HandleFunc("POST /recipients/{id}/recipients/{recipientId}/resubscribe", h.RecipientResubscribe)
 	protected.HandleFunc("DELETE /recipients/{id}/recipients/{recipientId}", h.RecipientDelete)
 
-	// Campaigns
+	// Campaigns: the step-by-step wizard
 	protected.HandleFunc("GET /campaigns", h.CampaignList)
 	protected.HandleFunc("GET /campaigns/new", h.CampaignNew)
 	protected.HandleFunc("POST /campaigns", h.CampaignCreate)
@@ -225,13 +226,13 @@ func (s *Server) setupRoutes() http.Handler {
 	protected.HandleFunc("POST /campaigns/{id}/section/{row}", h.CampaignSection)
 	protected.HandleFunc("DELETE /campaigns/{id}", h.CampaignDelete)
 	protected.HandleFunc("POST /campaigns/{id}/copy", h.CampaignCopy)
-	// pages that were folded into the campaign page
+	protected.HandleFunc("POST /campaigns/{id}/send", h.CampaignSend)
+	// pages that were folded into the wizard
 	protected.HandleFunc("GET /campaigns/{id}/edit", h.CampaignRedirect)
 	protected.HandleFunc("GET /campaigns/{id}/variables", h.CampaignRedirect)
 	protected.HandleFunc("GET /campaigns/{id}/variants", h.CampaignRedirect)
 	protected.HandleFunc("GET /campaigns/{id}/send", h.CampaignSendRedirect)
-	protected.HandleFunc("GET /campaigns/{id}/launch", h.CampaignLaunch)
-	protected.HandleFunc("POST /campaigns/{id}/send", h.CampaignSend)
+	protected.HandleFunc("GET /campaigns/{id}/launch", h.CampaignLaunchRedirect)
 	protected.HandleFunc("GET /campaigns/{id}/jobs", h.CampaignJobs)
 
 	// Jobs
@@ -243,6 +244,7 @@ func (s *Server) setupRoutes() http.Handler {
 	protected.HandleFunc("POST /jobs/{id}/cancel", h.JobCancel)
 	protected.HandleFunc("POST /jobs/{id}/schedule", h.JobSchedule)
 	protected.HandleFunc("POST /jobs/{id}/retry", h.JobRetry)
+	protected.HandleFunc("POST /jobs/{id}/ab-winner", h.JobABWinner)
 
 	// Central DKIM Management
 	protected.HandleFunc("GET /dkim", h.CentralDKIMList)

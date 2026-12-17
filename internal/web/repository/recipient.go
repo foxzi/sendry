@@ -1,11 +1,14 @@
 package repository
 
 import (
+	"bufio"
 	"database/sql"
 	"encoding/csv"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -299,20 +302,21 @@ func (r *RecipientRepository) ListRecipients(filter models.RecipientFilter) ([]m
 	return recipients, total, nil
 }
 
-// DeleteRecipient deletes a recipient. An unsubscribed one is kept
-// (ErrRecipientUnsubscribed): deleting it would let the address be added back
-// as active, losing the suppression.
+// DeleteRecipient deletes a recipient. Only an active one: an address that
+// unsubscribed, bounced, complained or was blocked is kept
+// (ErrRecipientUnsubscribed), deleting it would let it be added back as
+// active, losing the suppression.
 func (r *RecipientRepository) DeleteRecipient(id string, listID string) error {
 	// the list is part of the key: a recipient is deleted only through its own list
-	res, err := r.db.Exec("DELETE FROM recipients WHERE id = ? AND list_id = ? AND COALESCE(status, '') != ?",
-		id, listID, models.RecipientStatusUnsubscribed)
+	res, err := r.db.Exec("DELETE FROM recipients WHERE id = ? AND list_id = ? AND COALESCE(NULLIF(status, ''), 'active') = 'active'",
+		id, listID)
 	if err != nil {
 		return inUse(err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		var status sql.NullString
 		err := r.db.QueryRow("SELECT status FROM recipients WHERE id = ? AND list_id = ?", id, listID).Scan(&status)
-		if err == nil && status.String == models.RecipientStatusUnsubscribed {
+		if err == nil && status.String != "" && status.String != models.RecipientStatusActive {
 			return ErrRecipientUnsubscribed
 		}
 		if err != nil && err != sql.ErrNoRows {
@@ -327,30 +331,134 @@ func (r *RecipientRepository) DeleteRecipient(id string, listID string) error {
 // hold the database write lock for the whole import.
 const importBatchSize = 1000
 
-// ImportCSV imports recipients from CSV data. Rows are written in batches of
-// importBatchSize per transaction and the list counts are updated once at
-// the end, so a file of tens of thousands of rows takes seconds.
+// importRecipientSQL is upsertRecipientSQL for an import: the variables of
+// the file are merged into the stored ones, and a status from the file
+// replaces only the active one. An address that unsubscribed, bounced, sent a
+// complaint or was blocked stays so, whatever the file says: an old export
+// must not bring it back to the mailing.
+const importRecipientSQL = `
+		INSERT INTO recipients (id, list_id, email, name, variables, tags, status, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(list_id, email) DO UPDATE SET
+			name = CASE WHEN excluded.name = '' THEN name ELSE excluded.name END,
+			variables = CASE
+				WHEN excluded.variables = '' THEN variables
+				WHEN json_valid(variables) AND json_type(variables) = 'object' THEN json_patch(variables, excluded.variables)
+				ELSE excluded.variables END,
+			tags = CASE WHEN excluded.tags = '' THEN tags ELSE excluded.tags END,
+			status = CASE WHEN COALESCE(NULLIF(status, ''), 'active') = 'active' THEN excluded.status ELSE status END`
+
+// importUnsubSQL writes the unsubscribe journal row of an address the file
+// brought unsubscribed; an earlier row (with its campaign and source) is kept.
+const importUnsubSQL = `
+		INSERT INTO unsubscribes (list_id, recipient_id, email, source_type, created_at)
+		SELECT list_id, id, email, ?, ? FROM recipients
+		WHERE list_id = ? AND email = ? AND status = ?
+		ON CONFLICT(list_id, email) DO NOTHING`
+
+// Import column names, lower-cased; any other column becomes a variable
+var (
+	importEmailCols  = []string{"email", "e-mail", "email_address", "емейл", "почта", "электронная почта", "адрес"}
+	importNameCols   = []string{"name", "full_name", "fullname", "имя", "фио"}
+	importStatusCols = []string{"status", "state", "статус", "статус подписки", "subscription status"}
+	importTagCols    = []string{"tags", "tag", "теги", "тег", "метки"}
+	importAddedCols  = []string{"created_at", "date_added", "added", "added_at", "subscribed_at", "date",
+		"дата добавления", "дата подписки", "добавлен", "дата"}
+)
+
+// importDateLayouts are the date formats of the "date added" column
+var importDateLayouts = []string{
+	time.RFC3339, "2006-01-02 15:04:05", "2006-01-02 15:04", "2006-01-02",
+	"02.01.2006 15:04:05", "02.01.2006 15:04", "02.01.2006", "01/02/2006 15:04", "01/02/2006",
+}
+
+func parseImportDate(s string) (time.Time, bool) {
+	s = strings.TrimSpace(s)
+	for _, l := range importDateLayouts {
+		if t, err := time.ParseInLocation(l, s, time.Local); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+// importDelimiter guesses the field separator from the header line: Excel and
+// Russian exports use ";", some use tabs.
+func importDelimiter(header string) rune {
+	best, n := ',', strings.Count(header, ",")
+	for _, d := range []rune{';', '\t'} {
+		if c := strings.Count(header, string(d)); c > n {
+			best, n = d, c
+		}
+	}
+	return best
+}
+
+// importTags splits a tags cell ("a, b; c") into a JSON array; "" for none.
+func importTags(s string) string {
+	var tags []string
+	seen := map[string]bool{}
+	for _, t := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ';' || r == '|' }) {
+		if t = strings.TrimSpace(t); t != "" && !seen[t] {
+			seen[t] = true
+			tags = append(tags, t)
+		}
+	}
+	if len(tags) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(tags)
+	return string(b)
+}
+
+// ImportCSV imports recipients from CSV data. Recognized columns: email
+// (required), name, status, tags and the date the address was added; every
+// other column is saved as a recipient variable. The separator (",", ";" or
+// a tab) is taken from the header. A row with a status that is not known is
+// skipped and reported, so an inactive address never becomes active. Rows
+// are written in batches of importBatchSize per transaction and the list
+// counts are updated once at the end, so a file of tens of thousands of rows
+// takes seconds.
 func (r *RecipientRepository) ImportCSV(listID string, reader io.Reader) (*models.RecipientImportResult, error) {
-	result := &models.RecipientImportResult{}
+	result := &models.RecipientImportResult{Statuses: map[string]int{}}
 
-	csvReader := csv.NewReader(reader)
+	br := bufio.NewReader(reader)
+	if b, err := br.Peek(3); err == nil && string(b) == "\xef\xbb\xbf" {
+		br.Discard(3)
+	}
+	first, _ := br.Peek(64 << 10)
+	if i := strings.IndexByte(string(first), '\n'); i >= 0 {
+		first = first[:i]
+	}
+	csvReader := csv.NewReader(br)
+	csvReader.Comma = importDelimiter(string(first))
+	csvReader.FieldsPerRecord = -1
+	csvReader.LazyQuotes = true
 
-	// Read header
 	header, err := csvReader.Read()
 	if err != nil {
 		return nil, fmt.Errorf("failed to read CSV header: %w", err)
 	}
 
-	// Find column indices
-	emailIdx := -1
-	nameIdx := -1
+	emailIdx, nameIdx, statusIdx, tagsIdx, addedIdx := -1, -1, -1, -1, -1
+	varCols := map[int]string{}
 	for i, col := range header {
-		col = strings.ToLower(strings.TrimSpace(col))
-		switch col {
-		case "email", "e-mail", "email_address":
+		col = strings.TrimSpace(col)
+		low := strings.ToLower(col)
+		switch {
+		case emailIdx < 0 && slices.Contains(importEmailCols, low):
 			emailIdx = i
-		case "name", "full_name", "fullname":
+		case nameIdx < 0 && slices.Contains(importNameCols, low):
 			nameIdx = i
+		case statusIdx < 0 && slices.Contains(importStatusCols, low):
+			statusIdx = i
+		case tagsIdx < 0 && slices.Contains(importTagCols, low):
+			tagsIdx = i
+		case addedIdx < 0 && slices.Contains(importAddedCols, low):
+			addedIdx = i
+		case col != "":
+			varCols[i] = col
+			result.Variables = append(result.Variables, col)
 		}
 	}
 
@@ -358,30 +466,65 @@ func (r *RecipientRepository) ImportCSV(listID string, reader io.Reader) (*model
 		return nil, fmt.Errorf("email column not found in CSV")
 	}
 
+	cell := func(record []string, i int) string {
+		if i < 0 || i >= len(record) {
+			return ""
+		}
+		return strings.TrimSpace(record[i])
+	}
+	// unknown statuses are reported once per value, not once per row
+	unknown := map[string]int{}
+	var unknownOrder []string
+	defer func() {
+		for _, v := range unknownOrder {
+			result.Errors = append(result.Errors, fmt.Sprintf("unknown status %q: %d rows skipped", v, unknown[v]))
+		}
+	}()
+
 	// Batches committed before a failure stay in the list, so the counts are
 	// updated on every way out, not only after a full import.
 	defer r.UpdateListCounts(listID)
 
 	var tx *sql.Tx
-	var stmt *sql.Stmt
+	var stmt, unsubStmt *sql.Stmt
 	inBatch := 0
+	closeStmts := func() {
+		stmt.Close()
+		unsubStmt.Close()
+	}
 	commit := func() error {
 		if tx == nil {
 			return nil
 		}
-		stmt.Close()
+		closeStmts()
 		err := tx.Commit()
-		tx, stmt, inBatch = nil, nil, 0
+		tx, stmt, unsubStmt, inBatch = nil, nil, nil, 0
 		return err
 	}
 	defer func() {
 		if tx != nil {
-			stmt.Close()
+			closeStmts()
 			tx.Rollback()
 		}
 	}()
+	begin := func() error {
+		var err error
+		if tx, err = r.db.Begin(); err != nil {
+			tx = nil
+			return err
+		}
+		if stmt, err = tx.Prepare(importRecipientSQL); err == nil {
+			if unsubStmt, err = tx.Prepare(importUnsubSQL); err != nil {
+				stmt.Close()
+			}
+		}
+		if err != nil {
+			tx.Rollback()
+			tx = nil
+		}
+		return err
+	}
 
-	// Process rows
 	for {
 		record, err := csvReader.Read()
 		if err == io.EOF {
@@ -413,30 +556,58 @@ func (r *RecipientRepository) ImportCSV(listID string, reader io.Reader) (*model
 			continue
 		}
 
-		name := ""
-		if nameIdx >= 0 && nameIdx < len(record) {
-			name = strings.TrimSpace(record[nameIdx])
+		status, ok := models.ImportStatus(cell(record, statusIdx))
+		if !ok {
+			v := cell(record, statusIdx)
+			if unknown[v] == 0 {
+				unknownOrder = append(unknownOrder, v)
+			}
+			unknown[v]++
+			result.Skipped++
+			continue
+		}
+
+		variables := ""
+		if len(varCols) > 0 {
+			vars := map[string]string{}
+			for i, name := range varCols {
+				if v := cell(record, i); v != "" {
+					vars[name] = v
+				}
+			}
+			if len(vars) > 0 {
+				b, _ := json.Marshal(vars)
+				variables = string(b)
+			}
+		}
+
+		now := time.Now()
+		added := now
+		if t, ok := parseImportDate(cell(record, addedIdx)); ok && t.Before(now) {
+			added = t
 		}
 
 		if tx == nil {
-			if tx, err = r.db.Begin(); err != nil {
-				return nil, fmt.Errorf("failed to start import: %w", err)
-			}
-			if stmt, err = tx.Prepare(upsertRecipientSQL); err != nil {
-				tx.Rollback()
-				tx = nil
+			if err := begin(); err != nil {
 				return nil, fmt.Errorf("failed to start import: %w", err)
 			}
 		}
 
 		// A failed statement does not abort an SQLite transaction: the row
 		// is reported and the batch goes on.
-		if _, err := stmt.Exec(uuid.New().String(), listID, email, name, "", "", "active", time.Now()); err != nil {
+		if _, err := stmt.Exec(uuid.New().String(), listID, email, cell(record, nameIdx), variables,
+			importTags(cell(record, tagsIdx)), status, added); err != nil {
 			result.Errors = append(result.Errors, fmt.Sprintf("row %d (%s): %v", result.Total, email, err))
 			result.Skipped++
 			continue
 		}
+		if status == models.RecipientStatusUnsubscribed {
+			if _, err := unsubStmt.Exec(models.UnsubSourceImport, now.UTC(), listID, email, models.RecipientStatusUnsubscribed); err != nil {
+				result.Errors = append(result.Errors, fmt.Sprintf("row %d (%s): unsubscribe journal: %v", result.Total, email, err))
+			}
+		}
 		result.Imported++
+		result.Statuses[status]++
 
 		if inBatch++; inBatch >= importBatchSize {
 			if err := commit(); err != nil {

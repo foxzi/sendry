@@ -24,7 +24,7 @@ func scheduleTestJob(t *testing.T, h *Handlers, d *sql.DB) string {
 	t.Helper()
 	rec := postCampaignSend(h, url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"},
 		"scheduled_at": {"2099-03-10T09:00"}, "tz": {"UTC"}})
-	if rec.Code != http.StatusSeeOther {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("send: %d %s", rec.Code, rec.Body.String())
 	}
 	var id string
@@ -57,7 +57,7 @@ func TestJobSchedule_RebuildsItems(t *testing.T) {
 
 	rec := postJobSchedule(h, id, url.Values{"recipient_list_id": {"l2"}, "servers": {"mx1", "mx2"},
 		"strategy": {"random"}, "scheduled_at": {"2099-04-01T10:30"}, "tz": {"Europe/Moscow"}})
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/campaigns/c1" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/jobs/"+id {
 		t.Fatalf("schedule: %d %q %s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
 	}
 
@@ -125,10 +125,19 @@ func TestJobSchedule_RejectsBadInput(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d", name, rec.Code)
 		}
-		// the edit page comes back with the message, still posting to the job
-		if body := rec.Body.String(); !strings.Contains(body, `class="alert alert-danger"`) || !strings.Contains(body, `action="/jobs/`+id+`/schedule"`) {
-			t.Errorf("%s: not the edit page: %.200s", name, body)
+		if strings.TrimSpace(rec.Body.String()) == "" {
+			t.Errorf("%s: no message", name)
 		}
+	}
+	// the wizard asks for JSON and gets the message in it
+	jreq := httptest.NewRequest(http.MethodPost, "/jobs/"+id+"/schedule", strings.NewReader(url.Values{"servers": {"mx1"}}.Encode()))
+	jreq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	jreq.Header.Set("Accept", "application/json")
+	jreq.SetPathValue("id", id)
+	jrec := httptest.NewRecorder()
+	h.JobSchedule(jrec, jreq)
+	if jrec.Code != http.StatusBadRequest || !strings.Contains(jrec.Body.String(), `"error"`) {
+		t.Errorf("json refusal: %d %s", jrec.Code, jrec.Body.String())
 	}
 	// nothing changed
 	if n := countRows(t, d, `SELECT COUNT(*) FROM send_job_items WHERE job_id = ?`, id); n != 4 {
@@ -190,27 +199,6 @@ func TestJobCancel_ReturnPath(t *testing.T) {
 	}
 }
 
-func TestCampaignView_ScheduledCard(t *testing.T) {
-	h, d := newCampaignTestHandlers(t, "https://panel.example.com")
-	id := scheduleTestJob(t, h, d)
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/campaigns/c1", nil)
-	req.SetPathValue("id", "c1")
-	h.CampaignView(rec, req)
-	body := rec.Body.String()
-	for _, want := range []string{
-		`datetime="2099-03-10T09:00:00Z"`,
-		"/campaigns/c1/launch?job=" + id,
-		`action="/jobs/` + id + `/cancel"`,
-		`name="return" value="/campaigns/c1"`,
-		"&middot; 3 <span", // active recipients
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("campaign page without %q (status %d)", want, rec.Code)
-		}
-	}
-}
-
 // A scheduled launch keeps its segment: the pages show it, the launch form
 // comes back filled with it, and an edit replaces it.
 func TestJobSchedule_Segment(t *testing.T) {
@@ -219,7 +207,7 @@ func TestJobSchedule_Segment(t *testing.T) {
 	segment := `{"match":"all","conditions":[{"field":"tag","op":"has","value":"vip"}]}`
 	rec := postCampaignSend(h, url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"}, "segment": {segment},
 		"scheduled_at": {"2099-03-10T09:00"}, "tz": {"UTC"}})
-	if rec.Code != http.StatusSeeOther {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("send: %d %s", rec.Code, rec.Body.String())
 	}
 	var id string
@@ -240,12 +228,10 @@ func TestJobSchedule_Segment(t *testing.T) {
 		}
 		return rec.Body.String()
 	}
-	if body := page("launch", "/campaigns/c1/launch?job="+id, h.CampaignLaunch, map[string]string{"id": "c1"}); !strings.Contains(body, `name="segment" value="`+escaped+`"`) {
-		t.Error("launch form without the segment of the job")
-	}
-	if body := page("campaign", "/campaigns/c1", h.CampaignView, map[string]string{"id": "c1"}); !strings.Contains(body, `data-segment="`+escaped+`"`) ||
-		!strings.Contains(body, "&middot; 2 <span") {
-		t.Error("scheduled card without the segment or with a wrong count")
+	// the wizard opens on the scheduled launch with its time
+	if body := page("wizard", "/campaigns/c1?step=when&job="+id, h.CampaignView, map[string]string{"id": "c1"}); !strings.Contains(body, `"job":{`) ||
+		!strings.Contains(body, `"scheduledAt":"2099-03-10T09:00:00Z"`) {
+		t.Error("wizard page without the scheduled launch")
 	}
 	if body := page("job", "/jobs/"+id, h.JobView, map[string]string{"id": id}); !strings.Contains(body, `data-segment="`+escaped+`"`) {
 		t.Error("job page without the segment")

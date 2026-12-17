@@ -31,9 +31,11 @@ func (r *JobRepository) Create(job *models.SendJob) error {
 	job.UpdatedAt = job.CreatedAt
 
 	_, err := r.db.Exec(`
-		INSERT INTO send_jobs (id, campaign_id, recipient_list_id, status, scheduled_at, servers, strategy, stats, dry_run, dry_run_limit, track_opens, segment, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		job.ID, job.CampaignID, job.RecipientListID, job.Status, job.ScheduledAt, job.Servers, job.Strategy, job.Stats, job.DryRun, job.DryRunLimit, job.TrackOpens, job.Segment, job.CreatedAt, job.UpdatedAt,
+		INSERT INTO send_jobs (id, campaign_id, recipient_list_id, status, scheduled_at, servers, strategy, stats, dry_run, dry_run_limit, track_opens, segment,
+			ab_test_percent, ab_metric, ab_manual, ab_wait_minutes, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		job.ID, job.CampaignID, job.RecipientListID, job.Status, job.ScheduledAt, job.Servers, job.Strategy, job.Stats, job.DryRun, job.DryRunLimit, job.TrackOpens, job.Segment,
+		job.AB.TestPercent, job.AB.Metric, job.AB.Manual, job.AB.WaitMinutes, job.CreatedAt, job.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create job: %w", err)
@@ -46,19 +48,21 @@ func (r *JobRepository) GetByID(id string) (*models.SendJob, error) {
 	job := &models.SendJob{}
 	var scheduledAt, startedAt, completedAt sql.NullTime
 	var campaignName, listName sql.NullString
+	var ab abScan
 
 	err := r.db.QueryRow(`
 		SELECT j.id, j.campaign_id, c.name, j.recipient_list_id, rl.name, j.status,
 			j.scheduled_at, j.started_at, j.completed_at, j.servers, j.strategy, j.stats,
 			COALESCE(j.dry_run, 0), COALESCE(j.dry_run_limit, 0), j.created_at, j.updated_at,
-			COALESCE(j.skipped_unsubscribed, 0), COALESCE(j.segment, '')
+			COALESCE(j.skipped_unsubscribed, 0), COALESCE(j.segment, ''), `+abColumns+`
 		FROM send_jobs j
 		LEFT JOIN campaigns c ON j.campaign_id = c.id
 		LEFT JOIN recipient_lists rl ON j.recipient_list_id = rl.id
 		WHERE j.id = ?`, id,
-	).Scan(&job.ID, &job.CampaignID, &campaignName, &job.RecipientListID, &listName, &job.Status,
+	).Scan(append([]any{&job.ID, &job.CampaignID, &campaignName, &job.RecipientListID, &listName, &job.Status,
 		&scheduledAt, &startedAt, &completedAt, &job.Servers, &job.Strategy, &job.Stats,
-		&job.DryRun, &job.DryRunLimit, &job.CreatedAt, &job.UpdatedAt, &job.SkippedUnsubscribed, &job.Segment)
+		&job.DryRun, &job.DryRunLimit, &job.CreatedAt, &job.UpdatedAt, &job.SkippedUnsubscribed, &job.Segment},
+		ab.dest()...)...)
 
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -82,6 +86,7 @@ func (r *JobRepository) GetByID(id string) (*models.SendJob, error) {
 	if completedAt.Valid {
 		job.CompletedAt = &completedAt.Time
 	}
+	job.AB = ab.test()
 
 	return job, nil
 }
@@ -111,7 +116,7 @@ func (r *JobRepository) List(filter models.JobListFilter) ([]models.SendJob, int
 		SELECT j.id, j.campaign_id, c.name, j.recipient_list_id, rl.name, j.status,
 			j.scheduled_at, j.started_at, j.completed_at, j.servers, j.strategy, j.stats,
 			COALESCE(j.dry_run, 0), COALESCE(j.dry_run_limit, 0), j.created_at, j.updated_at,
-			COALESCE(j.skipped_unsubscribed, 0), COALESCE(j.segment, '')
+			COALESCE(j.skipped_unsubscribed, 0), COALESCE(j.segment, ''), ` + abColumns + `
 		FROM send_jobs j
 		LEFT JOIN campaigns c ON j.campaign_id = c.id
 		LEFT JOIN recipient_lists rl ON j.recipient_list_id = rl.id
@@ -149,13 +154,16 @@ func (r *JobRepository) List(filter models.JobListFilter) ([]models.SendJob, int
 		var job models.SendJob
 		var scheduledAt, startedAt, completedAt sql.NullTime
 		var campaignName, listName sql.NullString
+		var ab abScan
 
-		err := rows.Scan(&job.ID, &job.CampaignID, &campaignName, &job.RecipientListID, &listName, &job.Status,
+		err := rows.Scan(append([]any{&job.ID, &job.CampaignID, &campaignName, &job.RecipientListID, &listName, &job.Status,
 			&scheduledAt, &startedAt, &completedAt, &job.Servers, &job.Strategy, &job.Stats,
-			&job.DryRun, &job.DryRunLimit, &job.CreatedAt, &job.UpdatedAt, &job.SkippedUnsubscribed, &job.Segment)
+			&job.DryRun, &job.DryRunLimit, &job.CreatedAt, &job.UpdatedAt, &job.SkippedUnsubscribed, &job.Segment},
+			ab.dest()...)...)
 		if err != nil {
 			return nil, 0, err
 		}
+		job.AB = ab.test()
 
 		if campaignName.Valid {
 			job.CampaignName = campaignName.String
@@ -261,8 +269,8 @@ func (r *JobRepository) CreateItems(items []models.SendJobItem) error {
 
 func insertItems(tx *sql.Tx, items []models.SendJobItem) error {
 	stmt, err := tx.Prepare(`
-		INSERT INTO send_job_items (id, job_id, recipient_id, variant_id, server_name, status, error, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+		INSERT INTO send_job_items (id, job_id, recipient_id, variant_id, server_name, status, error, ab_final, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -276,8 +284,9 @@ func insertItems(tx *sql.Tx, items []models.SendJobItem) error {
 		}
 		items[i].CreatedAt = now
 
-		_, err := stmt.Exec(items[i].ID, items[i].JobID, items[i].RecipientID, items[i].VariantID, items[i].ServerName,
-			items[i].Status, nullString(items[i].Error), items[i].CreatedAt)
+		// a held item has no variant until the winner of the A/B test is picked
+		_, err := stmt.Exec(items[i].ID, items[i].JobID, items[i].RecipientID, nullString(items[i].VariantID), items[i].ServerName,
+			items[i].Status, nullString(items[i].Error), items[i].ABFinal, items[i].CreatedAt)
 		if err != nil {
 			return err
 		}
@@ -294,8 +303,9 @@ var ErrJobNotScheduled = errors.New("job is not scheduled")
 // takes the write lock, so the worker never sees a half-built job and a job
 // it has just started is not touched (ErrJobNotScheduled). A nil scheduledAt
 // starts the job (status running). trackOpens is the campaign's open
-// tracking as of now, the snapshot the statistics of the job use.
-func (r *JobRepository) RescheduleJob(id, listID, segment, servers, strategy string, scheduledAt *time.Time, trackOpens bool, items []models.SendJobItem, skipped int) error {
+// tracking as of now, the snapshot the statistics of the job use. ab is the
+// A/B test settings of the launch (nothing of it is decided yet).
+func (r *JobRepository) RescheduleJob(id, listID, segment, servers, strategy string, scheduledAt *time.Time, trackOpens bool, ab models.ABTest, items []models.SendJobItem, skipped int) error {
 	tx, err := r.db.Begin()
 	if err != nil {
 		return err
@@ -311,9 +321,11 @@ func (r *JobRepository) RescheduleJob(id, listID, segment, servers, strategy str
 	}
 	res, err := tx.Exec(`
 		UPDATE send_jobs SET recipient_list_id = ?, segment = ?, servers = ?, strategy = ?, scheduled_at = ?, track_opens = ?,
-			status = ?, started_at = COALESCE(started_at, ?), skipped_unsubscribed = ?, updated_at = ?
+			status = ?, started_at = COALESCE(started_at, ?), skipped_unsubscribed = ?,
+			ab_test_percent = ?, ab_metric = ?, ab_manual = ?, ab_wait_minutes = ?, updated_at = ?
 		WHERE id = ? AND status = 'scheduled'`,
-		listID, segment, servers, strategy, scheduledAt, trackOpens, status, startedAt, skipped, now, id)
+		listID, segment, servers, strategy, scheduledAt, trackOpens, status, startedAt, skipped,
+		ab.TestPercent, ab.Metric, ab.Manual, ab.WaitMinutes, now, id)
 	if err != nil {
 		return err
 	}
@@ -392,12 +404,18 @@ func (r *JobRepository) ListItems(filter models.JobItemFilter) ([]models.SendJob
 
 	// Get items
 	query := `
-		SELECT i.id, i.job_id, i.recipient_id, r.email, i.variant_id, COALESCE(v.name, ''), i.server_name, i.status,
+		SELECT i.id, i.job_id, i.recipient_id, r.email, COALESCE(i.variant_id, ''), COALESCE(v.name, ''), i.server_name, i.status,
 			COALESCE(i.sendry_msg_id, ''), COALESCE(i.error, ''), i.queued_at, i.sent_at, i.created_at,
 			i.opened_at, COALESCE(i.open_count, 0), i.clicked_at, COALESCE(i.click_count, 0), i.unsubscribed_at
 		FROM send_job_items i
 		LEFT JOIN recipients r ON i.recipient_id = r.id
-		LEFT JOIN campaign_variants v ON i.variant_id = v.id` + where + " ORDER BY i.created_at"
+		LEFT JOIN campaign_variants v ON i.variant_id = v.id` + where
+	if filter.Recent {
+		// NULLs sort last in DESC: items not yet handed over go to the end
+		query += " ORDER BY COALESCE(i.sent_at, i.queued_at) DESC, i.rowid DESC"
+	} else {
+		query += " ORDER BY i.created_at"
+	}
 
 	if filter.ErrorType == "" {
 		if filter.Limit > 0 {
@@ -521,9 +539,10 @@ func (r *JobRepository) GetStats(jobID string) (models.JobStats, error) {
 			SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END) as queued,
 			SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END) as sent,
 			SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed,
-			SUM(CASE WHEN status = 'skipped' THEN 1 ELSE 0 END) as skipped
+			SUM(CASE WHEN status = 'skipped' THEN 1 ELSE 0 END) as skipped,
+			SUM(CASE WHEN status = 'held' THEN 1 ELSE 0 END) as held
 		FROM send_job_items WHERE job_id = ?`, jobID,
-	).Scan(&stats.Total, &stats.Pending, &stats.Queued, &stats.Sent, &stats.Failed, &stats.Skipped)
+	).Scan(&stats.Total, &stats.Pending, &stats.Queued, &stats.Sent, &stats.Failed, &stats.Skipped, &stats.Held)
 
 	return stats, err
 }
@@ -546,7 +565,8 @@ func (r *JobRepository) GetStatsBatch(jobIDs []string) (map[string]models.JobSta
 			SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END),
 			SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END),
 			SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END),
-			SUM(CASE WHEN status = 'skipped' THEN 1 ELSE 0 END)
+			SUM(CASE WHEN status = 'skipped' THEN 1 ELSE 0 END),
+			SUM(CASE WHEN status = 'held' THEN 1 ELSE 0 END)
 		FROM send_job_items
 		WHERE job_id IN (?`+strings.Repeat(", ?", len(jobIDs)-1)+`)
 		GROUP BY job_id`, args...)
@@ -557,7 +577,7 @@ func (r *JobRepository) GetStatsBatch(jobIDs []string) (map[string]models.JobSta
 	for rows.Next() {
 		var id string
 		var s models.JobStats
-		if err := rows.Scan(&id, &s.Total, &s.Pending, &s.Queued, &s.Sent, &s.Failed, &s.Skipped); err != nil {
+		if err := rows.Scan(&id, &s.Total, &s.Pending, &s.Queued, &s.Sent, &s.Failed, &s.Skipped, &s.Held); err != nil {
 			return nil, err
 		}
 		stats[id] = s
@@ -570,7 +590,7 @@ func (r *JobRepository) GetRunningJobs() ([]models.SendJob, error) {
 	rows, err := r.db.Query(`
 		SELECT j.id, j.campaign_id, c.name, j.recipient_list_id, COALESCE(rl.name, ''), j.status,
 			j.scheduled_at, j.started_at, j.completed_at, j.servers, j.strategy, COALESCE(j.stats, '{}'), j.created_at, j.updated_at,
-			COALESCE(j.skipped_unsubscribed, 0)
+			COALESCE(j.skipped_unsubscribed, 0), ` + abColumns + `
 		FROM send_jobs j
 		LEFT JOIN campaigns c ON j.campaign_id = c.id
 		LEFT JOIN recipient_lists rl ON j.recipient_list_id = rl.id
@@ -586,12 +606,15 @@ func (r *JobRepository) GetRunningJobs() ([]models.SendJob, error) {
 		var job models.SendJob
 		var scheduledAt, startedAt, completedAt sql.NullTime
 		var campaignName, listName sql.NullString
+		var ab abScan
 
-		err := rows.Scan(&job.ID, &job.CampaignID, &campaignName, &job.RecipientListID, &listName, &job.Status,
-			&scheduledAt, &startedAt, &completedAt, &job.Servers, &job.Strategy, &job.Stats, &job.CreatedAt, &job.UpdatedAt, &job.SkippedUnsubscribed)
+		err := rows.Scan(append([]any{&job.ID, &job.CampaignID, &campaignName, &job.RecipientListID, &listName, &job.Status,
+			&scheduledAt, &startedAt, &completedAt, &job.Servers, &job.Strategy, &job.Stats, &job.CreatedAt, &job.UpdatedAt, &job.SkippedUnsubscribed},
+			ab.dest()...)...)
 		if err != nil {
 			return nil, err
 		}
+		job.AB = ab.test()
 
 		if campaignName.Valid {
 			job.CampaignName = campaignName.String
@@ -811,4 +834,89 @@ func setItemEngagement(item *models.SendJobItem, openedAt, clickedAt, unsubAt sq
 	if unsubAt.Valid {
 		item.UnsubscribedAt = &unsubAt.Time
 	}
+}
+
+// abColumns are the A/B test columns of send_jobs j, scanned with abScan
+const abColumns = `COALESCE(j.ab_test_percent, 0), COALESCE(j.ab_metric, ''), COALESCE(j.ab_manual, 0),
+	COALESCE(j.ab_wait_minutes, 0), j.ab_decide_at, COALESCE(j.ab_winner_id, ''), j.ab_decided_at`
+
+// abScan receives abColumns
+type abScan struct {
+	t                   models.ABTest
+	decideAt, decidedAt sql.NullTime
+}
+
+func (a *abScan) dest() []any {
+	return []any{&a.t.TestPercent, &a.t.Metric, &a.t.Manual, &a.t.WaitMinutes, &a.decideAt, &a.t.WinnerID, &a.decidedAt}
+}
+
+func (a *abScan) test() models.ABTest {
+	t := a.t
+	if a.decideAt.Valid {
+		t.DecideAt = &a.decideAt.Time
+	}
+	if a.decidedAt.Valid {
+		t.DecidedAt = &a.decidedAt.Time
+	}
+	return t
+}
+
+// SetABDecideAt sets when the winner of the A/B test of a job is picked, once:
+// the first call after the test part has been sent wins.
+func (r *JobRepository) SetABDecideAt(jobID string, at time.Time) error {
+	_, err := r.db.Exec(`UPDATE send_jobs SET ab_decide_at = ?, updated_at = ?
+		WHERE id = ? AND ab_decide_at IS NULL AND COALESCE(ab_winner_id, '') = ''`, at, time.Now(), jobID)
+	return err
+}
+
+// SetABManual switches the A/B test of a job to the manual decision while
+// the winner is not picked: the automatic pick has nothing to go by.
+func (r *JobRepository) SetABManual(jobID string) error {
+	_, err := r.db.Exec(`UPDATE send_jobs SET ab_manual = 1, updated_at = ?
+		WHERE id = ? AND COALESCE(ab_winner_id, '') = ''`, time.Now(), jobID)
+	return err
+}
+
+// ErrABDecided is returned by ReleaseABHeld when the winner of the A/B test
+// has already been picked (by the timer or by a person).
+var ErrABDecided = errors.New("the A/B test winner has already been picked")
+
+// ReleaseABHeld stores the winner of the A/B test of a job and gives its
+// variant to the held items, which become pending and are sent. It returns
+// how many items were released. Picking twice is ErrABDecided: the guarded
+// update takes the write lock, so the timer and a person cannot both win.
+func (r *JobRepository) ReleaseABHeld(jobID, winnerID string) (int64, error) {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	now := time.Now()
+	res, err := tx.Exec(`UPDATE send_jobs SET ab_winner_id = ?, ab_decided_at = ?, updated_at = ?
+		WHERE id = ? AND ab_test_percent > 0 AND COALESCE(ab_winner_id, '') = ''`, winnerID, now, now, jobID)
+	if err != nil {
+		return 0, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return 0, ErrABDecided
+	}
+	res, err = tx.Exec(`UPDATE send_job_items SET variant_id = ?, status = ?
+		WHERE job_id = ? AND status = ?`, winnerID, models.JobItemStatusPending, jobID, models.JobItemStatusHeld)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	return n, tx.Commit()
+}
+
+// CountABFinal returns how many recipients the final part of the A/B test of
+// a job has (held or released to the winner)
+func (r *JobRepository) CountABFinal(jobID string) (int, error) {
+	var n int
+	err := r.db.QueryRow(`SELECT COUNT(*) FROM send_job_items WHERE job_id = ? AND ab_final = 1`, jobID).Scan(&n)
+	return n, err
 }

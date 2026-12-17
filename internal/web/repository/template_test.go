@@ -315,3 +315,40 @@ func TestTemplateRepository_Preheader(t *testing.T) {
 		t.Errorf("Preheader = %q, want empty", got.Preheader)
 	}
 }
+
+func TestTemplateRepository_Copy(t *testing.T) {
+	db := setupTestDB(t)
+	repo := NewTemplateRepository(db)
+
+	src := &models.Template{Name: "Promo", Subject: "S", HTML: "<p>x</p>", Folder: "news", UseBlocks: true, ContainerWidth: 640, Sections: `[{"name":"a"}]`}
+	if err := repo.Create(src, "a@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	src.HTML = "<p>v2</p>"
+	if err := repo.Update(src, "edit", "a@example.com"); err != nil {
+		t.Fatal(err)
+	}
+
+	cp, err := repo.Copy(src.ID, " (copy)", "b@example.com")
+	if err != nil || cp == nil {
+		t.Fatalf("Copy: %v %v", cp, err)
+	}
+	if cp.ID == src.ID || cp.Name != "Promo (copy)" || cp.CurrentVersion != 1 {
+		t.Errorf("copy id %s name %q version %d", cp.ID, cp.Name, cp.CurrentVersion)
+	}
+	got, _ := repo.GetByID(cp.ID)
+	if got.HTML != "<p>v2</p>" || got.Folder != "news" || !got.UseBlocks || got.ContainerWidth != 640 || got.Sections != `[{"name":"a"}]` {
+		t.Errorf("copy content differs: %+v", got)
+	}
+
+	for _, want := range []string{"Promo (copy) 2", "Promo (copy) 3"} {
+		c, err := repo.Copy(src.ID, " (copy)", "b@example.com")
+		if err != nil || c.Name != want {
+			t.Errorf("name %q, want %q (%v)", c.Name, want, err)
+		}
+	}
+
+	if c, err := repo.Copy("nope", " (copy)", ""); c != nil || err != nil {
+		t.Errorf("missing template: %v %v", c, err)
+	}
+}

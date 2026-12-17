@@ -1,40 +1,5 @@
 {{define "content"}}
-<div class="page-header">
-    <div>
-        <h1><span data-i18n="cmp.run_colon">Run:</span> {{slice .Job.ID 0 8}}...</h1>
-        <p class="text-muted"><span data-i18n="cmp.campaign_colon">Campaign:</span> <a href="/campaigns/{{.Job.CampaignID}}">{{.Job.CampaignName}}</a></p>
-    </div>
-    <div class="header-actions">
-        {{if eq .Job.Status "running"}}
-        <form method="post" action="/jobs/{{.Job.ID}}/pause" style="display:inline">
-            <button type="submit" class="btn btn-warning" data-i18n="pause">Pause</button>
-        </form>
-        {{else if eq .Job.Status "paused"}}
-        <form method="post" action="/jobs/{{.Job.ID}}/resume" style="display:inline">
-            <button type="submit" class="btn btn-primary" data-i18n="resume">Resume</button>
-        </form>
-        {{end}}
-        {{if and (or (eq .Job.Status "completed") (eq .Job.Status "failed")) (gt .Stats.Failed 0)}}
-        <form method="post" action="/jobs/{{.Job.ID}}/retry" style="display:inline" onsubmit="return confirm(I18n.t('cmp.confirm_retry_failed'))">
-            <button type="submit" class="btn btn-primary" data-i18n="cmp.retry_failed">Retry failed</button>
-        </form>
-        {{end}}
-        {{if eq .Job.Status "scheduled"}}
-        <a href="/campaigns/{{.Job.CampaignID}}/launch?job={{.Job.ID}}" class="btn" data-i18n="cmp.sched_change">Change</a>
-        {{end}}
-        {{if or (eq .Job.Status "running") (eq .Job.Status "paused") (eq .Job.Status "scheduled")}}
-        {{if eq .Job.Status "scheduled"}}
-        <form method="post" action="/jobs/{{.Job.ID}}/cancel" style="display:inline" onsubmit="return confirm(I18n.t('cmp.sched_cancel_confirm'))">
-            <button type="submit" class="btn btn-danger" data-i18n="cmp.sched_cancel">Cancel launch</button>
-        </form>
-        {{else}}
-        <form method="post" action="/jobs/{{.Job.ID}}/cancel" style="display:inline" onsubmit="return confirm(I18n.t('cmp.confirm_stop_run'))">
-            <button type="submit" class="btn btn-danger" data-i18n="cmp.stop_run">Stop run</button>
-        </form>
-        {{end}}
-        {{end}}
-    </div>
-</div>
+{{template "job_head" .}}
 
 {{if and (eq .Job.Status "scheduled") .Job.ScheduledAt}}
 <div class="alert alert-warning">
@@ -42,22 +7,13 @@
     {{template "local_time" .Job.ScheduledAt}}
 </div>
 {{end}}
+{{if .ABSent}}<div class="alert alert-success">{{.ABSent}} <span data-i18n="ab.sent_n">recipients of the final part get the winner</span></div>{{end}}
 {{if .Retried}}<div class="alert alert-success">{{.Retried}} <span data-i18n="cmp.retried_n">failed items queued for retry</span></div>{{end}}
 {{if .NoPublicURL}}{{template "no_public_url" .}}{{end}}
-
-<div class="tabs" style="margin-bottom: 1rem">
-    <a href="/jobs/{{.Job.ID}}" class="tab active" data-i18n="trk.tab_overview">Overview</a>
-    <a href="/jobs/{{.Job.ID}}/items" class="tab" data-i18n="trk.tab_recipients">Recipients</a>
-    <a href="/jobs/{{.Job.ID}}/clickmap" class="tab" data-i18n="trk.tab_clickmap">Click map</a>
-</div>
 
 <div class="card" style="margin-bottom: 1.5rem">
     <div class="card-header">
         <h2 data-i18n="common.progress">Progress</h2>
-        <div>
-            {{if .Job.DryRun}}<span class="badge badge-warning"><span data-i18n="cmp.dry_run_caps">DRY-RUN</span> ({{.Job.DryRunLimit}})</span>{{end}}
-            {{template "job_status" .}}
-        </div>
     </div>
     <div class="card-body">
         <div class="dl-head">
@@ -72,6 +28,7 @@
             {{if gt .Stats.Failed 0}}<a class="dl-seg dl-failed" style="flex-grow: {{.Stats.Failed}}" href="/jobs/{{.Job.ID}}/items?status=failed#results" tabindex="-1"></a>{{end}}
             {{if gt .Stats.Queued 0}}<a class="dl-seg dl-queued" style="flex-grow: {{.Stats.Queued}}" href="/jobs/{{.Job.ID}}/items?status=queued#results" tabindex="-1"></a>{{end}}
             {{if gt .Stats.Pending 0}}<a class="dl-seg dl-pending" style="flex-grow: {{.Stats.Pending}}" href="/jobs/{{.Job.ID}}/items?status=pending#results" tabindex="-1"></a>{{end}}
+            {{if gt .Stats.Held 0}}<a class="dl-seg dl-held" style="flex-grow: {{.Stats.Held}}" href="/jobs/{{.Job.ID}}/items?status=held#results" tabindex="-1"></a>{{end}}
             {{if eq .Stats.Total 0}}<span class="dl-seg dl-pending" style="flex-grow: 1"></span>{{end}}
         </div>
         <ul class="dl-legend">
@@ -105,9 +62,19 @@
                 <span class="dl-count">{{.Stats.Pending}}</span>
                 <span class="dl-share">{{printf "%.0f" (pct .Stats.Pending .Stats.Total)}}%</span>
             </li>
+            {{if .AB}}
+            <li class="dl-item{{if eq .Stats.Held 0}} is-zero{{end}}">
+                <span class="dl-swatch dl-held"></span>
+                <a href="/jobs/{{.Job.ID}}/items?status=held#results" data-i18n="ab.held" data-i18n-title="ab.held_hint">Wait for the winner</a>
+                <span class="dl-count">{{.Stats.Held}}</span>
+                <span class="dl-share">{{printf "%.0f" (pct .Stats.Held .Stats.Total)}}%</span>
+            </li>
+            {{end}}
         </ul>
     </div>
 </div>
+
+{{with .AB}}{{template "job_ab" (dict "AB" . "Job" $.Job)}}{{end}}
 
 {{if .Tracking}}
 {{template "tracking_cards" .Tracking}}
@@ -233,6 +200,73 @@
             <p class="empty-state" data-i18n="cmp.no_items_yet">No items yet</p>
             {{end}}
         </div>
+    </div>
+</div>
+{{end}}
+
+{{/* A/B test card of a run. Takes dict AB (*handlers.JobABView), Job. */}}
+{{define "job_ab"}}
+<div class="card ab-card">
+    <div class="card-header">
+        <h2 data-i18n="ab.title">A/B test</h2>
+        {{if eq .AB.Stage "testing"}}<span class="badge badge-running" data-i18n="ab.stage_testing">test part is being sent</span>
+        {{else if eq .AB.Stage "waiting"}}<span class="badge badge-scheduled"><span data-i18n="ab.stage_waiting">winner at</span> {{if .AB.Test.DecideAt}}{{template "local_time" .AB.Test.DecideAt}}{{end}}</span>
+        {{else if eq .AB.Stage "manual"}}<span class="badge badge-warning" data-i18n="ab.stage_manual">waits for your choice</span>
+        {{else if eq .AB.Stage "decided"}}<span class="badge badge-completed" data-i18n="ab.stage_decided">winner sent</span>
+        {{else}}<span class="badge badge-cancelled" data-i18n="ab.stage_stopped">stopped before the winner</span>{{end}}
+    </div>
+    <div class="card-body">
+        <p class="ab-setup">
+            <span data-i18n="ab.setup_test" data-i18n-arg-n="{{.AB.Test.TestPercent}}">Test on {{.AB.Test.TestPercent}}% of the recipients</span> ·
+            {{if eq .AB.Test.Metric "clicks"}}<span data-i18n="ab.setup_by_clicks">the winner by clicks</span>{{else}}<span data-i18n="ab.setup_by_opens">the winner by opens</span>{{end}} ·
+            {{if .AB.NoSignal}}<span data-i18n="ab.setup_auto" data-i18n-arg-h="{{.AB.Test.WaitMinutes | waitHours}}">sent automatically {{.AB.Test.WaitMinutes | waitHours}} h after the test</span>{{else if .AB.Test.Manual}}<span data-i18n="ab.setup_manual">picked manually</span>{{else}}<span data-i18n="ab.setup_auto" data-i18n-arg-h="{{.AB.Test.WaitMinutes | waitHours}}">sent automatically {{.AB.Test.WaitMinutes | waitHours}} h after the test</span>{{end}}
+        </p>
+        {{if .AB.NoSignal}}<p class="alert alert-warning ab-nosignal">{{if eq .AB.Test.Metric "clicks"}}<span data-i18n="ab.no_signal_clicks">The test got no clicks: there is nothing to pick the winner by. Choose the version for the rest yourself.</span>{{else}}<span data-i18n="ab.no_signal_opens">The test got no opens: there is nothing to pick the winner by. Choose the version for the rest yourself.</span>{{end}}</p>{{end}}
+        {{if .AB.Results}}
+        <div class="table-scroll">
+        <table class="table ab-table">
+            <thead>
+                <tr>
+                    <th data-i18n="ab.version">Version</th>
+                    <th class="num" data-i18n="trk.sent">Sent</th>
+                    <th class="num" data-i18n="trk.unique_opens">Opened (unique)</th>
+                    <th class="num" data-i18n="trk.unique_clicks">Clicked (unique)</th>
+                    {{if .AB.CanPick}}<th></th>{{end}}
+                </tr>
+            </thead>
+            <tbody>
+                {{range $i, $r := .AB.Results}}
+                <tr{{if eq $i $.AB.Leader}} class="ab-leader"{{end}}>
+                    <td>
+                        <strong>{{$r.VariantName}}</strong>
+                        {{if eq $i $.AB.Leader}}{{if $.AB.Test.Decided}}<span class="badge badge-success" data-i18n="ab.winner">winner</span>{{else}}<span class="badge badge-info" data-i18n="ab.leader">leads</span>{{end}}{{end}}
+                    </td>
+                    <td class="num">{{$r.Stats.Sent}}</td>
+                    <td class="num{{if eq $.AB.Test.Metric "opens"}} ab-metric{{end}}">{{$r.Stats.UniqueOpens}} <span class="text-muted">{{printf "%.1f" $r.Stats.OpenRate}}%</span></td>
+                    <td class="num{{if eq $.AB.Test.Metric "clicks"}} ab-metric{{end}}">{{$r.Stats.UniqueClicks}} <span class="text-muted">{{printf "%.1f" $r.Stats.CTR}}%</span></td>
+                    {{if $.AB.CanPick}}
+                    <td class="actions">
+                        <form method="post" action="/jobs/{{$.Job.ID}}/ab-winner" onsubmit="return confirm(I18n.t('ab.confirm_send', {v: {{$r.VariantName}}, n: {{$.AB.Held}}}))">
+                            <input type="hidden" name="variant_id" value="{{$r.VariantID}}">
+                            <button type="submit" class="btn btn-sm{{if eq $i $.AB.Leader}} btn-primary{{end}}" data-i18n="ab.send_rest">Send to the rest</button>
+                        </form>
+                    </td>
+                    {{end}}
+                </tr>
+                {{end}}
+            </tbody>
+        </table>
+        </div>
+        {{end}}
+        <p class="ab-foot">
+            {{if .AB.Test.Decided}}
+            <span data-i18n="ab.final_got" data-i18n-arg-n="{{.AB.Final}}">The final part ({{.AB.Final}} recipients) got the winner</span>{{if .AB.Test.DecidedAt}}, {{template "local_time" .AB.Test.DecidedAt}}{{end}}.
+            {{else}}
+            <span data-i18n="ab.final_held" data-i18n-arg-n="{{.AB.Held}}">{{.AB.Held}} recipients wait for the winner.</span>
+            {{if eq .AB.Stage "manual"}}<span data-i18n="ab.pick_hint">Choose the version to send them.</span>{{end}}
+            {{if eq .AB.Stage "waiting"}}<span data-i18n="ab.tie_hint">On a draw version A is sent.</span>{{end}}
+            {{end}}
+        </p>
     </div>
 </div>
 {{end}}

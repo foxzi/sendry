@@ -164,7 +164,7 @@ func (r *RecipientRepository) RecipientStatusByEmail(listID, email string) (stri
 
 // DeleteRecipientByEmail removes an address from a list.
 // ErrRecipientNotInList if it is not there; ErrRecipientUnsubscribed if it is
-// unsubscribed (deleting it would let it be added back as active, losing the
+// not active (deleting it would let it be added back as active, losing the
 // suppression); ErrInUse if campaigns were sent to it (same as the UI).
 func (r *RecipientRepository) DeleteRecipientByEmail(listID, email string) error {
 	var id, status string
@@ -178,7 +178,7 @@ func (r *RecipientRepository) DeleteRecipientByEmail(listID, email string) error
 	if err != nil {
 		return err
 	}
-	if status == models.RecipientStatusUnsubscribed {
+	if status != "" && status != models.RecipientStatusActive {
 		return ErrRecipientUnsubscribed
 	}
 	return r.DeleteRecipient(id, listID)

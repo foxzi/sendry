@@ -167,6 +167,7 @@ func (h *Handlers) JobClickMap(w http.ResponseWriter, r *http.Request) {
 
 	data := map[string]any{
 		"Title":     "Click Map",
+		"JobTab":    "clickmap",
 		"Active":    "jobs",
 		"User":      h.getUserFromContext(r),
 		"Job":       job,

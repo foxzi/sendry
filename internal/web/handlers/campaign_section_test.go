@@ -5,12 +5,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"regexp"
+	"strconv"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/foxzi/sendry/internal/web/config"
 	"github.com/foxzi/sendry/internal/web/models"
 )
 
@@ -111,7 +109,7 @@ func activeNames(rows []variantRow) string {
 		if r.weight > 0 {
 			b.WriteString(r.name)
 			b.WriteString(":")
-			b.WriteString(string(rune('0' + r.weight/10)))
+			b.WriteString(strconv.Itoa(r.weight))
 			b.WriteString(" ")
 		}
 	}
@@ -123,8 +121,7 @@ func TestCampaignSection_Content(t *testing.T) {
 		for name, form := range map[string]url.Values{
 			"no template":      {},
 			"unknown template": {"template_id": {"nope"}},
-			"ab without split": {"template_id": {"t1"}, "ab_enabled": {"on"}, "template_id_b": {"t1"}},
-			"ab no template b": {"template_id": {"t1"}, "ab_enabled": {"on"}, "split_a": {"50"}},
+			"ab no template b": {"template_id": {"t1"}, "ab_enabled": {"on"}},
 		} {
 			h, _ := newCampaignTestHandlers(t, "https://panel.example.com")
 			before := variantRows(t, h)
@@ -141,22 +138,22 @@ func TestCampaignSection_Content(t *testing.T) {
 	t.Run("unused: weights and in-place update", func(t *testing.T) {
 		h, d := newCampaignTestHandlers(t, "https://panel.example.com")
 		d.Exec(`INSERT INTO templates (id, name, description, subject, html, text, variables, folder) VALUES ('t2', 'tpl2', '', 's2', 'x', '', '[]', '')`)
-		// only the split changes
-		rec, _ := postSection(h, "c1", "content", url.Values{"template_id": {"t1"}, "ab_enabled": {"on"}, "template_id_b": {"t1"}, "split_a": {"60"}})
+		// the shares are not read: weights are equal
+		rec, _ := postSection(h, "c1", "content", url.Values{"template_id": {"t1"}, "ab_enabled": {"on"}, "template_id_b": {"t1"}})
 		if rec.Code != 200 {
 			t.Fatalf("status %d %s", rec.Code, rec.Body.String())
 		}
 		rows := variantRows(t, h)
-		if len(rows) != 2 || rows[0].id != "v1" || rows[0].weight != 60 || rows[1].id != "v2" || rows[1].weight != 40 {
+		if len(rows) != 2 || rows[0].id != "v1" || rows[0].weight != 1 || rows[1].id != "v2" || rows[1].weight != 1 {
 			t.Errorf("rows %+v", rows)
 		}
 		// a new template and subject: updated in place
-		rec, _ = postSection(h, "c1", "content", url.Values{"template_id": {"t2"}, "subject": {"Hi"}, "ab_enabled": {"on"}, "template_id_b": {"t1"}, "split_a": {"50"}})
+		rec, _ = postSection(h, "c1", "content", url.Values{"template_id": {"t2"}, "subject": {"Hi"}, "ab_enabled": {"on"}, "template_id_b": {"t1"}})
 		if rec.Code != 200 {
 			t.Fatalf("status %d %s", rec.Code, rec.Body.String())
 		}
 		rows = variantRows(t, h)
-		if len(rows) != 2 || rows[0].id != "v1" || rows[0].tpl != "t2" || rows[0].subject != "Hi" || rows[0].weight != 50 || rows[1].id != "v2" {
+		if len(rows) != 2 || rows[0].id != "v1" || rows[0].tpl != "t2" || rows[0].subject != "Hi" || rows[0].weight != 1 || rows[1].id != "v2" {
 			t.Errorf("rows %+v", rows)
 		}
 	})
@@ -164,11 +161,11 @@ func TestCampaignSection_Content(t *testing.T) {
 	t.Run("used by a job: replaced with weight 0", func(t *testing.T) {
 		h, d := newCampaignTestHandlers(t, "https://panel.example.com")
 		d.Exec(`INSERT INTO templates (id, name, description, subject, html, text, variables, folder) VALUES ('t2', 'tpl2', '', 's2', 'x', '', '[]', '')`)
-		if rec := postCampaignSend(h, url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"}}); rec.Code != http.StatusSeeOther {
+		if rec := postCampaignSend(h, url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"}}); rec.Code != http.StatusOK {
 			t.Fatalf("send: %d", rec.Code)
 		}
 		// make sure v2 was used too
-		rec, _ := postSection(h, "c1", "content", url.Values{"template_id": {"t2"}, "ab_enabled": {"on"}, "template_id_b": {"t1"}, "split_a": {"50"}})
+		rec, _ := postSection(h, "c1", "content", url.Values{"template_id": {"t2"}, "ab_enabled": {"on"}, "template_id_b": {"t1"}})
 		if rec.Code != 200 {
 			t.Fatalf("status %d %s", rec.Code, rec.Body.String())
 		}
@@ -177,7 +174,7 @@ func TestCampaignSection_Content(t *testing.T) {
 		if len(rows) != 4 || rows[0].id != "v1" || rows[0].weight != 0 || rows[1].id != "v2" || rows[1].weight != 0 {
 			t.Fatalf("rows %+v", rows)
 		}
-		if rows[2].name != "A" || rows[2].tpl != "t2" || rows[2].weight != 50 || rows[3].name != "B" || rows[3].tpl != "t1" || rows[3].weight != 50 {
+		if rows[2].name != "A" || rows[2].tpl != "t2" || rows[2].weight != 1 || rows[3].name != "B" || rows[3].tpl != "t1" || rows[3].weight != 1 {
 			t.Errorf("rows %+v", rows)
 		}
 		// the old variants keep their template and items
@@ -198,7 +195,7 @@ func TestCampaignSection_Content(t *testing.T) {
 			t.Fatalf("status %d %s", rec.Code, rec.Body.String())
 		}
 		rows := variantRows(t, h)
-		if len(rows) != 1 || rows[0].id != "v1" || rows[0].weight != 100 {
+		if len(rows) != 1 || rows[0].id != "v1" || rows[0].weight != 1 {
 			t.Errorf("rows %+v", rows)
 		}
 	})
@@ -208,20 +205,32 @@ func TestCampaignSection_Content(t *testing.T) {
 		postCampaignSend(h, url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"}})
 		postSection(h, "c1", "content", url.Values{"template_id": {"t1"}})
 		rows := variantRows(t, h)
-		if len(rows) != 2 || rows[0].weight != 100 || rows[1].id != "v2" || rows[1].weight != 0 {
+		if len(rows) != 2 || rows[0].weight != 1 || rows[1].id != "v2" || rows[1].weight != 0 {
 			t.Errorf("rows %+v", rows)
+		}
+	})
+
+	t.Run("split_a is ignored, all versions get the same weight", func(t *testing.T) {
+		h, d := newCampaignTestHandlers(t, "https://panel.example.com")
+		d.Exec(`DELETE FROM campaign_variants WHERE id = 'v2'`)
+		rec, _ := postSection(h, "c1", "content", url.Values{"template_id": {"t1"}, "ab_enabled": {"on"}, "template_id_b": {"t1"}, "split_a": {"90"}})
+		if rec.Code != 200 {
+			t.Fatalf("status %d %s", rec.Code, rec.Body.String())
+		}
+		if got := activeNames(variantRows(t, h)); got != "A:1 B:1" {
+			t.Errorf("active %s", got)
 		}
 	})
 
 	t.Run("add B", func(t *testing.T) {
 		h, d := newCampaignTestHandlers(t, "https://panel.example.com")
 		d.Exec(`DELETE FROM campaign_variants WHERE id = 'v2'`)
-		rec, _ := postSection(h, "c1", "content", url.Values{"template_id": {"t1"}, "ab_enabled": {"on"}, "template_id_b": {"t1"}, "subject_b": {"Other"}, "split_a": {"70"}})
+		rec, _ := postSection(h, "c1", "content", url.Values{"template_id": {"t1"}, "ab_enabled": {"on"}, "template_id_b": {"t1"}, "subject_b": {"Other"}})
 		if rec.Code != 200 {
 			t.Fatalf("status %d %s", rec.Code, rec.Body.String())
 		}
 		rows := variantRows(t, h)
-		if len(rows) != 2 || rows[0].id != "v1" || rows[0].weight != 70 || rows[1].name != "B" || rows[1].weight != 30 || rows[1].subject != "Other" {
+		if len(rows) != 2 || rows[0].id != "v1" || rows[0].weight != 1 || rows[1].name != "B" || rows[1].weight != 1 || rows[1].subject != "Other" {
 			t.Errorf("rows %+v", rows)
 		}
 	})
@@ -229,12 +238,12 @@ func TestCampaignSection_Content(t *testing.T) {
 	t.Run("extra active variants are switched off", func(t *testing.T) {
 		h, d := newCampaignTestHandlers(t, "https://panel.example.com")
 		d.Exec(`INSERT INTO campaign_variants (id, campaign_id, name, template_id, subject_override, weight, created_at) VALUES ('v3', 'c1', 'C', 't1', '', 5, '2026-01-03')`)
-		rec, _ := postSection(h, "c1", "content", url.Values{"template_id": {"t1"}, "ab_enabled": {"on"}, "template_id_b": {"t1"}, "split_a": {"50"}})
+		rec, _ := postSection(h, "c1", "content", url.Values{"template_id": {"t1"}, "ab_enabled": {"on"}, "template_id_b": {"t1"}})
 		if rec.Code != 200 {
 			t.Fatalf("status %d %s", rec.Code, rec.Body.String())
 		}
 		rows := variantRows(t, h)
-		if len(rows) != 3 || rows[2].id != "v3" || rows[2].weight != 0 || activeNames(rows) != "A:5 B:5" {
+		if len(rows) != 3 || rows[2].id != "v3" || rows[2].weight != 0 || activeNames(rows) != "A:1 B:1" {
 			t.Errorf("rows %+v", rows)
 		}
 	})
@@ -250,17 +259,13 @@ func TestCampaignContent(t *testing.T) {
 		in   []models.CampaignVariant
 		want CampaignContent
 	}{
-		{"none", nil, CampaignContent{SplitA: 50}},
-		{"one", []models.CampaignVariant{v("t1", "", 100)}, CampaignContent{ATemplateID: "t1", ASubject: "S1", SplitA: 50}},
+		{"none", nil, CampaignContent{}},
+		{"one", []models.CampaignVariant{v("t1", "", 100)}, CampaignContent{ATemplateID: "t1", ASubject: "S1"}},
 		{"two", []models.CampaignVariant{v("t1", "Own", 70), v("t2", "", 30)},
-			CampaignContent{ATemplateID: "t1", ASubject: "Own", BTemplateID: "t2", BSubject: "S2", HasB: true, SplitA: 70}},
-		{"inactive skipped", []models.CampaignVariant{v("t1", "", 0), v("t2", "", 100)}, CampaignContent{ATemplateID: "t2", ASubject: "S2", SplitA: 50}},
-		{"rounding", []models.CampaignVariant{v("t1", "", 1), v("t2", "", 2)},
-			CampaignContent{ATemplateID: "t1", ASubject: "S1", BTemplateID: "t2", BSubject: "S2", HasB: true, SplitA: 33}},
-		{"clamp", []models.CampaignVariant{v("t1", "", 1), v("t2", "", 1000)},
-			CampaignContent{ATemplateID: "t1", ASubject: "S1", BTemplateID: "t2", BSubject: "S2", HasB: true, SplitA: 1}},
+			CampaignContent{ATemplateID: "t1", ASubject: "Own", BTemplateID: "t2", BSubject: "S2", HasB: true}},
+		{"inactive skipped", []models.CampaignVariant{v("t1", "", 0), v("t2", "", 100)}, CampaignContent{ATemplateID: "t2", ASubject: "S2"}},
 		{"extra", []models.CampaignVariant{v("t1", "", 1), v("t2", "", 1), v("t1", "", 1), v("t1", "", 1)},
-			CampaignContent{ATemplateID: "t1", ASubject: "S1", BTemplateID: "t2", BSubject: "S2", HasB: true, SplitA: 50, Extra: 2}},
+			CampaignContent{ATemplateID: "t1", ASubject: "S1", BTemplateID: "t2", BSubject: "S2", HasB: true, Extra: 2}},
 	}
 	for _, tt := range tests {
 		if got := campaignContent(tt.in, subjects); got != tt.want {
@@ -293,7 +298,7 @@ func TestCampaignFlowData(t *testing.T) {
 		t.Fatal(err)
 	}
 	content := data["Content"].(CampaignContent)
-	if !content.HasB || content.SplitA != 75 || content.ASubject != "s" {
+	if !content.HasB || content.BTemplateID == "" || content.ASubject != "s" {
 		t.Errorf("content %+v", content)
 	}
 	if data["Mode"] != "edit" || data["NoPublicURL"] != false || data["Campaign"] != c {
@@ -304,73 +309,15 @@ func TestCampaignFlowData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if data["Campaign"] == nil || data["Content"].(CampaignContent).SplitA != 50 {
+	if data["Campaign"] == nil {
 		t.Errorf("create data %v", data)
-	}
-}
-
-func TestAutoCampaignName(t *testing.T) {
-	now := time.Date(2026, 3, 7, 12, 0, 0, 0, time.UTC)
-	tests := []struct{ subject, want string }{
-		{"Spring sale", "Spring sale, 07.03.2026"},
-		{"  Spring   sale!  ", "Spring sale, 07.03.2026"},
-		{"Hi {{name}}, big news", "Hi , big news, 07.03.2026"},
-		{"{{name}}, welcome", "welcome, 07.03.2026"},
-		{"Hello {{ first_name }}!", "Hello, 07.03.2026"},
-		{"{{a}}", "Campaign 07.03.2026"},
-		{"", "Campaign 07.03.2026"},
-		{" - ,. ", "Campaign 07.03.2026"},
-	}
-	for _, tt := range tests {
-		if got := autoCampaignName(tt.subject, now); got != tt.want {
-			t.Errorf("%q: got %q, want %q", tt.subject, got, tt.want)
-		}
-	}
-}
-
-func TestCampaignCreate_AutoName(t *testing.T) {
-	h, d := newCampaignTestHandlers(t, "https://panel.example.com")
-	date := time.Now().Format("02.01.2006")
-	tests := []struct {
-		form url.Values
-		want string
-	}{
-		{url.Values{"from_email": {"a@example.com"}, "template_id": {"t1"}, "subject": {"Big {{x}} sale"}}, "Big sale, " + date},
-		// no subject: the template subject "s"
-		{url.Values{"from_email": {"a@example.com"}, "template_id": {"t1"}}, "s, " + date},
-		{url.Values{"from_email": {"a@example.com"}, "template_id": {"t1"}, "name": {" Mine "}, "tags": {"x"}}, "Mine"},
-	}
-	for _, tt := range tests {
-		if rec := postCampaignCreate(h, tt.form); rec.Code != http.StatusSeeOther {
-			t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
-		}
-	}
-	rows, err := d.Query(`SELECT name, tags FROM campaigns WHERE id != 'c1' ORDER BY created_at`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	i := 0
-	for rows.Next() {
-		var name, tags string
-		rows.Scan(&name, &tags)
-		if name != tests[i].want {
-			t.Errorf("name %q, want %q", name, tests[i].want)
-		}
-		if tags != "" {
-			t.Errorf("tags %q saved", tags)
-		}
-		i++
-	}
-	if i != len(tests) {
-		t.Errorf("%d campaigns created", i)
 	}
 }
 
 func TestCampaignSend_OnlyActiveVariants(t *testing.T) {
 	h, d := newCampaignTestHandlers(t, "https://panel.example.com")
 	d.Exec(`UPDATE campaign_variants SET weight = 0 WHERE id = 'v2'`)
-	if rec := postCampaignSend(h, url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"}}); rec.Code != http.StatusSeeOther {
+	if rec := postCampaignSend(h, url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"}}); rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}
 	var other int
@@ -403,8 +350,24 @@ func TestCampaignSendRedirect(t *testing.T) {
 	req.SetPathValue("id", "c1")
 	rec := httptest.NewRecorder()
 	h.CampaignSendRedirect(rec, req)
-	if rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != "/campaigns/c1/launch" {
+	if rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != "/campaigns/c1?step=check" {
 		t.Errorf("%d %s", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+func TestCampaignLaunchRedirect(t *testing.T) {
+	h, _ := newCampaignTestHandlers(t, "")
+	for target, want := range map[string]string{
+		"/campaigns/c1/launch":           "/campaigns/c1?step=check",
+		"/campaigns/c1/launch?job=j%201": "/campaigns/c1?step=when&job=j+1",
+	} {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		req.SetPathValue("id", "c1")
+		rec := httptest.NewRecorder()
+		h.CampaignLaunchRedirect(rec, req)
+		if rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != want {
+			t.Errorf("%s: %d %s, want %s", target, rec.Code, rec.Header().Get("Location"), want)
+		}
 	}
 }
 
@@ -419,215 +382,6 @@ func assertInOrder(t *testing.T, body string, parts ...string) {
 			return
 		}
 		at += i + len(p)
-	}
-}
-
-func TestCampaignView_LaunchLinks(t *testing.T) {
-	h, _ := newCampaignTestHandlers(t, "https://panel.example.com")
-	req := httptest.NewRequest(http.MethodGet, "/campaigns/c1", nil)
-	req.SetPathValue("id", "c1")
-	rec := httptest.NewRecorder()
-	h.CampaignView(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
-	}
-	body := rec.Body.String()
-
-	// the letter rows only: sending is on its own page, behind a link
-	assertInOrder(t, body, `data-row="from"`, `data-row="about"`)
-	for _, gone := range []string{`cf-send-modal`, `data-cf-send-open`, `data-row="to"`, `data-row="when"`, `data-row="check"`, `action="/campaigns/c1/send"`} {
-		if strings.Contains(body, gone) {
-			t.Errorf("campaign page still has %q", gone)
-		}
-	}
-	if n := strings.Count(body, `href="/campaigns/c1/launch"`); n != 2 {
-		t.Errorf("%d links to the launch page, want 2 (header and empty state)", n)
-	}
-}
-
-func getLaunch(h *Handlers, target string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodGet, target, nil)
-	req.SetPathValue("id", "c1")
-	rec := httptest.NewRecorder()
-	h.CampaignLaunch(rec, req)
-	return rec
-}
-
-func TestCampaignLaunch_NoContent(t *testing.T) {
-	h, d := newCampaignTestHandlers(t, "https://panel.example.com")
-	h.cfg.Sendry.Servers = []config.SendryServer{{Name: "mx1"}}
-	d.Exec(`DELETE FROM campaign_variants WHERE campaign_id = 'c1'`)
-	rec := getLaunch(h, "/campaigns/c1/launch")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, `cmp.launch_no_content`) || strings.Contains(body, `id="cf-form"`) {
-		t.Error("a campaign without a letter gets the send form instead of the notice")
-	}
-}
-
-func TestCampaignLaunch_Page(t *testing.T) {
-	h, _ := newCampaignTestHandlers(t, "https://panel.example.com")
-	h.cfg.Sendry.Servers = []config.SendryServer{{Name: "mx1"}}
-	rec := getLaunch(h, "/campaigns/c1/launch")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
-	}
-	body := rec.Body.String()
-
-	// To, When, Check with the one final button, in a form posting to the send handler;
-	// no letter rows, the letter comes as hidden data for the review
-	assertInOrder(t, body,
-		`cmp.launch_new`, `href="/campaigns/c1"`,
-		`action="/campaigns/c1/send"`,
-		`data-row="to"`, `data-row="when"`, `data-row="check"`, `id="cf-recap"`, `id="cf-preview" class="cf-preview" sandbox="allow-same-origin"`, `id="cf-send"`,
-		`</form>`)
-	if strings.Contains(body, `data-row="from"`) || strings.Contains(body, `data-row="content"`) {
-		t.Error("the launch page has letter rows")
-	}
-	if !strings.Contains(body, `id="from_email" value="news@example.com"`) || !strings.Contains(body, `id="template_id" name="template_id" value="t1"`) {
-		t.Error("the letter is not on the page for the review")
-	}
-	if n := strings.Count(body, `<button type="submit"`); n != 1 {
-		t.Errorf("%d submit buttons, want 1", n)
-	}
-	if strings.Contains(body, `cmp.launch_edit`) || strings.Contains(body, `data-utc=`) {
-		t.Error("a new launch page looks like the edit one")
-	}
-	if !strings.Contains(body, `name="dry_run"`) {
-		t.Error("no pilot option on a new launch")
-	}
-
-	if rec := getLaunch(h, "/campaigns/c1/launch?job="); rec.Code != http.StatusOK {
-		t.Errorf("empty job: status %d", rec.Code)
-	}
-}
-
-func TestCampaignLaunch_UnknownCampaign(t *testing.T) {
-	h, _ := newCampaignTestHandlers(t, "")
-	req := httptest.NewRequest(http.MethodGet, "/campaigns/nope/launch", nil)
-	req.SetPathValue("id", "nope")
-	rec := httptest.NewRecorder()
-	h.CampaignLaunch(rec, req)
-	if rec.Code != http.StatusNotFound {
-		t.Errorf("status %d", rec.Code)
-	}
-}
-
-func TestCampaignLaunch_EditScheduled(t *testing.T) {
-	h, d := newCampaignTestHandlers(t, "https://panel.example.com")
-	h.cfg.Sendry.Servers = []config.SendryServer{{Name: "mx1"}, {Name: "mx2"}}
-	for _, q := range []string{
-		`INSERT INTO campaigns (id, name, description, from_email, from_name, reply_to, variables, tags) VALUES ('c2', 'other', '', 'x@example.com', '', '', '', '')`,
-		`INSERT INTO send_jobs (id, campaign_id, recipient_list_id, status, scheduled_at, servers, strategy, stats, dry_run, dry_run_limit) VALUES ('j1', 'c1', 'l1', 'scheduled', '2030-05-06 07:08:00', '["mx2"]', 'random', '{}', 1, 7)`,
-		`INSERT INTO send_jobs (id, campaign_id, recipient_list_id, status, servers, strategy, stats) VALUES ('j2', 'c1', 'l1', 'running', '["mx1"]', 'random', '{}')`,
-		`INSERT INTO send_jobs (id, campaign_id, recipient_list_id, status, scheduled_at, servers, strategy, stats) VALUES ('j3', 'c2', 'l1', 'scheduled', '2030-05-06 07:08:00', '["mx1"]', 'random', '{}')`,
-	} {
-		if _, err := d.Exec(q); err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-	}
-
-	rec := getLaunch(h, "/campaigns/c1/launch?job=j1")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
-	}
-	body := rec.Body.String()
-	// prefilled from the job, posting to the job
-	for _, want := range []string{
-		`cmp.launch_edit`,
-		`action="/jobs/j1/schedule"`,
-		`name="cf_when" value="later" checked`,
-		`data-utc="2030-05-06T07:08:00Z"`,
-		`<option value="random" selected`,
-		`name="servers" value="mx2" checked`,
-		// the pilot of the launch is shown as fixed, and the script knows it for the summary
-		`data-i18n="cmp.wz_pilot_fixed" data-i18n-arg-n="7"`,
-		`fixedPilot: 7,`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("edit page lacks %q", want)
-		}
-	}
-	if strings.Contains(body, `name="dry_run"`) {
-		t.Error("edit page offers the pilot fields")
-	}
-	if !regexp.MustCompile(`name="recipient_list_id" value="l1"[^>]* checked`).MatchString(body) {
-		t.Error("the list of the job is not chosen")
-	}
-	if strings.Contains(body, `name="servers" value="mx1" checked`) {
-		t.Error("a server the job does not use is checked")
-	}
-	if strings.Contains(body, `action="/campaigns/c1/send"`) {
-		t.Error("edit page posts to the send handler")
-	}
-
-	// only a scheduled launch of this very campaign can be edited
-	for name, target := range map[string]string{
-		"running job": "/campaigns/c1/launch?job=j2",
-		"foreign job": "/campaigns/c1/launch?job=j3",
-		"unknown job": "/campaigns/c1/launch?job=nope",
-	} {
-		if rec := getLaunch(h, target); rec.Code != http.StatusNotFound {
-			t.Errorf("%s: status %d, want 404", name, rec.Code)
-		}
-	}
-}
-
-// A launch form the server does not accept comes back as the launch page
-// with the message and the choices kept, not as a bare error text.
-func TestCampaignSend_RejectedFormKeepsThePage(t *testing.T) {
-	h, d := newCampaignTestHandlers(t, "https://panel.example.com")
-	h.cfg.Sendry.Servers = []config.SendryServer{{Name: "mx1"}, {Name: "mx2"}}
-	mustExec(t, d, `INSERT INTO recipient_lists (id, name, source_type) VALUES ('empty', 'empty', 'manual')`)
-
-	rec := postCampaignSend(h, url.Values{"recipient_list_id": {"empty"}, "servers": {"mx2"}, "strategy": {"random"},
-		"dry_run": {"on"}, "dry_run_limit": {"5"}, "scheduled_at": {"2099-03-10T09:00"}, "tz": {"UTC"}})
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status %d", rec.Code)
-	}
-	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
-		t.Fatalf("content type %q: %s", ct, rec.Body.String())
-	}
-	body := rec.Body.String()
-	for _, want := range []string{
-		`<div class="alert alert-danger" role="alert">The recipient list has no active recipients</div>`,
-		`action="/campaigns/c1/send"`,
-		`name="cf_when" value="later" checked`,
-		`data-utc="2099-03-10T09:00:00Z"`,
-		`name="dry_run" id="dry_run" value="on" checked`,
-		`name="dry_run_limit" class="input cf-num" value="5"`,
-		`<option value="random" selected`,
-		`name="servers" value="mx2" checked`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("page lacks %q", want)
-		}
-	}
-	if strings.Contains(body, `name="servers" value="mx1" checked`) {
-		t.Error("a server that was not picked is checked")
-	}
-	if n := countRows(t, d, `SELECT COUNT(*) FROM send_jobs`); n != 0 {
-		t.Errorf("%d jobs created", n)
-	}
-
-	// the pilot limit is checked on the server too
-	rec = postCampaignSend(h, url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"}, "dry_run": {"on"}, "dry_run_limit": {"500"}})
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "at most 100 recipients") {
-		t.Errorf("pilot of 500: %d %s", rec.Code, rec.Body.String())
-	}
-	if n := countRows(t, d, `SELECT COUNT(*) FROM send_jobs`); n != 0 {
-		t.Errorf("%d jobs created", n)
-	}
-
-	// a new launch page has every server checked and the default pilot size
-	body = getLaunch(h, "/campaigns/c1/launch").Body.String()
-	if !strings.Contains(body, `name="servers" value="mx1" checked`) || !strings.Contains(body, `name="servers" value="mx2" checked`) {
-		t.Error("new launch page does not check every server")
-	}
-	if !strings.Contains(body, `name="dry_run_limit" class="input cf-num" value="10"`) {
-		t.Error("new launch page has no default pilot size")
 	}
 }
 
@@ -669,42 +423,6 @@ func TestCampaignSection_TrackUpdatesScheduledJobs(t *testing.T) {
 	}
 	if trackOpens(id) != 0 {
 		t.Error("rescheduled job keeps the old snapshot")
-	}
-}
-
-func TestClientNow(t *testing.T) {
-	// getTimezoneOffset() is minutes behind UTC: Moscow (UTC+3) gives -180
-	if got := clientNow("-180").Format("-07:00"); got != "+03:00" {
-		t.Errorf("offset -180: zone %s", got)
-	}
-	if got := clientNow("300").Format("-07:00"); got != "-05:00" {
-		t.Errorf("offset 300: zone %s", got)
-	}
-	for _, bad := range []string{"", "x", "9999", "-9999"} {
-		if got := clientNow(bad); got.Location() != time.Local {
-			t.Errorf("offset %q: location %v, want the server's", bad, got.Location())
-		}
-	}
-}
-
-func TestCampaignNew_Rows(t *testing.T) {
-	h, _ := newCampaignTestHandlers(t, "https://panel.example.com")
-	rec := httptest.NewRecorder()
-	h.CampaignNew(rec, httptest.NewRequest(http.MethodGet, "/campaigns/new", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
-	}
-	body := rec.Body.String()
-
-	// From, Content, optional rows, then the two ways to save; no send steps, no dialog
-	assertInOrder(t, body,
-		`action="/campaigns"`,
-		`data-row="from"`, `data-row="content"`, `data-row="vars"`, `data-row="track"`, `data-row="about"`,
-		`id="cf-save" name="action" value="save"`, `id="cf-launch" name="action" value="launch"`, `</form>`)
-	for _, gone := range []string{`cf-send-modal`, `data-row="to"`, `data-row="when"`, `data-row="check"`, `id="cf-send"`} {
-		if strings.Contains(body, gone) {
-			t.Errorf("the new campaign page has %q", gone)
-		}
 	}
 }
 

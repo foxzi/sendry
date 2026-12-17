@@ -280,31 +280,68 @@ func (r *TrackingRepository) SourceEvents(sourceType, sourceID string, limit int
 // distinct recipients in SkippedUnsub.
 func (r *TrackingRepository) stats(jobWhere string, arg string) (models.TrackingStats, error) {
 	var st models.TrackingStats
-	err := r.db.QueryRow(`
-		SELECT COALESCE(SUM(CASE WHEN status != 'skipped' THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(acc), 0),
-			COALESCE(SUM(CASE WHEN acc = 1 AND opens = 1 AND opened_at IS NOT NULL THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN acc = 1 AND opens = 1 THEN open_count ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN acc = 1 AND clicked_at IS NOT NULL THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN acc = 1 THEN click_count ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN acc = 1 AND unsubscribed_at IS NOT NULL THEN 1 ELSE 0 END), 0),
-			COUNT(DISTINCT CASE WHEN status = 'skipped' AND error = ? THEN recipient_id END)
-		FROM (
-			SELECT CASE WHEN i.status = 'sent' THEN 1 ELSE 0 END AS acc,
-				COALESCE(j.track_opens, c.track_opens, 1) AS opens, i.status, i.error, i.recipient_id,
-				i.opened_at, i.open_count, i.clicked_at, i.click_count, i.unsubscribed_at
-			FROM send_job_items i
-			JOIN send_jobs j ON j.id = i.job_id
-			LEFT JOIN campaigns c ON c.id = j.campaign_id
-			WHERE `+jobWhere+`
-		)`, models.SkipReasonUnsubscribed, arg,
-	).Scan(&st.Total, &st.Sent, &st.UniqueOpens, &st.TotalOpens, &st.UniqueClicks, &st.TotalClicks, &st.Unsubscribed, &st.SkippedUnsub)
+	err := r.db.QueryRow(`SELECT `+statsColumns+` FROM (`+statsItems+jobWhere+`)`,
+		models.SkipReasonUnsubscribed, arg,
+	).Scan(trackingDest(&st)...)
 	if err != nil {
 		return st, err
 	}
 
 	err = r.db.QueryRow(`SELECT COUNT(*) FROM send_jobs j WHERE `+jobWhere, arg).Scan(&st.Jobs)
 	return st, err
+}
+
+// statsColumns aggregate the rows of statsItems into models.TrackingStats
+// (trackingDest order); the first parameter is SkipReasonUnsubscribed.
+const statsColumns = `COALESCE(SUM(CASE WHEN status != 'skipped' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(acc), 0),
+			COALESCE(SUM(CASE WHEN acc = 1 AND opens = 1 AND opened_at IS NOT NULL THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN acc = 1 AND opens = 1 THEN open_count ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN acc = 1 AND clicked_at IS NOT NULL THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN acc = 1 THEN click_count ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN acc = 1 AND unsubscribed_at IS NOT NULL THEN 1 ELSE 0 END), 0),
+			COUNT(DISTINCT CASE WHEN status = 'skipped' AND error = ? THEN recipient_id END)`
+
+// trackingDest is where the statsColumns of a row are scanned to
+func trackingDest(st *models.TrackingStats) []any {
+	return []any{&st.Total, &st.Sent, &st.UniqueOpens, &st.TotalOpens, &st.UniqueClicks, &st.TotalClicks, &st.Unsubscribed, &st.SkippedUnsub}
+}
+
+// statsItems selects the job items statsColumns count, up to the WHERE
+// condition (aliases i, j, c) the caller appends.
+const statsItems = `SELECT CASE WHEN i.status = 'sent' THEN 1 ELSE 0 END AS acc,
+				COALESCE(j.track_opens, c.track_opens, 1) AS opens, i.status, i.error, i.recipient_id, i.variant_id,
+				i.opened_at, i.open_count, i.clicked_at, i.click_count, i.unsubscribed_at
+			FROM send_job_items i
+			JOIN send_jobs j ON j.id = i.job_id
+			LEFT JOIN campaigns c ON c.id = j.campaign_id
+			WHERE `
+
+// ABResults returns the engagement of each version in the test part of the
+// A/B test of a job (items not of the final part), in variant order (A
+// first): the order a draw is settled by.
+func (r *TrackingRepository) ABResults(jobID string) ([]models.ABVariantResult, error) {
+	rows, err := r.db.Query(`
+		SELECT s.variant_id, COALESCE(v.name, ''), `+statsColumns+`
+		FROM (`+statsItems+`i.job_id = ? AND COALESCE(i.ab_final, 0) = 0 AND i.variant_id IS NOT NULL) s
+		LEFT JOIN campaign_variants v ON v.id = s.variant_id
+		GROUP BY s.variant_id
+		ORDER BY MIN(v.created_at), MIN(v.name), s.variant_id`,
+		models.SkipReasonUnsubscribed, jobID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []models.ABVariantResult{}
+	for rows.Next() {
+		var v models.ABVariantResult
+		if err := rows.Scan(append([]any{&v.VariantID, &v.VariantName}, trackingDest(&v.Stats)...)...); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
 }
 
 // JobStats aggregates engagement of one job (see stats).

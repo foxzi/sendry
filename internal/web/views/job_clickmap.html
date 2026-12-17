@@ -1,16 +1,5 @@
 {{define "content"}}
-<div class="page-header">
-    <div>
-        <h1 data-i18n="trk.tab_clickmap">Click map</h1>
-        <p class="text-muted"><span data-i18n="cmp.run_colon">Run:</span> <a href="/jobs/{{.Job.ID}}">{{slice .Job.ID 0 8}}...</a> | <span data-i18n="cmp.campaign_colon">Campaign:</span> <a href="/campaigns/{{.Job.CampaignID}}">{{.Job.CampaignName}}</a></p>
-    </div>
-</div>
-
-<div class="tabs" style="margin-bottom: 1rem">
-    <a href="/jobs/{{.Job.ID}}" class="tab" data-i18n="trk.tab_overview">Overview</a>
-    <a href="/jobs/{{.Job.ID}}/items" class="tab" data-i18n="trk.tab_recipients">Recipients</a>
-    <a href="/jobs/{{.Job.ID}}/clickmap" class="tab active" data-i18n="trk.tab_clickmap">Click map</a>
-</div>
+{{template "job_head" .}}
 
 {{if .Current}}
 <div class="card" style="margin-bottom: 1.5rem">

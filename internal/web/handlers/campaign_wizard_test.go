@@ -34,20 +34,20 @@ func TestCampaignCreate_Save(t *testing.T) {
 		{
 			name:        "single variant",
 			form:        url.Values{"name": {"n"}, "from_email": {"a@example.com"}, "template_id": {"t1"}, "subject": {"s"}, "action": {"save"}},
-			wantWeights: map[string]int{"A": 100},
+			wantWeights: map[string]int{"A": 1},
 			wantSubject: map[string]string{"A": ""}, // equals the template subject
 		},
 		{
 			name:        "subject differs from the template",
 			form:        url.Values{"name": {"n"}, "from_email": {"a@example.com"}, "template_id": {"t1"}, "subject": {"Other"}},
-			wantWeights: map[string]int{"A": 100},
+			wantWeights: map[string]int{"A": 1},
 			wantSubject: map[string]string{"A": "Other"},
 		},
 		{
-			name: "ab split 70",
+			name: "ab ignores split_a",
 			form: url.Values{"name": {"n"}, "from_email": {"a@example.com"}, "template_id": {"t1"}, "ab_enabled": {"on"},
-				"template_id_b": {"t1"}, "subject_b": {"B subject"}, "split_a": {"70"}, "action": {"save"}},
-			wantWeights: map[string]int{"A": 70, "B": 30},
+				"template_id_b": {"t1"}, "subject_b": {"B subject"}, "action": {"save"}},
+			wantWeights: map[string]int{"A": 1, "B": 1},
 			wantSubject: map[string]string{"A": "", "B": "B subject"},
 		},
 	}
@@ -55,15 +55,12 @@ func TestCampaignCreate_Save(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			h, d := newCampaignTestHandlers(t, "https://panel.example.com")
 			rec := postCampaignCreate(h, tt.form)
-			if rec.Code != http.StatusSeeOther {
+			if rec.Code != http.StatusOK {
 				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 			}
 			var id string
 			if err := d.QueryRow(`SELECT id FROM campaigns WHERE name = 'n'`).Scan(&id); err != nil {
 				t.Fatal(err)
-			}
-			if loc := rec.Header().Get("Location"); loc != "/campaigns/"+id {
-				t.Errorf("redirect to %q", loc)
 			}
 			rows, err := d.Query(`SELECT name, weight, subject_override FROM campaign_variants WHERE campaign_id = ?`, id)
 			if err != nil {
@@ -101,39 +98,6 @@ func TestCampaignCreate_Save(t *testing.T) {
 	}
 }
 
-func TestCampaignCreate_Launch(t *testing.T) {
-	h, d := newCampaignTestHandlers(t, "https://panel.example.com")
-
-	// the campaign is created and the person goes on to its launch page; no job yet
-	rec := postCampaignCreate(h, url.Values{"name": {"n"}, "from_email": {"a@example.com"}, "template_id": {"t1"}, "action": {"launch"}})
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
-	}
-	var id string
-	if err := d.QueryRow(`SELECT id FROM campaigns WHERE name = 'n'`).Scan(&id); err != nil {
-		t.Fatal(err)
-	}
-	if loc := rec.Header().Get("Location"); loc != "/campaigns/"+id+"/launch" {
-		t.Errorf("redirect to %q", loc)
-	}
-	var jobs int
-	d.QueryRow(`SELECT COUNT(*) FROM send_jobs`).Scan(&jobs)
-	if jobs != 0 {
-		t.Errorf("%d jobs created by the wizard", jobs)
-	}
-
-	// the send fields of an old form are not read any more
-	rec = postCampaignCreate(h, url.Values{"name": {"n2"}, "from_email": {"a@example.com"}, "template_id": {"t1"},
-		"recipient_list_id": {"l1"}, "servers": {"mx1"}})
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
-	}
-	d.QueryRow(`SELECT COUNT(*) FROM send_jobs`).Scan(&jobs)
-	if jobs != 0 {
-		t.Errorf("%d jobs created by the wizard", jobs)
-	}
-}
-
 func TestCampaignCreate_ValidationCreatesNothing(t *testing.T) {
 	base := func() url.Values {
 		return url.Values{"name": {"n2"}, "from_email": {"a@example.com"}, "template_id": {"t1"}}
@@ -153,17 +117,15 @@ func TestCampaignCreate_ValidationCreatesNothing(t *testing.T) {
 		name string
 		form url.Values
 	}{
+		{"no name", with("name", "")},
+		{"blank name", with("name", "   ")},
 		{"no from", with("from_email", "")},
 		{"from not an email", with("from_email", "news")},
 		{"reply-to not an email", with("reply_to", "x")},
 		{"no template", with("template_id", "")},
 		{"unknown template", with("template_id", "nope")},
 		{"bad variables", with("variables", "{not json")},
-		{"unknown action", with("action", "boom")},
-		{"ab without split", with("ab_enabled", "on", "template_id_b", "t1")},
-		{"ab split out of range", with("ab_enabled", "on", "template_id_b", "t1", "split_a", "100")},
-		{"ab unknown template b", with("ab_enabled", "on", "template_id_b", "nope", "split_a", "50")},
-		{"old send action", with("action", "send")},
+		{"ab unknown template b", with("ab_enabled", "on", "template_id_b", "nope")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
