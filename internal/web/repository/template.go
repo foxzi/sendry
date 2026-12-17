@@ -73,6 +73,34 @@ func (r *TemplateRepository) GetByID(id string) (*models.Template, error) {
 	return t, nil
 }
 
+// Copy creates a new template with the content and settings of template id;
+// versions are not copied, the copy starts at v1. Names are unique, so the
+// copy is named "<name><suffix>", then "<name><suffix> 2", "… 3" and so on.
+// Returns nil, nil when the template does not exist.
+func (r *TemplateRepository) Copy(id, suffix, createdBy string) (*models.Template, error) {
+	src, err := r.GetByID(id)
+	if err != nil || src == nil {
+		return nil, err
+	}
+	cp := *src
+	base := src.Name + suffix
+	cp.Name = base
+	for n := 2; ; n++ {
+		var exists int
+		if err := r.db.QueryRow("SELECT COUNT(*) FROM templates WHERE name = ?", cp.Name).Scan(&exists); err != nil {
+			return nil, err
+		}
+		if exists == 0 {
+			break
+		}
+		cp.Name = fmt.Sprintf("%s %d", base, n)
+	}
+	if err := r.Create(&cp, createdBy); err != nil {
+		return nil, err
+	}
+	return &cp, nil
+}
+
 // GetByName returns a template by name
 func (r *TemplateRepository) GetByName(name string) (*models.Template, error) {
 	t := &models.Template{}

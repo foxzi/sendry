@@ -53,8 +53,25 @@
                     <td>v{{.CurrentVersion}}</td>
                     <td class="nowrap">{{.UpdatedAt.Format "2006-01-02 15:04"}}</td>
                     <td class="actions">
-                        <a href="/templates/{{.ID}}/builder" class="btn btn-sm" data-i18n="edit">Edit</a>
-                        <a href="/templates/{{.ID}}/versions" class="btn btn-sm" data-i18n="tpl.history">History</a>
+                        <div class="icon-actions">
+                        <a href="/templates/{{.ID}}/builder" class="btn-icon-sm" title="Edit" data-i18n-title="edit" aria-label="Edit" data-i18n-aria="edit">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                        </a>
+                        <a href="/templates/{{.ID}}/versions" class="btn-icon-sm" title="History" data-i18n-title="tpl.history" aria-label="History" data-i18n-aria="tpl.history">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+                        </a>
+                        <form method="post" action="/templates/{{.ID}}/copy">
+                            <button type="submit" class="btn-icon-sm" title="Copy" data-i18n-title="tpl.copy_template_hint" aria-label="Copy" data-i18n-aria="tpl.copy_template">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+                            </button>
+                        </form>
+                        <form method="post" action="/templates/{{.ID}}" onsubmit="return confirm(I18n.t('tpl.confirm_delete'))">
+                            <input type="hidden" name="_method" value="DELETE">
+                            <button type="submit" class="btn-icon-sm btn-icon-danger" title="Delete" data-i18n-title="tpl.delete_template" aria-label="Delete" data-i18n-aria="tpl.delete_template">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
+                            </button>
+                        </form>
+                        </div>
                     </td>
                 </tr>
                 {{end}}
