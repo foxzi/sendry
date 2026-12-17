@@ -1,6 +1,9 @@
 package models
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // RecipientList represents a list of email recipients
 type RecipientList struct {
@@ -32,7 +35,7 @@ type Recipient struct {
 	Name      string    `json:"name"`
 	Variables string    `json:"variables"` // JSON
 	Tags      string    `json:"tags"`      // JSON array
-	Status    string    `json:"status"`    // active, unsubscribed, bounced
+	Status    string    `json:"status"`    // active, unsubscribed, bounced, complained, blocked
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -59,6 +62,47 @@ type RecipientImportResult struct {
 	Imported int      `json:"imported"`
 	Skipped  int      `json:"skipped"`
 	Errors   []string `json:"errors,omitempty"`
+	// Statuses counts the imported rows by the status given in the file
+	// (rows without a status column count as active)
+	Statuses map[string]int `json:"statuses,omitempty"`
+	// Variables lists the file columns saved as recipient variables
+	Variables []string `json:"variables,omitempty"`
+}
+
+// ImportStatus maps a status from an imported file (an export of another
+// mailing service, in English or Russian) to a recipient status. Empty is
+// active; ok is false for a value it does not know, so that a row is never
+// imported as active by mistake.
+func ImportStatus(s string) (status string, ok bool) {
+	v := strings.ToLower(strings.TrimSpace(s))
+	has := func(parts ...string) bool {
+		for _, p := range parts {
+			if strings.Contains(v, p) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case v == "":
+		return RecipientStatusActive, true
+	case has("unsub", "отпис", "opt-out", "optout", "opted out"):
+		return RecipientStatusUnsubscribed, true
+	case has("spam", "спам", "complain", "жалоб", "abuse"):
+		return RecipientStatusComplained, true
+	case has("block", "блок", "black", "черн", "чёрн", "ban", "suppress", "запрещ", "стоп"):
+		return RecipientStatusBlocked, true
+	case has("bounce", "недостав", "недоступ", "невалид", "invalid", "undeliver", "ошибк", "error",
+		"не сущест", "несущест", "not exist", "возврат"):
+		return RecipientStatusBounced, true
+	// "inactive", "unconfirmed" and the like are not "active"
+	case has("inactiv", "неактив", "unconfirm", "not confirm", "не подтв", "неподтв", "pending", "ожида"):
+		return "", false
+	case has("active", "активн", "subscribed", "подписан", "confirmed", "подтвержд", "valid") ||
+		v == "1" || v == "true" || v == "yes" || v == "да":
+		return RecipientStatusActive, true
+	}
+	return "", false
 }
 
 // RecipientMembership is one address book (recipient list) an email address

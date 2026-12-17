@@ -209,3 +209,97 @@ func TestRecipientRepository_ImportCSVFailsMidway(t *testing.T) {
 		t.Errorf("rows=%d total_count=%d, want both %d", rows, total, importBatchSize)
 	}
 }
+
+// A SendPulse-like export: ";" separator, BOM, Russian headers and statuses,
+// extra columns as variables; inactive addresses stay inactive.
+func TestRecipientRepository_ImportCSVStatuses(t *testing.T) {
+	db := setupTestDB(t)
+	mustExec(t, db, `INSERT INTO recipient_lists (id, name, source_type) VALUES ('l1', 'list', 'manual')`)
+	repo := NewRecipientRepository(db)
+
+	// already in the list: one unsubscribed, one active with a variable
+	mustExec(t, db, `INSERT INTO recipients (id, list_id, email, name, variables, status) VALUES
+		('r1', 'l1', 'gone@example.org', '', '', 'unsubscribed'),
+		('r2', 'l1', 'kept@example.org', '', '{"Plan":"pro"}', 'active')`)
+
+	file := "\xef\xbb\xbfEmail;Имя;Статус;Город;Теги;Дата добавления\n" +
+		"a@example.org;Анна;Активный;Москва;vip, new;15.03.2024\n" +
+		"b@example.org;;Отписан;;;\n" +
+		"c@example.org;;Жалоба на спам;;;\n" +
+		"d@example.org;;Hard bounce;;;\n" +
+		"e@example.org;;В чёрном списке;;;\n" +
+		"f@example.org;;Не подтверждён;;;\n" +
+		"g@example.org;;Не подтверждён;;;\n" +
+		"gone@example.org;;active;;;\n" +
+		"kept@example.org;;Отписан;Казань;;\n"
+	res, err := repo.ImportCSV("l1", strings.NewReader(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Total != 9 || res.Imported != 7 || res.Skipped != 2 {
+		t.Errorf("total %d imported %d skipped %d", res.Total, res.Imported, res.Skipped)
+	}
+	if len(res.Errors) != 1 || !strings.Contains(res.Errors[0], "Не подтверждён") || !strings.Contains(res.Errors[0], "2 rows") {
+		t.Errorf("errors %v", res.Errors)
+	}
+	if strings.Join(res.Variables, ",") != "Город" {
+		t.Errorf("variables %v", res.Variables)
+	}
+
+	want := map[string]string{
+		"a@example.org":    "active",
+		"b@example.org":    "unsubscribed",
+		"c@example.org":    "complained",
+		"d@example.org":    "bounced",
+		"e@example.org":    "blocked",
+		"gone@example.org": "unsubscribed", // the file does not bring it back
+		"kept@example.org": "unsubscribed",
+	}
+	for email, st := range want {
+		var got string
+		if err := db.QueryRow(`SELECT status FROM recipients WHERE list_id = 'l1' AND email = ?`, email).Scan(&got); err != nil {
+			t.Fatalf("%s: %v", email, err)
+		}
+		if got != st {
+			t.Errorf("%s: status %q, want %q", email, got, st)
+		}
+	}
+	var n int
+	db.QueryRow(`SELECT COUNT(*) FROM recipients WHERE email IN ('f@example.org', 'g@example.org')`).Scan(&n)
+	if n != 0 {
+		t.Errorf("%d rows with an unknown status imported", n)
+	}
+
+	var name, vars, tags string
+	var created time.Time
+	db.QueryRow(`SELECT name, variables, tags, created_at FROM recipients WHERE email = 'a@example.org'`).Scan(&name, &vars, &tags, &created)
+	if name != "Анна" || vars != `{"Город":"Москва"}` || tags != `["vip","new"]` || created.Format("2006-01-02") != "2024-03-15" {
+		t.Errorf("a: name %q vars %s tags %s created %s", name, vars, tags, created)
+	}
+	// variables are merged into the stored ones
+	db.QueryRow(`SELECT variables FROM recipients WHERE email = 'kept@example.org'`).Scan(&vars)
+	if vars != `{"Plan":"pro","Город":"Казань"}` {
+		t.Errorf("kept: vars %s", vars)
+	}
+
+	// journal: the new unsubscribes from the file, not the earlier one
+	rows, err := db.Query(`SELECT email, source_type FROM unsubscribes WHERE list_id = 'l1' ORDER BY email`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var e, src string
+		rows.Scan(&e, &src)
+		got = append(got, e+":"+src)
+	}
+	if strings.Join(got, " ") != "b@example.org:import kept@example.org:import" {
+		t.Errorf("unsubscribes %v", got)
+	}
+
+	// an inactive address cannot be deleted
+	if err := repo.DeleteRecipient("r1", "l1"); !errors.Is(err, ErrRecipientUnsubscribed) {
+		t.Errorf("delete unsubscribed: %v", err)
+	}
+}

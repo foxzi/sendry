@@ -179,7 +179,7 @@ func (h *Handlers) APIDeleteRecipient(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, repository.ErrRecipientNotInList):
 		h.apiError(w, http.StatusNotFound, "Recipient not found in this list", "NOT_FOUND")
 	case errors.Is(err, repository.ErrRecipientUnsubscribed):
-		h.apiError(w, http.StatusConflict, "Recipient is unsubscribed; it is kept so it is not added back as active", "RECIPIENT_UNSUBSCRIBED")
+		h.apiError(w, http.StatusConflict, "Recipient is not active (unsubscribed, bounced, complained or blocked); it is kept so it is not added back as active", "RECIPIENT_UNSUBSCRIBED")
 	case errors.Is(err, repository.ErrInUse):
 		h.apiError(w, http.StatusConflict, "Cannot delete the recipient: campaigns were sent to this address", "RECIPIENT_IN_USE")
 	default:

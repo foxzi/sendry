@@ -32,3 +32,23 @@ func TestABWinner(t *testing.T) {
 		})
 	}
 }
+
+func TestImportStatus(t *testing.T) {
+	tests := map[string]string{
+		"": "active", "Active": "active", "Активный": "active", "подписан": "active", "Confirmed": "active", "1": "active",
+		"Unsubscribed": "unsubscribed", "Отписался": "unsubscribed", "opted out": "unsubscribed",
+		"Spam complaint": "complained", "Жалоба на спам": "complained",
+		"Blacklisted": "blocked", "Заблокирован": "blocked", "в чёрном списке": "blocked",
+		"Hard bounce": "bounced", "Недоступен": "bounced", "Ошибка доставки": "bounced", "Invalid": "bounced",
+	}
+	for in, want := range tests {
+		if got, ok := ImportStatus(in); !ok || got != want {
+			t.Errorf("%q: %q %v, want %q", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"Inactive", "Неактивный", "Не подтверждён", "unconfirmed", "pending", "что-то"} {
+		if got, ok := ImportStatus(in); ok {
+			t.Errorf("%q: %q, want unknown", in, got)
+		}
+	}
+}

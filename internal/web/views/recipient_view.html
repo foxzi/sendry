@@ -21,8 +21,9 @@
         </form>
         {{end}}
         {{/* an address campaigns were sent to cannot be deleted, only unsubscribed;
-             an unsubscribed one is kept so that it is not added back as active */}}
-        {{if and (not .HasMessages) (ne .Recipient.Status "unsubscribed")}}
+             an inactive one (unsubscribed, bounced, complained, blocked) is kept
+             so that it is not added back as active */}}
+        {{if and (not .HasMessages) (eq .Recipient.Status "active")}}
         <form method="post" action="/recipients/{{.List.ID}}/recipients/{{.Recipient.ID}}" onsubmit="return confirm(I18n.t('cmp.confirm_delete_recipient'))">
             <input type="hidden" name="_method" value="DELETE">
             <button type="submit" class="btn btn-danger" data-i18n="cmp.rc_delete">Delete from list</button>
@@ -49,6 +50,7 @@
                         {{template "local_time" .Unsub.CreatedAt}},
                         {{if eq .Unsub.SourceType "manual"}}<span data-i18n="cmp.rc_unsub_manual">by hand in the panel</span>
                         {{else if eq .Unsub.SourceType "api"}}<span data-i18n="cmp.rc_unsub_api">through the API</span>
+                        {{else if eq .Unsub.SourceType "import"}}<span data-i18n="cmp.rc_unsub_import">came unsubscribed in an imported file</span>
                         {{else if eq .Unsub.SourceType "one_click"}}<span data-i18n="cmp.rc_unsub_one_click">with the button in the mail client</span>
                         {{else}}<span data-i18n="cmp.rc_unsub_link">with the link in the message</span>{{end}}{{if .UnsubCampaign}},
                         <span data-i18n="cmp.rc_unsub_from">campaign</span> <a href="/campaigns/{{.Unsub.CampaignID}}">{{.UnsubCampaign}}</a>{{end}}

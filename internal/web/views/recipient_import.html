@@ -12,7 +12,7 @@
         <form method="post" action="/recipients/{{.List.ID}}/import" enctype="multipart/form-data">
             <div class="form-group">
                 <label for="file" data-i18n="cmp.csv_file_req">CSV File *</label>
-                <input type="file" id="file" name="file" accept=".csv" required class="input">
+                <input type="file" id="file" name="file" accept=".csv,.txt,text/csv" required class="input">
                 <small class="form-help" data-i18n="cmp.max_file">Maximum file size: 10 MB</small>
             </div>
 
@@ -30,17 +30,24 @@
         <ul>
             <li><strong>email</strong> <span data-i18n="cmp.csv_email_desc">(required) - also accepts: e-mail, email_address</span></li>
             <li><strong>name</strong> <span data-i18n="cmp.csv_name_desc">(optional) - also accepts: full_name, fullname</span></li>
+            <li><strong>status</strong> <span data-i18n="cmp.csv_status_desc">(optional) - also accepts: статус. Active, unsubscribed, bounced, spam complaint, blocked; English and Russian wording of other services is understood</span></li>
+            <li><strong>tags</strong> <span data-i18n="cmp.csv_tags_desc">(optional) - also accepts: теги; several tags separated by commas</span></li>
+            <li><strong>date_added</strong> <span data-i18n="cmp.csv_added_desc">(optional) - also accepts: created_at, дата добавления; for new addresses only</span></li>
+            <li data-i18n="cmp.csv_other_desc">Any other column (city, phone, …) is saved as a variable of the address and can be used in segments and templates</li>
         </ul>
 
         <h3 style="margin-top: 1.5rem" data-i18n="cmp.example_csv">Example CSV</h3>
-        <pre class="code-preview"><code>email,name
-john@example.com,John Doe
-jane@example.com,Jane Smith
-bob@example.com,</code></pre>
+        <pre class="code-preview"><code>email;name;status;city
+john@example.com;John Doe;active;Berlin
+jane@example.com;Jane Smith;unsubscribed;Paris
+bob@example.com;;spam complaint;</code></pre>
 
         <h3 style="margin-top: 1.5rem" data-i18n="cmp.notes">Notes</h3>
         <ul>
+            <li data-i18n="cmp.note_sep">The separator (comma, semicolon or tab) is found by itself</li>
             <li data-i18n="cmp.note1">Existing recipients (by email) will be updated with new data</li>
+            <li data-i18n="cmp.note_status">Only active addresses get campaigns. An address that already unsubscribed, bounced, complained or was blocked stays so even if the file says active</li>
+            <li data-i18n="cmp.note_unknown">Rows with a status that is not recognized are skipped and listed after the import, so nobody inactive gets mail by mistake</li>
             <li data-i18n="cmp.note2">Empty email rows will be skipped</li>
             <li data-i18n="cmp.note3">Invalid rows will be reported but won't stop the import</li>
         </ul>

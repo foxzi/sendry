@@ -23,6 +23,18 @@
             </div>
         </div>
 
+        {{if .Result.Statuses}}
+        <h3 style="margin-top: 1.5rem" data-i18n="cmp.import_by_status">By status</h3>
+        <ul class="import-statuses">
+            {{range $st, $n := .Result.Statuses}}
+            <li>{{template "recipient_status" $st}} {{$n}}</li>
+            {{end}}
+        </ul>
+        {{end}}
+        {{if .Result.Variables}}
+        <p class="text-muted" style="margin-top: 1rem"><span data-i18n="cmp.import_vars">Saved as variables:</span> {{range $i, $v := .Result.Variables}}{{if $i}}, {{end}}<code>{{$v}}</code>{{end}}</p>
+        {{end}}
+
         {{if .Result.Errors}}
         <div class="alert alert-warning" style="margin-top: 1.5rem">
             <strong data-i18n="cmp.import_errors">Import completed with errors:</strong>
