@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"database/sql"
-	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -85,7 +84,7 @@ func TestCampaignSend_WithoutPublicURL(t *testing.T) {
 
 	// the job is created, and opens are not counted: there is no pixel
 	rec := postCampaignSend(h, url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"}})
-	if rec.Code != http.StatusSeeOther {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}
 	var trackOpens bool
@@ -122,7 +121,7 @@ func TestCampaignCreate_TrackingDisabledWithoutPublicURL(t *testing.T) {
 	// a crafted form cannot turn tracking on
 	form := url.Values{"name": {"c2"}, "from_email": {"a@example.com"}, "template_id": {"t1"}, "track_opens": {"on"}, "track_clicks": {"on"}}
 	rec := postCampaignCreate(h, form)
-	if rec.Code != http.StatusSeeOther {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}
 	var opens, clicks bool
@@ -138,12 +137,8 @@ func TestCampaignSend_ItemsWeightsAndSkipped(t *testing.T) {
 	h, d := newCampaignTestHandlers(t, "https://panel.example.com")
 
 	rec := postCampaignSend(h, url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"}})
-	if rec.Code != http.StatusSeeOther {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
-	}
-	// the launch shows up on the campaign page
-	if loc := rec.Header().Get("Location"); loc != "/campaigns/c1" {
-		t.Errorf("redirect to %q", loc)
 	}
 
 	rows, err := d.Query(`SELECT i.recipient_id, i.variant_id FROM send_job_items i JOIN recipients r ON r.id = i.recipient_id
@@ -158,8 +153,9 @@ func TestCampaignSend_ItemsWeightsAndSkipped(t *testing.T) {
 		rows.Scan(&rid, &vid)
 		got = append(got, rid+":"+vid)
 	}
-	// weights 3:1 give v1, v1, v2; the unsubscribed recipient is not among them
-	if want := "ra:v1 rc:v1 rd:v2"; strings.Join(got, " ") != want {
+	// versions are split evenly whatever their weights (3:1 here); the
+	// unsubscribed recipient is not among them
+	if want := "ra:v1 rc:v2 rd:v1"; strings.Join(got, " ") != want {
 		t.Errorf("items %v, want %s", got, want)
 	}
 	var skippedItems int
@@ -192,13 +188,9 @@ func TestJobRecipients_DryRunSkipped(t *testing.T) {
 	}
 }
 
-func TestWeightedPicker(t *testing.T) {
+func TestSmoothWeightedPicker(t *testing.T) {
 	seq := func(weights ...int) string {
-		vs := make([]models.CampaignVariant, len(weights))
-		for i, w := range weights {
-			vs[i].Weight = w
-		}
-		next := weightedPicker(vs)
+		next := smoothWeightedPicker(weights)
 		var b strings.Builder
 		for i := 0; i < 8; i++ {
 			b.WriteByte(byte('0' + next()))
@@ -213,9 +205,9 @@ func TestWeightedPicker(t *testing.T) {
 		{[]int{100, 100}, "01010101"},
 		{[]int{50, 50, 50}, "01201201"},
 		{[]int{3, 1}, "00100010"},
-		{[]int{70, 30}, "01000100"},
 		{[]int{0, 1}, "11111111"},
-		{[]int{0, 0}, "01010101"},
+		{[]int{0, 0}, "01010101"},    // no positive weight: plain rotation
+		{[]int{0, 0, 0}, "01201201"}, // how versions are split
 	}
 	for _, c := range cases {
 		if got := seq(c.weights...); got != c.want {
@@ -224,7 +216,7 @@ func TestWeightedPicker(t *testing.T) {
 	}
 
 	// shares follow the weights over a long run
-	next := weightedPicker([]models.CampaignVariant{{Weight: 70}, {Weight: 20}, {Weight: 10}})
+	next := smoothWeightedPicker([]int{70, 20, 10})
 	counts := make([]int, 3)
 	for i := 0; i < 1000; i++ {
 		counts[next()]++
@@ -261,7 +253,7 @@ func TestCampaignSend_Scheduled(t *testing.T) {
 	h, d := newCampaignTestHandlers(t, "https://panel.example.com")
 	rec := postCampaignSend(h, url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"},
 		"scheduled_at": {"2026-03-10T09:00"}, "tz": {"Europe/Moscow"}})
-	if rec.Code != http.StatusSeeOther {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d", rec.Code)
 	}
 	var status string
@@ -308,7 +300,7 @@ func TestCampaignSend_Segment(t *testing.T) {
 	segment := `{"match":"all","conditions":[{"field":"tag","op":"has","value":"vip"}]}`
 
 	rec := postCampaignSend(h, url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"}, "segment": {segment}})
-	if rec.Code != http.StatusSeeOther {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}
 	rows, err := d.Query(`SELECT recipient_id || ':' || status FROM send_job_items ORDER BY recipient_id`)
@@ -343,9 +335,8 @@ func TestCampaignSend_SegmentRejected(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: status %d, want 400", name, rec.Code)
 		}
-		// the form comes back with the segment as typed, not as "the whole list"
-		if !strings.Contains(rec.Body.String(), html.EscapeString(`"conditions":[{"field":"tag","op":`)) {
-			t.Errorf("%s: the segment is not in the returned form", name)
+		if !strings.Contains(rec.Body.String(), `"error"`) {
+			t.Errorf("%s: the refusal is not JSON: %s", name, rec.Body.String())
 		}
 	}
 	var jobs int
@@ -379,53 +370,148 @@ func TestCampaignSegmentCount(t *testing.T) {
 	}
 }
 
-// After a pilot the launch page offers the full send to the same list and
-// segment: a segment left out would send to the whole list
-func TestCampaignLaunch_AfterPilot(t *testing.T) {
-	h, d := newCampaignTestHandlers(t, "https://panel.example.com")
-	if _, err := d.Exec(`UPDATE recipients SET tags = '["vip"]' WHERE id IN ('ra', 'rd')`); err != nil {
-		t.Fatal(err)
+func TestABTestPart(t *testing.T) {
+	cases := []struct{ n, versions, percent, want int }{
+		{100, 2, 50, 50},
+		{100, 2, 5, 5},
+		{3, 2, 5, 2},   // at least one per version
+		{3, 2, 95, 2},  // at least one left for the winner
+		{10, 3, 20, 3}, // three versions
 	}
-	segment := `{"match":"all","conditions":[{"field":"tag","op":"has","value":"vip"}]}`
-	rec := postCampaignSend(h, url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"}, "segment": {segment},
-		"dry_run": {"on"}, "dry_run_limit": {"1"}})
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("pilot: status %d: %s", rec.Code, rec.Body.String())
+	for _, tc := range cases {
+		inTest, perr := abTestPart(tc.n, tc.versions, tc.percent)
+		if perr != nil {
+			t.Fatalf("abTestPart(%d, %d, %d): %v", tc.n, tc.versions, tc.percent, perr.message)
+		}
+		got := 0
+		for _, in := range inTest {
+			if in {
+				got++
+			}
+		}
+		if len(inTest) != tc.n || got != tc.want {
+			t.Errorf("abTestPart(%d, %d, %d): %d of %d in the test, want %d", tc.n, tc.versions, tc.percent, got, len(inTest), tc.want)
+		}
 	}
-	req := httptest.NewRequest(http.MethodGet, "/campaigns/c1/launch", nil)
-	req.SetPathValue("id", "c1")
-	page := httptest.NewRecorder()
-	h.CampaignLaunch(page, req)
-	if page.Code != http.StatusOK {
-		t.Fatalf("launch page: status %d", page.Code)
-	}
-	if !strings.Contains(page.Body.String(), html.EscapeString(segment)) {
-		t.Error("the segment of the pilot is not offered")
+	if _, perr := abTestPart(2, 2, 50); perr == nil || perr.status != http.StatusBadRequest {
+		t.Errorf("two recipients for two versions: %v, want a 400", perr)
 	}
 }
 
-// A form refused for another field comes back with the time and the pilot:
-// a submit with the time lost would send the launch at once
-func TestCampaignSend_RejectedKeepsTimeAndPilot(t *testing.T) {
-	h, _ := newCampaignTestHandlers(t, "https://panel.example.com")
-	for name, form := range map[string]url.Values{
-		"no servers":      {"recipient_list_id": {"l1"}},
-		"invalid segment": {"recipient_list_id": {"l1"}, "servers": {"mx1"}, "segment": {`{"conditions":[{"field":"tag","op":"nope"}]}`}},
-	} {
-		form.Set("scheduled_at", "2031-03-10T09:00")
-		form.Set("tz", "Europe/Moscow")
-		form.Set("dry_run", "on")
-		form.Set("dry_run_limit", "7")
-		rec := postCampaignSend(h, form)
-		if rec.Code != http.StatusBadRequest {
-			t.Fatalf("%s: status %d", name, rec.Code)
-		}
-		body := rec.Body.String()
-		if !strings.Contains(body, `data-utc="2031-03-10T06:00:00Z"`) {
-			t.Errorf("%s: the time is not in the returned form", name)
-		}
-		if !strings.Contains(body, `name="dry_run" id="dry_run" value="on" checked`) || !strings.Contains(body, `value="7"`) {
-			t.Errorf("%s: the pilot is not in the returned form", name)
-		}
+func abForm(extra url.Values) url.Values {
+	form := url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"},
+		"ab_test": {"on"}, "ab_test_percent": {"50"}, "ab_metric": {"opens"}, "ab_decide": {"auto"},
+		"ab_wait_days": {"1"}, "ab_wait_hours": {"2"}}
+	for k, v := range extra {
+		form[k] = v
+	}
+	return form
+}
+
+func TestCampaignSend_ABTest(t *testing.T) {
+	h, d := newCampaignTestHandlers(t, "https://panel.example.com")
+	if _, err := d.Exec(`UPDATE campaigns SET track_opens = 1, track_clicks = 0`); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := postCampaignSend(h, abForm(nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	var pctTest, wait int
+	var metric string
+	var manual bool
+	if err := d.QueryRow(`SELECT ab_test_percent, ab_metric, ab_manual, ab_wait_minutes FROM send_jobs`).Scan(&pctTest, &metric, &manual, &wait); err != nil {
+		t.Fatal(err)
+	}
+	if pctTest != 50 || metric != "opens" || manual || wait != 26*60 {
+		t.Errorf("job A/B = %d%% %s manual=%v wait=%d", pctTest, metric, manual, wait)
+	}
+
+	// three active recipients: two in the test (one per version), one waits
+	var test, held, heldWithVariant int
+	d.QueryRow(`SELECT COUNT(*) FROM send_job_items WHERE status = 'pending' AND ab_final = 0 AND variant_id IS NOT NULL`).Scan(&test)
+	d.QueryRow(`SELECT COUNT(*) FROM send_job_items WHERE status = 'held' AND ab_final = 1`).Scan(&held)
+	d.QueryRow(`SELECT COUNT(*) FROM send_job_items WHERE status = 'held' AND variant_id IS NOT NULL`).Scan(&heldWithVariant)
+	if test != 2 || held != 1 || heldWithVariant != 0 {
+		t.Errorf("test=%d held=%d held with a variant=%d, want 2, 1, 0", test, held, heldWithVariant)
+	}
+	var versions int
+	d.QueryRow(`SELECT COUNT(DISTINCT variant_id) FROM send_job_items WHERE status = 'pending'`).Scan(&versions)
+	if versions != 2 {
+		t.Errorf("the test part has %d versions, want 2", versions)
+	}
+
+	var jobID string
+	d.QueryRow(`SELECT id FROM send_jobs`).Scan(&jobID)
+	job, err := h.jobs.GetByID(jobID)
+	if err != nil || job == nil {
+		t.Fatalf("GetByID: %v", err)
+	}
+	if !job.AB.Enabled() || job.AB.WaitMinutes != 26*60 || job.AB.Decided() {
+		t.Errorf("job.AB = %+v", job.AB)
+	}
+}
+
+func TestCampaignSend_ABTestRejected(t *testing.T) {
+	cases := []struct {
+		name  string
+		extra url.Values
+	}{
+		{"metric not tracked", url.Values{"ab_metric": {"clicks"}}},
+		{"no metric", url.Values{"ab_metric": {""}}},
+		{"test part too small", url.Values{"ab_test_percent": {"1"}}},
+		{"no wait", url.Values{"ab_wait_days": {"0"}, "ab_wait_hours": {"0"}}},
+		{"hours out of range", url.Values{"ab_wait_hours": {"24"}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, d := newCampaignTestHandlers(t, "https://panel.example.com")
+			if _, err := d.Exec(`UPDATE campaigns SET track_opens = 1, track_clicks = 0`); err != nil {
+				t.Fatal(err)
+			}
+			rec := postCampaignSend(h, abForm(tc.extra))
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status %d, want 400", rec.Code)
+			}
+			var jobs int
+			d.QueryRow(`SELECT COUNT(*) FROM send_jobs`).Scan(&jobs)
+			if jobs != 0 {
+				t.Errorf("%d jobs created", jobs)
+			}
+		})
+	}
+}
+
+// A pilot, the test switched off and the manual decision
+func TestCampaignSend_ABTestVariants(t *testing.T) {
+	cases := []struct {
+		name              string
+		extra             url.Values
+		wantPct, wantHeld int
+		wantManual        bool
+	}{
+		{"pilot has no test", url.Values{"dry_run": {"on"}, "dry_run_limit": {"3"}}, 0, 0, false},
+		{"switched off", url.Values{"ab_test": {"off"}}, 0, 0, false},
+		{"manual", url.Values{"ab_decide": {"manual"}, "ab_wait_hours": {"0"}, "ab_wait_days": {"0"}}, 50, 1, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, d := newCampaignTestHandlers(t, "https://panel.example.com")
+			if _, err := d.Exec(`UPDATE campaigns SET track_opens = 1`); err != nil {
+				t.Fatal(err)
+			}
+			rec := postCampaignSend(h, abForm(tc.extra))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+			}
+			var pctTest, held int
+			var manual bool
+			d.QueryRow(`SELECT ab_test_percent, ab_manual FROM send_jobs`).Scan(&pctTest, &manual)
+			d.QueryRow(`SELECT COUNT(*) FROM send_job_items WHERE status = 'held'`).Scan(&held)
+			if pctTest != tc.wantPct || held != tc.wantHeld || manual != tc.wantManual {
+				t.Errorf("test %d%%, held %d, manual %v; want %d%%, %d, %v", pctTest, held, manual, tc.wantPct, tc.wantHeld, tc.wantManual)
+			}
+		})
 	}
 }

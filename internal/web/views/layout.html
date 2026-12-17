@@ -227,10 +227,12 @@
     <script src="/static/js/i18n/common.js"></script>
     <script src="/static/js/i18n/templates.js"></script>
     <script src="/static/js/i18n/campaigns.js"></script>
+    <script src="/static/js/i18n/campaign-wizard.js"></script>
     <script src="/static/js/i18n/campaign-flow.js"></script>
     <script src="/static/js/segment.js"></script>
     <script src="/static/js/i18n/infra.js"></script>
     <script src="/static/js/i18n/tracking.js"></script>
+    <script src="/static/js/i18n/abtest.js"></script>
     <script src="/static/js/app.js"></script>
     <script src="/static/js/preview-utils.js"></script>
     <script>
@@ -267,42 +269,84 @@
         <span class="eng-note" data-i18n="trk.share_of_sent">Percent of sent</span>
     </div>
     <div class="card-body">
-        <ul class="eng-funnel">
-            <li class="eng-row">
-                <div class="eng-label"><span data-i18n="trk.sent">Sent</span></div>
-                <div class="eng-track">{{if gt .Sent 0}}<div class="eng-bar" style="width: 100%"></div>{{end}}</div>
-                <div class="eng-count">{{.Sent}}</div>
-                <div class="eng-pct">{{if gt .Total .Sent}}<span data-i18n="trk.of_total">of</span> {{.Total}}{{end}}</div>
+        <ul class="eng-tiles">
+            <li class="eng-tile">
+                <span class="eng-label" data-i18n="trk.sent">Sent</span>
+                <div class="eng-value"><span class="eng-count">{{.Sent}}</span>{{if gt .Total .Sent}}<span class="eng-pct"><span data-i18n="trk.of_total">of</span> {{.Total}}</span>{{end}}</div>
+                <div class="eng-track">{{if gt .Sent 0}}<div class="eng-bar" style="width: {{printf "%.2f" (pct .Sent .Total)}}%"></div>{{end}}</div>
             </li>
-            <li class="eng-row">
-                <div class="eng-label">
-                    <span data-i18n="trk.unique_opens">Opened (unique)</span>
-                    <small><strong>{{.TotalOpens}}</strong> <span data-i18n="trk.opens_total_lc">opens in total</span></small>
-                </div>
+            <li class="eng-tile">
+                <span class="eng-label" data-i18n="trk.unique_opens">Opened (unique)</span>
+                <div class="eng-value"><span class="eng-count">{{.UniqueOpens}}</span><span class="eng-pct"><span class="eng-metric" data-i18n="trk.open_rate">Open rate</span> {{printf "%.1f" .OpenRate}}%</span></div>
                 <div class="eng-track">{{if gt .UniqueOpens 0}}<div class="eng-bar" style="width: {{printf "%.2f" .OpenRate}}%"></div>{{end}}</div>
-                <div class="eng-count">{{.UniqueOpens}}</div>
-                <div class="eng-pct"><span class="eng-metric" data-i18n="trk.open_rate">Open rate</span> {{printf "%.1f" .OpenRate}}%</div>
+                <small class="eng-sub"><strong>{{.TotalOpens}}</strong> <span data-i18n="trk.opens_total_lc">opens in total</span></small>
             </li>
-            <li class="eng-row">
-                <div class="eng-label">
-                    <span data-i18n="trk.unique_clicks">Clicked (unique)</span>
-                    <small><strong>{{.TotalClicks}}</strong> <span data-i18n="trk.clicks_total_lc">clicks in total</span>, CTOR <strong>{{printf "%.1f" .CTOR}}%</strong></small>
-                </div>
+            <li class="eng-tile">
+                <span class="eng-label" data-i18n="trk.unique_clicks">Clicked (unique)</span>
+                <div class="eng-value"><span class="eng-count">{{.UniqueClicks}}</span><span class="eng-pct"><span class="eng-metric">CTR</span> {{printf "%.1f" .CTR}}%</span></div>
                 <div class="eng-track">{{if gt .UniqueClicks 0}}<div class="eng-bar" style="width: {{printf "%.2f" .CTR}}%"></div>{{end}}</div>
-                <div class="eng-count">{{.UniqueClicks}}</div>
-                <div class="eng-pct"><span class="eng-metric">CTR</span> {{printf "%.1f" .CTR}}%</div>
+                <small class="eng-sub"><strong>{{.TotalClicks}}</strong> <span data-i18n="trk.clicks_total_lc">clicks in total</span>, CTOR <strong>{{printf "%.1f" .CTOR}}%</strong></small>
             </li>
-            <li class="eng-row eng-row-unsub">
-                <div class="eng-label"><span data-i18n="trk.unsubscribed">Unsubscribed</span></div>
+            <li class="eng-tile eng-tile-unsub">
+                <span class="eng-label" data-i18n="trk.unsubscribed">Unsubscribed</span>
+                <div class="eng-value"><span class="eng-count">{{.Unsubscribed}}</span><span class="eng-pct">{{printf "%.1f" .UnsubRate}}%</span></div>
                 <div class="eng-track">{{if gt .Unsubscribed 0}}<div class="eng-bar" style="width: {{printf "%.2f" .UnsubRate}}%"></div>{{end}}</div>
-                <div class="eng-count">{{.Unsubscribed}}</div>
-                <div class="eng-pct">{{printf "%.1f" .UnsubRate}}%</div>
             </li>
         </ul>
         {{if gt .SkippedUnsub 0}}
         <p class="eng-foot"><span data-i18n="trk.skipped">Skipped (unsubscribed in this list)</span>: <strong>{{.SkippedUnsub}}</strong></p>
         {{end}}
     </div>
+</div>
+{{end}}
+
+{{/* job_head is the header of the run pages: campaign link, run title
+with its start time and status, the actions and the tabs. Takes the page
+data: .Job, .JobTab ("overview", "items", "clickmap"); .Stats (overview only)
+adds the "completed with errors" badge and the actions. */}}
+{{define "job_head"}}
+<div class="job-head">
+    <a class="job-head-campaign" href="/campaigns/{{.Job.CampaignID}}">{{.Job.CampaignName}}</a>
+    <div class="page-header job-head-row">
+        <h1 class="job-head-title">
+            <span><span data-i18n="cmp.run">Run</span>{{if .Job.ScheduledAt}}{{if eq .Job.Status "scheduled"}} {{template "local_time" .Job.ScheduledAt}}{{else if .Job.StartedAt}} {{template "local_time" .Job.StartedAt}}{{else}} {{template "local_time" .Job.ScheduledAt}}{{end}}{{else if .Job.StartedAt}} {{template "local_time" .Job.StartedAt}}{{else}} {{template "local_time" .Job.CreatedAt}}{{end}}</span>
+            {{if .Stats}}{{template "job_status" .}}{{else}}<span class="badge badge-{{.Job.Status}}" data-i18n="status.{{.Job.Status}}">{{.Job.Status}}</span>{{end}}
+            {{if .Job.DryRun}}<span class="badge badge-warning"><span data-i18n="cmp.dry_run_caps">DRY-RUN</span> ({{.Job.DryRunLimit}})</span>{{end}}
+        </h1>
+        {{if .Stats}}
+        <div class="header-actions">
+            {{if eq .Job.Status "running"}}
+            <form method="post" action="/jobs/{{.Job.ID}}/pause" style="display:inline">
+                <button type="submit" class="btn btn-warning" data-i18n="pause">Pause</button>
+            </form>
+            {{else if eq .Job.Status "paused"}}
+            <form method="post" action="/jobs/{{.Job.ID}}/resume" style="display:inline">
+                <button type="submit" class="btn btn-primary" data-i18n="resume">Resume</button>
+            </form>
+            {{end}}
+            {{if and (or (eq .Job.Status "completed") (eq .Job.Status "failed")) (gt .Stats.Failed 0)}}
+            <form method="post" action="/jobs/{{.Job.ID}}/retry" style="display:inline" onsubmit="return confirm(I18n.t('cmp.confirm_retry_failed'))">
+                <button type="submit" class="btn btn-primary" data-i18n="cmp.retry_failed">Retry failed</button>
+            </form>
+            {{end}}
+            {{if eq .Job.Status "scheduled"}}
+            <a href="/campaigns/{{.Job.CampaignID}}?step=when&job={{.Job.ID}}" class="btn" data-i18n="cmp.sched_change">Change</a>
+            <form method="post" action="/jobs/{{.Job.ID}}/cancel" style="display:inline" onsubmit="return confirm(I18n.t('cmp.sched_cancel_confirm'))">
+                <button type="submit" class="btn btn-danger" data-i18n="cmp.sched_cancel">Cancel launch</button>
+            </form>
+            {{else if or (eq .Job.Status "running") (eq .Job.Status "paused")}}
+            <form method="post" action="/jobs/{{.Job.ID}}/cancel" style="display:inline" onsubmit="return confirm(I18n.t('cmp.confirm_stop_run'))">
+                <button type="submit" class="btn btn-danger" data-i18n="cmp.stop_run">Stop run</button>
+            </form>
+            {{end}}
+        </div>
+        {{end}}
+    </div>
+    <nav class="job-tabs">
+        <a href="/jobs/{{.Job.ID}}" class="job-tab{{if eq .JobTab "overview"}} active{{end}}"{{if eq .JobTab "overview"}} aria-current="page"{{end}} data-i18n="trk.tab_overview">Overview</a>
+        <a href="/jobs/{{.Job.ID}}/items" class="job-tab{{if eq .JobTab "items"}} active{{end}}"{{if eq .JobTab "items"}} aria-current="page"{{end}} data-i18n="trk.tab_recipients">Recipients</a>
+        <a href="/jobs/{{.Job.ID}}/clickmap" class="job-tab{{if eq .JobTab "clickmap"}} active{{end}}"{{if eq .JobTab "clickmap"}} aria-current="page"{{end}} data-i18n="trk.tab_clickmap">Click map</a>
+    </nav>
 </div>
 {{end}}
 

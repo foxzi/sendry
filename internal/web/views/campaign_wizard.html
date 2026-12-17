@@ -1,0 +1,20 @@
+{{define "content"}}
+<div class="w2-head">
+    <div class="w2-head-main">
+        <a href="/campaigns" class="w2-back" data-i18n="w2.back_list">All campaigns</a>
+        <h1 id="w2-title">{{if eq .Mode "create"}}<span data-i18n="w2.new_title">New campaign</span>{{else}}{{.Campaign.Name}}{{end}}</h1>
+    </div>
+    <div class="w2-head-side" id="w2-runs"></div>
+</div>
+
+{{if .NoPublicURL}}{{template "no_public_url" .}}{{end}}
+
+<div class="w2" id="w2" data-mode="{{.Mode}}">
+    <noscript><p class="alert alert-warning">JavaScript is required.</p></noscript>
+</div>
+
+<script>
+window.W2_CONFIG = {{toJSON .Config}};
+</script>
+<script src="/static/js/campaign-wizard.js"></script>
+{{end}}

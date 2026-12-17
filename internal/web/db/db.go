@@ -194,6 +194,15 @@ func (db *DB) Migrate() error {
 		"ALTER TABLE job_variant_snapshots ADD COLUMN template_preheader TEXT NOT NULL DEFAULT ''",
 		// Conditions the recipient list of a launch was narrowed with (JSON)
 		"ALTER TABLE send_jobs ADD COLUMN segment TEXT NOT NULL DEFAULT ''",
+		// A/B test of a launch (models.ABTest) and the part an item belongs to
+		"ALTER TABLE send_jobs ADD COLUMN ab_test_percent INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE send_jobs ADD COLUMN ab_metric TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE send_jobs ADD COLUMN ab_manual INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE send_jobs ADD COLUMN ab_wait_minutes INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE send_jobs ADD COLUMN ab_decide_at TIMESTAMP",
+		"ALTER TABLE send_jobs ADD COLUMN ab_winner_id TEXT",
+		"ALTER TABLE send_jobs ADD COLUMN ab_decided_at TIMESTAMP",
+		"ALTER TABLE send_job_items ADD COLUMN ab_final INTEGER NOT NULL DEFAULT 0",
 		// Templates are rendered by the panel; uploading them to MTA servers is gone
 		"DROP TABLE IF EXISTS template_deployments",
 	}

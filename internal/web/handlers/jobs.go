@@ -90,10 +90,11 @@ func (h *Handlers) JobView(w http.ResponseWriter, r *http.Request) {
 		h.logger.Error("failed to count job errors", "error", err)
 	}
 
-	// Get recent items
+	// Latest handled items; the full list is on the Recipients tab
 	items, _, _ := h.jobs.ListItems(models.JobItemFilter{
-		JobID: id,
-		Limit: 50,
+		JobID:  id,
+		Recent: true,
+		Limit:  10,
 	})
 
 	trackingStats, statsErr := h.tracking.JobStats(id)
@@ -111,6 +112,7 @@ func (h *Handlers) JobView(w http.ResponseWriter, r *http.Request) {
 
 	data := map[string]any{
 		"Title":    "Job: " + job.ID[:8],
+		"JobTab":   "overview",
 		"Active":   "jobs",
 		"User":     h.getUserFromContext(r),
 		"Job":      job,
@@ -124,9 +126,15 @@ func (h *Handlers) JobView(w http.ResponseWriter, r *http.Request) {
 	if n, _ := strconv.Atoi(r.URL.Query().Get("retried")); n > 0 {
 		data["Retried"] = n
 	}
+	if ab := h.jobABView(job, stats); ab != nil {
+		data["AB"] = ab
+	}
+	if n, _ := strconv.Atoi(r.URL.Query().Get("ab_sent")); n > 0 {
+		data["ABSent"] = n
+	}
 	// Without the public origin the worker sends with no unsubscribe links and
 	// no tracking, so warn while the run still has mail to send
-	if stats.Pending > 0 && (job.Status == "running" || job.Status == "scheduled" || job.Status == "paused") {
+	if stats.Pending+stats.Held > 0 && (job.Status == "running" || job.Status == "scheduled" || job.Status == "paused") {
 		if origin, err := h.publicOrigin(); err == nil && origin == "" {
 			data["NoPublicURL"] = true
 		}
@@ -190,6 +198,7 @@ func (h *Handlers) JobItems(w http.ResponseWriter, r *http.Request) {
 
 	data := map[string]any{
 		"Title":      "Job Items",
+		"JobTab":     "items",
 		"Active":     "jobs",
 		"User":       h.getUserFromContext(r),
 		"Job":        job,

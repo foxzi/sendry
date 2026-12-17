@@ -5,13 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
-	"regexp"
 	"sort"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
@@ -44,6 +40,10 @@ type VarPair struct {
 	Value string
 }
 
+// variantOnWeight is the weight of an active version; any weight > 0 means
+// "on", all versions are equal.
+const variantOnWeight = 1
+
 // CampaignContent is what the content row of the campaign page shows: the
 // active variants (weight > 0), the first is A and the second is B.
 type CampaignContent struct {
@@ -52,7 +52,6 @@ type CampaignContent struct {
 	BTemplateID string
 	BSubject    string
 	HasB        bool
-	SplitA      int // share of A in percent, 1-99; 50 without B, the start for a new B
 	Extra       int // active variants beyond the first two
 }
 
@@ -67,16 +66,13 @@ func campaignContent(variants []models.CampaignVariant, templateSubjects map[str
 		return templateSubjects[v.TemplateID]
 	}
 
-	content := CampaignContent{SplitA: 50}
+	content := CampaignContent{}
 	if len(active) > 0 {
 		content.ATemplateID, content.ASubject = active[0].TemplateID, subject(active[0])
 	}
 	if len(active) > 1 {
 		content.HasB = true
 		content.BTemplateID, content.BSubject = active[1].TemplateID, subject(active[1])
-		wA, wB := active[0].Weight, active[1].Weight
-		content.SplitA = int(math.Round(100 * float64(wA) / float64(wA+wB)))
-		content.SplitA = min(max(content.SplitA, 1), 99)
 		content.Extra = len(active) - 2
 	}
 	return content
@@ -139,7 +135,7 @@ func (h *Handlers) campaignFlowData(r *http.Request, mode string, c *models.Camp
 		senderDomains[name] = WizardDomain{Deployed: s.Deployed, DKIMEnabled: s.DKIMEnabled}
 	}
 
-	content := CampaignContent{SplitA: 50}
+	content := CampaignContent{}
 	title := "New Campaign"
 	if mode != "create" {
 		variants, err := h.campaigns.GetVariants(c.ID)
@@ -173,19 +169,6 @@ func (h *Handlers) campaignFlowData(r *http.Request, mode string, c *models.Camp
 	}, nil
 }
 
-func (h *Handlers) CampaignNew(w http.ResponseWriter, r *http.Request) {
-	// Tracking checkboxes are on by default for new campaigns, and off and
-	// disabled without the public origin tracking links are built with
-	hasOrigin := h.hasPublicOrigin()
-	data, err := h.campaignFlowData(r, "create", &models.Campaign{TrackOpens: hasOrigin, TrackClicks: hasOrigin})
-	if err != nil {
-		h.logger.Error("failed to build new campaign page", "error", err)
-		h.error(w, r, http.StatusInternalServerError, "Failed to load the page")
-		return
-	}
-	h.render(w, "campaign_new", data)
-}
-
 // wizardVariant is a variant of the wizard form
 type wizardVariant struct {
 	name       string
@@ -194,149 +177,16 @@ type wizardVariant struct {
 	weight     int
 }
 
-func (h *Handlers) CampaignCreate(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		h.error(w, r, http.StatusBadRequest, "Invalid form data")
-		return
-	}
-
-	c := &models.Campaign{
-		Name:        strings.TrimSpace(r.FormValue("name")),
-		Description: r.FormValue("description"),
-		FromEmail:   strings.TrimSpace(r.FormValue("from_email")),
-		FromName:    r.FormValue("from_name"),
-		ReplyTo:     strings.TrimSpace(r.FormValue("reply_to")),
-		Variables:   strings.TrimSpace(r.FormValue("variables")),
-		TrackOpens:  r.FormValue("track_opens") != "",
-		TrackClicks: r.FormValue("track_clicks") != "",
-		AddUTM:      r.FormValue("add_utm") != "",
-	}
-	if !h.hasPublicOrigin() {
-		c.TrackOpens, c.TrackClicks = false, false
-	}
-
-	// Everything is validated before the first write
-	if serr := validateSender(c.FromEmail, c.ReplyTo); serr != nil {
-		h.error(w, r, serr.status, serr.message)
-		return
-	}
-	if c.Variables != "" {
-		var vars map[string]string
-		if err := json.Unmarshal([]byte(c.Variables), &vars); err != nil {
-			h.error(w, r, http.StatusBadRequest, "Campaign variables must be a JSON object of strings: "+err.Error())
-			return
-		}
-	}
-
-	// "save" stays on the campaign page, "launch" goes on to its launch page
-	action := r.FormValue("action")
-	if action == "" {
-		action = "save"
-	}
-	if action != "save" && action != "launch" {
-		h.error(w, r, http.StatusBadRequest, "Unknown action")
-		return
-	}
-
-	variants, perr := h.wizardVariants(r)
-	if perr != nil {
-		h.error(w, r, perr.status, perr.message)
-		return
-	}
-
-	// Without a name it is made of the subject of variant A and the date
-	if c.Name == "" {
-		subject := variants[0].subject
-		if subject == "" {
-			if t, err := h.templates.GetByID(variants[0].templateID); err == nil && t != nil {
-				subject = t.Subject
-			}
-		}
-		c.Name = autoCampaignName(subject, clientNow(r.FormValue("tz_offset")))
-	}
-
-	// The campaign and its variants are stored together or not at all
-	err := h.campaigns.InTx(func(repo *repository.CampaignRepository) error {
-		if err := repo.Create(c); err != nil {
-			return err
-		}
-		for _, wv := range variants {
-			v := &models.CampaignVariant{
-				CampaignID:      c.ID,
-				Name:            wv.name,
-				TemplateID:      wv.templateID,
-				SubjectOverride: wv.subject,
-				Weight:          wv.weight,
-			}
-			if err := repo.AddVariant(v); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		h.logger.Error("failed to create campaign", "error", err)
-		h.error(w, r, http.StatusInternalServerError, "Failed to create campaign")
-		return
-	}
-
-	h.settings.LogAction(r, middleware.GetUserID(r), middleware.GetUserEmail(r),
-		"create", "campaign", c.ID, auditJSON(map[string]any{"name": c.Name}))
-
-	if action == "launch" {
-		http.Redirect(w, r, "/campaigns/"+c.ID+"/launch", http.StatusSeeOther)
-		return
-	}
-	http.Redirect(w, r, "/campaigns/"+c.ID, http.StatusSeeOther)
-}
-
-var (
-	templateVarRe = regexp.MustCompile(`\{\{.*?\}\}`)
-	spacesRe      = regexp.MustCompile(`\s+`)
-)
-
-// clientNow is the current time in the browser's time zone, given its
-// getTimezoneOffset() in minutes (the tz_offset form field): the date in an
-// automatic campaign name then matches the one the page showed. Without a
-// usable offset it is the server's time.
-func clientNow(offset string) time.Time {
-	now := time.Now()
-	if m, err := strconv.Atoi(offset); err == nil && m > -16*60 && m < 16*60 {
-		return now.In(time.FixedZone("", -m*60))
-	}
-	return now
-}
-
-// autoCampaignName makes the name of a campaign without one: the subject
-// without {{variables}} and with a date, "Spring sale, 02.01.2006"; just
-// "Campaign 02.01.2006" if nothing is left of the subject.
-func autoCampaignName(subject string, now time.Time) string {
-	subject = templateVarRe.ReplaceAllString(subject, "")
-	subject = strings.Trim(spacesRe.ReplaceAllString(subject, " "), " ,.!:;-")
-	date := now.Format("02.01.2006")
-	if subject == "" {
-		return "Campaign " + date
-	}
-	return subject + ", " + date
-}
-
 // wizardVariants reads and validates the variants of the wizard form: A, and B
 // with ab_enabled. The subject override is set only when the subject differs
 // from the one of the template.
 func (h *Handlers) wizardVariants(r *http.Request) ([]wizardVariant, *statusError) {
 	abEnabled := r.FormValue("ab_enabled") != ""
-	weightA := 100
+	// versions have no shares: the weight only says the version is on, how
+	// they are split is decided at the launch
+	forms := []wizardVariant{{name: "A", templateID: r.FormValue("template_id"), subject: r.FormValue("subject"), weight: variantOnWeight}}
 	if abEnabled {
-		split, err := strconv.Atoi(r.FormValue("split_a"))
-		if err != nil || split < 1 || split > 99 {
-			return nil, &statusError{http.StatusBadRequest, "Split of variant A must be between 1 and 99"}
-		}
-		weightA = split
-	}
-
-	forms := []wizardVariant{{name: "A", templateID: r.FormValue("template_id"), subject: r.FormValue("subject"), weight: weightA}}
-	if abEnabled {
-		forms = append(forms, wizardVariant{name: "B", templateID: r.FormValue("template_id_b"), subject: r.FormValue("subject_b"), weight: 100 - weightA})
+		forms = append(forms, wizardVariant{name: "B", templateID: r.FormValue("template_id_b"), subject: r.FormValue("subject_b"), weight: variantOnWeight})
 	}
 
 	for i := range forms {

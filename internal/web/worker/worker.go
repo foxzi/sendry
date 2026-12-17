@@ -26,6 +26,7 @@ type Worker struct {
 	campaigns *repository.CampaignRepository
 	templates *repository.TemplateRepository
 	settings  *repository.SettingsRepository
+	tracking  *repository.TrackingRepository
 	sendry    *sendry.Manager
 
 	batchSize    int
@@ -72,6 +73,7 @@ func New(cfg *config.Config, db *sql.DB, logger *slog.Logger, workerCfg Config) 
 		campaigns:    repository.NewCampaignRepository(db),
 		templates:    repository.NewTemplateRepository(db),
 		settings:     repository.NewSettingsRepository(db),
+		tracking:     repository.NewTrackingRepository(db),
 		sendry:       sendry.NewManager(cfg.Sendry.Servers),
 		batchSize:    workerCfg.BatchSize,
 		pollInterval: workerCfg.PollInterval,
@@ -267,6 +269,52 @@ func mapSendryStatus(status string) string {
 	}
 }
 
+// abStep moves the A/B test of a job whose test part has been sent: it starts
+// the wait for the winner, and when the wait is over picks the winner and
+// releases the held items of the final part with it. A test with the manual
+// decision waits for a person (handlers.JobABWinner).
+func (w *Worker) abStep(job *models.SendJob) {
+	ab := job.AB
+	if !ab.Enabled() || ab.Decided() || ab.Manual {
+		return
+	}
+	now := time.Now()
+	if ab.DecideAt == nil {
+		at := now.Add(time.Duration(ab.WaitMinutes) * time.Minute)
+		if err := w.jobs.SetABDecideAt(job.ID, at); err != nil {
+			w.logger.Error("failed to start the A/B test wait", "job_id", job.ID, "error", err)
+			return
+		}
+		w.logger.Info("A/B test part sent, waiting for the winner", "job_id", job.ID, "decide_at", at)
+		return
+	}
+	if now.Before(*ab.DecideAt) {
+		return
+	}
+
+	results, err := w.tracking.ABResults(job.ID)
+	if err != nil {
+		w.logger.Error("failed to count A/B test results", "job_id", job.ID, "error", err)
+		return
+	}
+	best := models.ABWinner(results, ab.Metric)
+	if best < 0 {
+		w.logger.Error("A/B test has no results to pick the winner from", "job_id", job.ID)
+		return
+	}
+	winner := results[best]
+	n, err := w.jobs.ReleaseABHeld(job.ID, winner.VariantID)
+	if errors.Is(err, repository.ErrABDecided) {
+		return // picked by a person meanwhile
+	}
+	if err != nil {
+		w.logger.Error("failed to send the A/B test winner", "job_id", job.ID, "error", err)
+		return
+	}
+	w.logger.Info("A/B test winner picked", "job_id", job.ID, "variant", winner.VariantName,
+		"metric", ab.Metric, "rate", winner.Rate(ab.Metric), "final_items", n)
+}
+
 // startScheduledJobs checks for scheduled jobs that are due and starts them
 func (w *Worker) startScheduledJobs() {
 	scheduledJobs, err := w.jobs.GetScheduledJobsDue()
@@ -312,6 +360,11 @@ func (w *Worker) processJob(job *models.SendJob) {
 			return
 		}
 
+		if stats.Pending == 0 && stats.Held > 0 {
+			// The test part of the A/B test is sent, the rest waits for the winner
+			w.abStep(job)
+			return
+		}
 		if stats.Pending == 0 {
 			// Job complete
 			status := "completed"

@@ -30,33 +30,38 @@ type SendJob struct {
 	TrackOpens bool `json:"track_opens"`
 	// Segment is the JSON of the conditions the list was narrowed with when
 	// the items were built (models.Segment); "" for the whole list
-	Segment   string    `json:"segment,omitempty"`
+	Segment string `json:"segment,omitempty"`
+	// AB is the A/B test of the launch; AB.Enabled() false without one
+	AB        ABTest    `json:"ab"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // SendJobItem represents a single email in a send job
 type SendJobItem struct {
-	ID                 string     `json:"id"`
-	JobID              string     `json:"job_id"`
-	RecipientID        string     `json:"recipient_id"`
-	Email              string     `json:"email,omitempty"`               // joined field
-	RecipientName      string     `json:"recipient_name,omitempty"`      // joined field
-	RecipientVariables string     `json:"recipient_variables,omitempty"` // joined field (JSON)
-	VariantID          string     `json:"variant_id"`
-	VariantName        string     `json:"variant_name,omitempty"` // joined field
-	ServerName         string     `json:"server_name"`
-	Status             string     `json:"status"` // pending, queued, sent, failed, skipped
-	SendryMsgID        string     `json:"sendry_msg_id"`
-	Error              string     `json:"error"`
-	QueuedAt           *time.Time `json:"queued_at,omitempty"`
-	SentAt             *time.Time `json:"sent_at,omitempty"`
-	CreatedAt          time.Time  `json:"created_at"`
-	OpenedAt           *time.Time `json:"opened_at,omitempty"` // first non-machine open
-	OpenCount          int        `json:"open_count"`
-	ClickedAt          *time.Time `json:"clicked_at,omitempty"` // first non-machine click
-	ClickCount         int        `json:"click_count"`
-	UnsubscribedAt     *time.Time `json:"unsubscribed_at,omitempty"`
+	ID                 string `json:"id"`
+	JobID              string `json:"job_id"`
+	RecipientID        string `json:"recipient_id"`
+	Email              string `json:"email,omitempty"`               // joined field
+	RecipientName      string `json:"recipient_name,omitempty"`      // joined field
+	RecipientVariables string `json:"recipient_variables,omitempty"` // joined field (JSON)
+	VariantID          string `json:"variant_id"`
+	VariantName        string `json:"variant_name,omitempty"` // joined field
+	ServerName         string `json:"server_name"`
+	Status             string `json:"status"` // pending, queued, sent, failed, skipped, held
+	// ABFinal: the item is of the final part of an A/B test (sent the winner),
+	// not of the test part
+	ABFinal        bool       `json:"ab_final,omitempty"`
+	SendryMsgID    string     `json:"sendry_msg_id"`
+	Error          string     `json:"error"`
+	QueuedAt       *time.Time `json:"queued_at,omitempty"`
+	SentAt         *time.Time `json:"sent_at,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
+	OpenedAt       *time.Time `json:"opened_at,omitempty"` // first non-machine open
+	OpenCount      int        `json:"open_count"`
+	ClickedAt      *time.Time `json:"clicked_at,omitempty"` // first non-machine click
+	ClickCount     int        `json:"click_count"`
+	UnsubscribedAt *time.Time `json:"unsubscribed_at,omitempty"`
 }
 
 // Job item statuses. Skipped is terminal: the recipient is no longer active
@@ -96,6 +101,8 @@ type JobStats struct {
 	Sent    int `json:"sent"`
 	Failed  int `json:"failed"`
 	Skipped int `json:"skipped"`
+	// Held items wait for the winner of an A/B test
+	Held int `json:"held"`
 }
 
 // Progress returns the share of items in a final state (sent, failed, skipped), 0-100
@@ -122,8 +129,10 @@ type JobItemFilter struct {
 	// Engagement filters: "", "yes", "no"
 	Opened  string
 	Clicked string
-	Limit   int
-	Offset  int
+	// Recent orders by last activity (sent, else queued), newest first
+	Recent bool
+	Limit  int
+	Offset int
 }
 
 // ErrorCount is the number of job items or sends with the same error text and status

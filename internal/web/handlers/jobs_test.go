@@ -19,7 +19,7 @@ func jobRequest(h *Handlers, handler http.HandlerFunc, method, target, id string
 
 func TestJobRetry_ResetsFailedItems(t *testing.T) {
 	h, d := newCampaignTestHandlers(t, "https://panel.example.com")
-	if rec := postCampaignSend(h, url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"}}); rec.Code != http.StatusSeeOther {
+	if rec := postCampaignSend(h, url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"}}); rec.Code != http.StatusOK {
 		t.Fatalf("send: %d %s", rec.Code, rec.Body.String())
 	}
 	var jobID string
@@ -89,7 +89,7 @@ func mustExec(t *testing.T, d *sql.DB, q string, args ...any) {
 
 func TestJobView_NoPublicURLWarning(t *testing.T) {
 	h, d := newCampaignTestHandlers(t, "https://panel.example.com")
-	if rec := postCampaignSend(h, url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"}}); rec.Code != http.StatusSeeOther {
+	if rec := postCampaignSend(h, url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"}}); rec.Code != http.StatusOK {
 		t.Fatalf("send: %d %s", rec.Code, rec.Body.String())
 	}
 	var jobID string
@@ -115,7 +115,7 @@ func TestJobView_NoPublicURLWarning(t *testing.T) {
 // keys): the user gets a 409 with an explanation, not a 500.
 func TestDeleteInUse_Conflict(t *testing.T) {
 	h, _ := newCampaignTestHandlers(t, "https://panel.example.com")
-	if rec := postCampaignSend(h, url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"}}); rec.Code != http.StatusSeeOther {
+	if rec := postCampaignSend(h, url.Values{"recipient_list_id": {"l1"}, "servers": {"mx1"}}); rec.Code != http.StatusOK {
 		t.Fatalf("send: %d %s", rec.Code, rec.Body.String())
 	}
 	del := func(handler http.HandlerFunc, target string, vals map[string]string) *httptest.ResponseRecorder {
