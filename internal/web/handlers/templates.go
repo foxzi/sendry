@@ -830,7 +830,7 @@ func sampleValueFor(name string) string {
 	case strings.Contains(low, "date"):
 		return "2026-01-01"
 	case strings.Contains(low, "price") || strings.Contains(low, "amount") || strings.Contains(low, "total") || strings.Contains(low, "sum"):
-		return "100 ₽"
+		return "100"
 	case strings.Contains(low, "percent"):
 		return "10%"
 	case strings.Contains(low, "quantity") || strings.Contains(low, "count"):

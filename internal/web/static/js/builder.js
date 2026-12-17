@@ -1594,7 +1594,7 @@
         if (low.indexOf('phone') !== -1) return '+7 999 123-45-67';
         if (low.indexOf('year') !== -1) return '2026';
         if (low.indexOf('date') !== -1) return '2026-01-01';
-        if (low.indexOf('price') !== -1 || low.indexOf('amount') !== -1 || low.indexOf('total') !== -1 || low.indexOf('sum') !== -1) return '100 ₽';
+        if (low.indexOf('price') !== -1 || low.indexOf('amount') !== -1 || low.indexOf('total') !== -1 || low.indexOf('sum') !== -1) return '100';
         if (low.indexOf('percent') !== -1) return '10%';
         if (low.indexOf('quantity') !== -1 || low.indexOf('count') !== -1) return '1';
         if (low.indexOf('number') !== -1 || /id$/.test(low)) return '12345';
