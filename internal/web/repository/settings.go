@@ -2,6 +2,7 @@ package repository
 
 import (
 	"database/sql"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -187,8 +188,18 @@ func (r *SettingsRepository) SetTrustedProxies(proxies tracking.TrustedProxies) 
 // unauthenticated actions (e.g. failed login). details is optional free-form text.
 // The request is used only to extract the client IP address.
 func (r *SettingsRepository) LogAction(req *http.Request, userID, userEmail, action, entityType, entityID, details string) {
-	ip := r.proxies.ClientIP(req)
-	_ = r.AddAuditLog(&models.AuditLogEntry{
+	r.LogActionIP(r.ClientIP(req), userID, userEmail, action, entityType, entityID, details)
+}
+
+// ClientIP is the client address of a request as the audit log records it.
+func (r *SettingsRepository) ClientIP(req *http.Request) string {
+	return r.proxies.ClientIP(req)
+}
+
+// LogActionIP is LogAction with the client address given explicitly, for
+// callers that no longer hold the request (the MCP tools).
+func (r *SettingsRepository) LogActionIP(ip, userID, userEmail, action, entityType, entityID, details string) {
+	if err := r.AddAuditLog(&models.AuditLogEntry{
 		UserID:     userID,
 		UserEmail:  userEmail,
 		Action:     action,
@@ -196,7 +207,9 @@ func (r *SettingsRepository) LogAction(req *http.Request, userID, userEmail, act
 		EntityID:   entityID,
 		Details:    details,
 		IPAddress:  ip,
-	})
+	}); err != nil {
+		slog.Error("audit log write failed", "action", action, "entity_type", entityType, "entity_id", entityID, "error", err)
+	}
 }
 
 // AddAuditLog adds an audit log entry

@@ -109,8 +109,10 @@
     <form class="card mcp-form" method="post" action="/account/mcp-tokens">
         <div class="card-header">
             <h2 data-i18n="mcp.new">New token</h2>
+            <span class="text-muted mcp-quota"><span data-i18n="mcp.active_count">Active</span>: {{.ActiveCount}} <span data-i18n="mcp.of">of</span> {{.MaxTokens}}</span>
         </div>
         <div class="card-body">
+            {{if .LimitHit}}<div class="alert alert-error" role="alert" data-i18n="mcp.limit_reached">You already have the maximum number of active tokens. Revoke one you no longer use and try again.</div>{{end}}
             <div class="form-group">
                 <label for="mcp_name" data-i18n="name">Name</label>
                 <input type="text" id="mcp_name" name="name" required maxlength="100" data-i18n-placeholder="mcp.name_placeholder" placeholder="e.g. Cursor on my laptop">
@@ -144,7 +146,7 @@
                 </div>
             </fieldset>
 
-            <button type="submit" class="btn btn-primary mcp-submit" data-i18n="mcp.create">Issue token</button>
+            <button type="submit" class="btn btn-primary mcp-submit"{{if ge .ActiveCount .MaxTokens}} disabled{{end}} data-i18n="mcp.create">Issue token</button>
         </div>
     </form>
 </div>
@@ -222,22 +224,8 @@
     .mcp-form { order: -1; }
 }
 .mcp-list .table-wrap { border: 0; overflow-x: auto; }
-.mcp-table { table-layout: auto; }
-.mcp-table th, .mcp-table td { vertical-align: top; }
 .mcp-table .name-cell { min-width: 160px; }
-.mcp-table .date-cell { white-space: nowrap; }
-.mcp-table .actions { width: 1%; }
-.mcp-table .cell-title { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; font-weight: 500; }
-.mcp-table .cell-sub { color: var(--text-muted); font-size: .8rem; white-space: nowrap; }
-.mcp-table .key-prefix {
-    color: var(--text-muted); font-size: .8rem;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    overflow: hidden; text-overflow: ellipsis; max-width: 220px;
-}
-.mcp-table .domain-badges { display: flex; flex-wrap: wrap; gap: .25rem; }
-.mcp-table .badge-info { font-size: .75rem; }
-.mcp-row-off td { color: var(--text-muted); }
-.mcp-row-off .badge-info { opacity: .55; }
+.mcp-table .key-prefix { overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
 
 .mcp-fieldset { border: 0; padding: 0; margin: 0 0 1.25rem; min-width: 0; }
 .mcp-fieldset legend { font-weight: 500; margin-bottom: .5rem; padding: 0; }
@@ -293,6 +281,8 @@
 .mcp-perm-title { font-weight: 500; }
 .mcp-perm-hint { font-size: .825rem; color: var(--text-muted); line-height: 1.35; }
 
+.mcp-form .card-header { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
+.mcp-quota { font-size: .85rem; white-space: nowrap; }
 .mcp-submit { width: 100%; justify-content: center; }
 
 .mcp-issued {
@@ -336,9 +326,5 @@
     padding: .5rem .5rem .5rem .75rem;
 }
 .mcp-secret code { flex: 1; min-width: 0; word-break: break-all; font-size: .9rem; }
-.sr-only {
-    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
-}
 </style>
 {{end}}

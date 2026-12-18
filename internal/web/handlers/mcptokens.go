@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -17,10 +18,10 @@ const maxMCPTokenNameLen = 100
 
 // MCPTokensList shows the personal MCP tokens of the current user.
 func (h *Handlers) MCPTokensList(w http.ResponseWriter, r *http.Request) {
-	h.renderMCPTokens(w, r, "")
+	h.renderMCPTokens(w, r, "", false)
 }
 
-func (h *Handlers) renderMCPTokens(w http.ResponseWriter, r *http.Request, newToken string) {
+func (h *Handlers) renderMCPTokens(w http.ResponseWriter, r *http.Request, newToken string, limitHit bool) {
 	tokens, err := h.mcpTokens.ListByUser(middleware.GetUserID(r))
 	if err != nil {
 		h.logger.Error("failed to list MCP tokens", "error", err)
@@ -30,13 +31,11 @@ func (h *Handlers) renderMCPTokens(w http.ResponseWriter, r *http.Request, newTo
 	role := models.UserRole(middleware.GetUserRole(r))
 	now := time.Now()
 	rows := make([]map[string]any, 0, len(tokens))
+	activeCount := 0
 	for _, t := range tokens {
-		status := "active"
-		switch {
-		case t.Revoked():
-			status = "revoked"
-		case t.Expired(now):
-			status = "expired"
+		status := mcpTokenStatus(t, now)
+		if status == "active" {
+			activeCount++
 		}
 		rows = append(rows, map[string]any{"Token": t, "Status": status})
 	}
@@ -48,8 +47,21 @@ func (h *Handlers) renderMCPTokens(w http.ResponseWriter, r *http.Request, newTo
 		"Permissions": models.MCPPermissionsForRole(role),
 		"Lifetimes":   models.MCPTokenLifetimesDays,
 		"NewToken":    newToken,
+		"ActiveCount": activeCount,
+		"MaxTokens":   models.MaxActiveMCPTokensPerUser,
+		"LimitHit":    limitHit,
 	}
 	h.render(w, "mcp_tokens", data)
+}
+
+func mcpTokenStatus(t *models.MCPToken, now time.Time) string {
+	switch {
+	case t.Revoked():
+		return "revoked"
+	case t.Expired(now):
+		return "expired"
+	}
+	return "active"
 }
 
 // MCPTokenCreate issues a token to the current user. The raw token is shown once,
@@ -94,6 +106,13 @@ func (h *Handlers) MCPTokenCreate(w http.ResponseWriter, r *http.Request) {
 	result, err := h.mcpTokens.Create(repository.MCPTokenCreateOptions{
 		UserID: userID, Name: name, Permissions: perms, ExpiresAt: expiresAt,
 	})
+	if errors.Is(err, repository.ErrMCPTokenLimit) {
+		// Re-show the form with a message instead of the bare error page.
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusConflict)
+		h.renderMCPTokens(w, r, "", true)
+		return
+	}
 	if err != nil {
 		h.logger.Error("failed to create MCP token", "error", err)
 		h.error(w, r, http.StatusInternalServerError, "Failed to create MCP token")
@@ -107,7 +126,7 @@ func (h *Handlers) MCPTokenCreate(w http.ResponseWriter, r *http.Request) {
 
 	// Rendered here, not redirected: the token must not get into a URL or history.
 	w.Header().Set("Cache-Control", "no-store")
-	h.renderMCPTokens(w, r, result.Token)
+	h.renderMCPTokens(w, r, result.Token, false)
 }
 
 // MCPTokenRevoke revokes a token of the current user. Other users' tokens are not found.
@@ -126,4 +145,62 @@ func (h *Handlers) MCPTokenRevoke(w http.ResponseWriter, r *http.Request) {
 	}
 	h.settings.LogAction(r, userID, middleware.GetUserEmail(r), "revoke", "mcp_token", id, "")
 	http.Redirect(w, r, "/account/mcp-tokens", http.StatusSeeOther)
+}
+
+// MCPTokensAdmin lists the MCP tokens of all users (admin only).
+func (h *Handlers) MCPTokensAdmin(w http.ResponseWriter, r *http.Request) {
+	search := strings.TrimSpace(r.URL.Query().Get("search"))
+	showRevoked := r.URL.Query().Get("revoked") == "1"
+	tokens, err := h.mcpTokens.ListAll(search, showRevoked)
+	if err != nil {
+		h.logger.Error("failed to list all MCP tokens", "error", err)
+		h.error(w, r, http.StatusInternalServerError, "Failed to load MCP tokens")
+		return
+	}
+	now := time.Now()
+	rows := make([]map[string]any, 0, len(tokens))
+	for _, t := range tokens {
+		rows = append(rows, map[string]any{"Token": t, "Status": mcpTokenStatus(&t.MCPToken, now)})
+	}
+	h.render(w, "mcp_tokens_admin", map[string]any{
+		"Title":       "MCP tokens",
+		"Active":      "mcptokens_admin",
+		"User":        h.getUserFromContext(r),
+		"Tokens":      rows,
+		"Search":      search,
+		"ShowRevoked": showRevoked,
+	})
+}
+
+// MCPTokenRevokeAdmin revokes a token of any user (admin only) and audits whose it was.
+func (h *Handlers) MCPTokenRevokeAdmin(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	t, err := h.mcpTokens.GetByID(id)
+	if err != nil {
+		h.logger.Error("failed to load MCP token", "id", id, "error", err)
+		h.error(w, r, http.StatusInternalServerError, "Failed to revoke MCP token")
+		return
+	}
+	if t == nil {
+		h.error(w, r, http.StatusNotFound, "Token not found")
+		return
+	}
+	ok, err := h.mcpTokens.RevokeAny(id)
+	if err != nil {
+		h.logger.Error("failed to revoke MCP token", "id", id, "error", err)
+		h.error(w, r, http.StatusInternalServerError, "Failed to revoke MCP token")
+		return
+	}
+	if ok {
+		ownerEmail := ""
+		if owner, _ := h.settings.GetUserByID(t.UserID); owner != nil {
+			ownerEmail = owner.Email
+		}
+		details, _ := json.Marshal(map[string]any{
+			"revoked_by_admin": true, "owner_id": t.UserID, "owner_email": ownerEmail,
+			"name": t.Name, "prefix": t.Prefix,
+		})
+		h.settings.LogAction(r, middleware.GetUserID(r), middleware.GetUserEmail(r), "revoke", "mcp_token", id, string(details))
+	}
+	http.Redirect(w, r, "/settings/mcp-tokens", http.StatusSeeOther)
 }

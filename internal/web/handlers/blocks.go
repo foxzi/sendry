@@ -129,7 +129,7 @@ func (h *Handlers) BlockView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sampleJSON, _ := json.MarshalIndent(buildSampleData(b.HTML), "", "  ")
+	sampleJSON, _ := json.MarshalIndent(emailtpl.BuildSampleData(b.HTML), "", "  ")
 
 	data := map[string]any{
 		"Title":      b.Name,
@@ -157,7 +157,7 @@ func (h *Handlers) BlockEdit(w http.ResponseWriter, r *http.Request) {
 
 	categories, _ := h.blocks.GetCategories()
 
-	sampleJSON, _ := json.MarshalIndent(buildSampleData(b.HTML), "", "  ")
+	sampleJSON, _ := json.MarshalIndent(emailtpl.BuildSampleData(b.HTML), "", "  ")
 
 	data := map[string]any{
 		"Title":      "Edit Block",

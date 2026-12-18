@@ -226,7 +226,7 @@ func campaignVarsMap(raw string) (map[string]any, error) {
 // wizard: sample data, global variables, then the campaign variables on top;
 // the unsubscribe link is "#".
 func (h *Handlers) wizardRenderData(src string, campaignVars map[string]any) map[string]any {
-	data := buildSampleData(src)
+	data := emailtpl.BuildSampleData(src)
 	globalVars, err := h.settings.GetGlobalVariablesMap()
 	if err != nil {
 		h.logger.Error("failed to get global variables", "error", err)

@@ -22,6 +22,12 @@ import (
 
 func setup(t *testing.T) (*sql.DB, *httptest.Server) {
 	t.Helper()
+	return setupWith(t, nil)
+}
+
+// setupWith is setup with a hook that tunes the server before it starts.
+func setupWith(t *testing.T, configure func(*Server)) (*sql.DB, *httptest.Server) {
+	t.Helper()
 	d, err := db.New(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -34,7 +40,11 @@ func setup(t *testing.T) (*sql.DB, *httptest.Server) {
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv := httptest.NewServer(New(d.DB, logger, "test").Handler())
+	m := New(d.DB, logger, "test")
+	if configure != nil {
+		configure(m)
+	}
+	srv := httptest.NewServer(m.Handler())
 	t.Cleanup(srv.Close)
 	return d.DB, srv
 }
@@ -168,7 +178,44 @@ func TestToolNamesFollowPermissions(t *testing.T) {
 	if got := s.ToolNames(nil); len(got) != 0 {
 		t.Errorf("no permissions: %v", got)
 	}
-	if got := s.ToolNames([]string{models.MCPPermRead}); len(got) != 4 {
+	if got := s.ToolNames([]string{models.MCPPermRead}); len(got) != 9 {
 		t.Errorf("read: %v", got)
+	}
+	if got := s.ToolNames([]string{models.MCPPermRead, models.MCPPermInfra}); !slices.Contains(got, "get_queue") || !slices.Contains(got, "list_dlq") || len(got) != 11 {
+		t.Errorf("read+infra: %v", got)
+	}
+	want := []string{"list_campaigns", "list_jobs", "get_job", "list_templates", "get_template", "list_domains", "check_domain_dns", "list_recipient_lists", "list_sends", "create_template", "update_template", "preview_template"}
+	got := s.ToolNames([]string{models.MCPPermRead, models.MCPPermTemplates})
+	slices.Sort(want)
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("read+templates: %v", got)
+	}
+}
+
+func TestMCPRejectsBatchesAndHugeBodies(t *testing.T) {
+	d, srv := setup(t)
+	tok := issue(t, d)
+	post := func(body string) int {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+tok.Token)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	batch := `[{"jsonrpc":"2.0","id":1,"method":"tools/list"},{"jsonrpc":"2.0","id":2,"method":"tools/list"}]`
+	if got := post(batch); got != http.StatusBadRequest {
+		t.Errorf("batch: %d", got)
+	}
+	if got := post("  \n" + batch); got != http.StatusBadRequest {
+		t.Errorf("batch with leading whitespace: %d", got)
+	}
+	if got := post(`{"x":"` + strings.Repeat("a", MaxBodyBytes) + `"}`); got != http.StatusRequestEntityTooLarge {
+		t.Errorf("oversized: %d", got)
 	}
 }

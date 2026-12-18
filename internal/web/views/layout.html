@@ -123,6 +123,7 @@
                 <li><a href="/settings" class="nav-sub-item{{if eq .Active "settings"}} active{{end}}"{{if eq .Active "settings"}} aria-current="page"{{end}}><span class="nav-label" data-i18n="sub.settings">Settings</span></a></li>
                 <li><a href="/settings/users" class="nav-sub-item{{if eq .Active "users"}} active{{end}}"{{if eq .Active "users"}} aria-current="page"{{end}}><span class="nav-label" data-i18n="sub.users">Users</span></a></li>
                 <li><a href="/settings/api-keys" class="nav-sub-item{{if eq .Active "apikeys"}} active{{end}}"{{if eq .Active "apikeys"}} aria-current="page"{{end}}><span class="nav-label" data-i18n="sub.api_keys">API keys</span></a></li>
+                <li><a href="/settings/mcp-tokens" class="nav-sub-item{{if eq .Active "mcptokens_admin"}} active{{end}}"{{if eq .Active "mcptokens_admin"}} aria-current="page"{{end}}><span class="nav-label" data-i18n="sub.mcp_tokens">MCP tokens</span></a></li>
                 <li><a href="/settings/tracking" class="nav-sub-item{{if eq .Active "tracking"}} active{{end}}"{{if eq .Active "tracking"}} aria-current="page"{{end}}><span class="nav-label" data-i18n="sub.tracking">Tracking</span></a></li>
                 <li><a href="/settings/audit" class="nav-sub-item{{if eq .Active "audit"}} active{{end}}"{{if eq .Active "audit"}} aria-current="page"{{end}}><span class="nav-label" data-i18n="sub.audit">Audit log</span></a></li>
             </ul>
@@ -193,6 +194,7 @@
             <a href="/settings" class="subnav-item{{if eq .Active "settings"}} active{{end}}"{{if eq .Active "settings"}} aria-current="page"{{end}}><span data-i18n="sub.settings">Settings</span></a>
             <a href="/settings/users" class="subnav-item{{if eq .Active "users"}} active{{end}}"{{if eq .Active "users"}} aria-current="page"{{end}}><span data-i18n="sub.users">Users</span></a>
             <a href="/settings/api-keys" class="subnav-item{{if eq .Active "apikeys"}} active{{end}}"{{if eq .Active "apikeys"}} aria-current="page"{{end}}><span data-i18n="sub.api_keys">API keys</span></a>
+            <a href="/settings/mcp-tokens" class="subnav-item{{if eq .Active "mcptokens_admin"}} active{{end}}"{{if eq .Active "mcptokens_admin"}} aria-current="page"{{end}}><span data-i18n="sub.mcp_tokens">MCP tokens</span></a>
             <a href="/settings/tracking" class="subnav-item{{if eq .Active "tracking"}} active{{end}}"{{if eq .Active "tracking"}} aria-current="page"{{end}}><span data-i18n="sub.tracking">Tracking</span></a>
             <a href="/settings/audit" class="subnav-item{{if eq .Active "audit"}} active{{end}}"{{if eq .Active "audit"}} aria-current="page"{{end}}><span data-i18n="sub.audit">Audit log</span></a>
             {{else}}

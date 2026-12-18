@@ -21,12 +21,13 @@ const (
 )
 
 func (s *Server) tools() []tool {
-	return []tool{
+	return append([]tool{
 		{name: "list_campaigns", perm: models.MCPPermRead, add: s.addListCampaigns},
 		{name: "list_jobs", perm: models.MCPPermRead, add: s.addListJobs},
 		{name: "get_job", perm: models.MCPPermRead, add: s.addGetJob},
 		{name: "list_templates", perm: models.MCPPermRead, add: s.addListTemplates},
-	}
+		{name: "get_template", perm: models.MCPPermRead, add: s.addGetTemplate},
+	}, append(s.infraTools(), s.templateTools()...)...)
 }
 
 func clampLimit(n int) int {
@@ -58,6 +59,7 @@ type campaignOut struct {
 type listCampaignsOut struct {
 	Campaigns []campaignOut `json:"campaigns"`
 	Total     int           `json:"total"`
+	HasMore   bool          `json:"has_more"`
 }
 
 func (s *Server) addListCampaigns(srv *sdk.Server, _ *models.MCPAuth) {
@@ -70,7 +72,7 @@ func (s *Server) addListCampaigns(srv *sdk.Server, _ *models.MCPAuth) {
 		if err != nil {
 			return nil, listCampaignsOut{}, s.internal("list campaigns", err)
 		}
-		out := listCampaignsOut{Campaigns: make([]campaignOut, 0, len(list)), Total: total}
+		out := listCampaignsOut{Campaigns: make([]campaignOut, 0, len(list)), Total: total, HasMore: hasMore(in.Offset, len(list), total)}
 		for _, c := range list {
 			out.Campaigns = append(out.Campaigns, campaignOut{
 				ID: c.ID, Name: c.Name, Description: c.Description, FromEmail: c.FromEmail, FromName: c.FromName,
@@ -106,8 +108,9 @@ type jobSummaryOut struct {
 }
 
 type listJobsOut struct {
-	Jobs  []jobSummaryOut `json:"jobs"`
-	Total int             `json:"total"`
+	Jobs    []jobSummaryOut `json:"jobs"`
+	Total   int             `json:"total"`
+	HasMore bool            `json:"has_more"`
 }
 
 func jobSummary(j models.SendJob, st models.JobStats) jobSummaryOut {
@@ -137,7 +140,7 @@ func (s *Server) addListJobs(srv *sdk.Server, _ *models.MCPAuth) {
 		if err != nil {
 			return nil, listJobsOut{}, s.internal("job stats", err)
 		}
-		out := listJobsOut{Jobs: make([]jobSummaryOut, 0, len(list)), Total: total}
+		out := listJobsOut{Jobs: make([]jobSummaryOut, 0, len(list)), Total: total, HasMore: hasMore(in.Offset, len(list), total)}
 		for _, j := range list {
 			out.Jobs = append(out.Jobs, jobSummary(j, stats[j.ID]))
 		}
@@ -290,6 +293,7 @@ type templateOut struct {
 type listTemplatesOut struct {
 	Templates []templateOut `json:"templates"`
 	Total     int           `json:"total"`
+	HasMore   bool          `json:"has_more"`
 }
 
 func (s *Server) addListTemplates(srv *sdk.Server, _ *models.MCPAuth) {
@@ -302,7 +306,7 @@ func (s *Server) addListTemplates(srv *sdk.Server, _ *models.MCPAuth) {
 		if err != nil {
 			return nil, listTemplatesOut{}, s.internal("list templates", err)
 		}
-		out := listTemplatesOut{Templates: make([]templateOut, 0, len(list)), Total: total}
+		out := listTemplatesOut{Templates: make([]templateOut, 0, len(list)), Total: total, HasMore: hasMore(in.Offset, len(list), total)}
 		for _, t := range list {
 			out.Templates = append(out.Templates, templateOut{
 				ID: t.ID, Name: t.Name, Description: t.Description, Subject: t.Subject, Folder: t.Folder,
@@ -312,6 +316,8 @@ func (s *Server) addListTemplates(srv *sdk.Server, _ *models.MCPAuth) {
 		return nil, out, nil
 	})
 }
+
+func errorf(format string, a ...any) error { return fmt.Errorf(format, a...) }
 
 // internal logs a failure and returns an error without database details.
 func (s *Server) internal(what string, err error) error {

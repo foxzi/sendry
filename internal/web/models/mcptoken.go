@@ -12,7 +12,8 @@ const MCPTokenPrefix = "smcp_"
 
 // MCP permission groups. A token holds a set of them; the keys are stored as strings.
 const (
-	MCPPermRead      = "read"       // view stats, queue, domains, templates, list counters, campaigns
+	MCPPermRead      = "read"       // view stats, domains, templates, list counters, campaigns
+	MCPPermInfra     = "infra"      // MTA queue and dead letter queue
 	MCPPermTemplates = "templates"  // edit templates
 	MCPPermRecip     = "recipients" // lists, recipients, CSV import
 	MCPPermCampaigns = "campaigns"  // campaign drafts
@@ -40,6 +41,7 @@ type MCPPermissionDef struct {
 // group starts covering an admin-only section. Order is display order.
 var MCPPermissions = []MCPPermissionDef{
 	{Key: MCPPermRead, MinRole: RoleUser, Always: true},
+	{Key: MCPPermInfra, MinRole: RoleUser},
 	{Key: MCPPermTemplates, MinRole: RoleUser},
 	{Key: MCPPermRecip, MinRole: RoleUser},
 	{Key: MCPPermCampaigns, MinRole: RoleUser},
@@ -113,6 +115,9 @@ func MCPPermissionsAllowedForRole(perms []string, role UserRole) []string {
 	return out
 }
 
+// MaxActiveMCPTokensPerUser caps the tokens (not revoked, not expired) one user may hold.
+const MaxActiveMCPTokensPerUser = 10
+
 // MCPTokenLifetimesDays are the lifetimes a user may choose. 0 means the token never expires.
 var MCPTokenLifetimesDays = []int{7, 30, 90, 0}
 
@@ -143,6 +148,13 @@ func (t *MCPToken) Active(now time.Time) bool { return !t.Revoked() && !t.Expire
 
 // HasPermission reports whether the token itself holds the group (roles are not applied).
 func (t *MCPToken) HasPermission(p string) bool { return slices.Contains(t.Permissions, p) }
+
+// MCPTokenWithOwner is a token together with its owner, for the admin list.
+type MCPTokenWithOwner struct {
+	MCPToken
+	OwnerEmail string
+	OwnerName  string
+}
 
 // MCPTokenCreateResult is returned when a token is created. Token is shown only once.
 type MCPTokenCreateResult struct {

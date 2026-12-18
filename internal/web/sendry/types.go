@@ -26,13 +26,14 @@ type ServerInfoResponse struct {
 	IPv6     string `json:"ipv6,omitempty"`
 }
 
-// QueueStats represents queue statistics
+// QueueStats represents queue statistics; fields mirror queue.QueueStats on the MTA.
 type QueueStats struct {
 	Pending   int `json:"pending"`
-	Sent      int `json:"sent"`
+	Sending   int `json:"sending"`
+	Delivered int `json:"delivered"`
 	Failed    int `json:"failed"`
-	Retrying  int `json:"retrying"`
-	RateLimit int `json:"rate_limit"`
+	Deferred  int `json:"deferred"`
+	Total     int `json:"total"`
 }
 
 // SendRequest represents email send request

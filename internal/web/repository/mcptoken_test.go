@@ -205,3 +205,104 @@ func TestMCPToken_NeverExpires(t *testing.T) {
 		t.Errorf("revoked token without expiry: %v", err)
 	}
 }
+
+func TestMCPToken_ListAllAndRevokeAny(t *testing.T) {
+	db := setupTestDB(t)
+	addMCPTestUser(t, db, "u1", "user")
+	addMCPTestUser(t, db, "u2", "user")
+	repo := NewMCPTokenRepository(db)
+	a := newMCPToken(t, repo, "u1", nil, time.Hour)
+	b := newMCPToken(t, repo, "u2", nil, 0)
+
+	all, err := repo.ListAll("", false)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("list all: %v %v", all, err)
+	}
+	if all[0].OwnerEmail == "" {
+		t.Error("owner is not joined")
+	}
+	if got, _ := repo.ListAll("u2@", false); len(got) != 1 || got[0].ID != b.ID {
+		t.Errorf("search by owner: %v", got)
+	}
+	if got, _ := repo.ListAll("100%", false); len(got) != 0 {
+		t.Errorf("LIKE wildcard must be escaped: %v", got)
+	}
+
+	ok, err := repo.RevokeAny(a.ID)
+	if err != nil || !ok {
+		t.Fatalf("revoke any: %v %v", ok, err)
+	}
+	if ok, _ := repo.RevokeAny(a.ID); ok {
+		t.Error("second revoke reported success")
+	}
+	if ok, _ := repo.RevokeAny("nope"); ok {
+		t.Error("unknown token revoked")
+	}
+	if _, err := repo.Authenticate(a.Token); !errors.Is(err, ErrMCPTokenInvalid) {
+		t.Errorf("revoked by admin: %v", err)
+	}
+	if got, _ := repo.ListAll("", false); len(got) != 1 {
+		t.Errorf("revoked must be hidden by default: %d", len(got))
+	}
+	if got, _ := repo.ListAll("", true); len(got) != 2 {
+		t.Errorf("show revoked: %d", len(got))
+	}
+}
+
+func TestMCPToken_ActiveLimit(t *testing.T) {
+	db := setupTestDB(t)
+	addMCPTestUser(t, db, "u1", "user")
+	addMCPTestUser(t, db, "u2", "user")
+	repo := NewMCPTokenRepository(db)
+
+	var first *models.MCPTokenCreateResult
+	for i := 0; i < models.MaxActiveMCPTokensPerUser; i++ {
+		r := newMCPToken(t, repo, "u1", nil, time.Hour)
+		if first == nil {
+			first = r
+		}
+	}
+	if n, _ := repo.CountActive("u1"); n != models.MaxActiveMCPTokensPerUser {
+		t.Fatalf("active: %d", n)
+	}
+	if _, err := repo.Create(MCPTokenCreateOptions{UserID: "u1", Name: "x"}); !errors.Is(err, ErrMCPTokenLimit) {
+		t.Fatalf("over the limit: %v", err)
+	}
+	// the limit is per user
+	newMCPToken(t, repo, "u2", nil, time.Hour)
+	// a revoked token frees a slot
+	if ok, _ := repo.Revoke(first.ID, "u1"); !ok {
+		t.Fatal("revoke")
+	}
+	newMCPToken(t, repo, "u1", nil, time.Hour)
+	// an expired token does not count
+	if _, err := db.Exec(`UPDATE mcp_tokens SET expires_at = ? WHERE user_id = 'u1' AND revoked_at IS NULL AND id != (SELECT id FROM mcp_tokens WHERE user_id = 'u1' AND revoked_at IS NULL LIMIT 1)`, time.Now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := repo.CountActive("u1"); n != 1 {
+		t.Errorf("active after expiry: %d", n)
+	}
+	newMCPToken(t, repo, "u1", nil, time.Hour)
+}
+
+// Deleting a user through the real delete path removes the tokens with it.
+func TestMCPToken_DeletedUserTokensStop(t *testing.T) {
+	db := setupTestDB(t)
+	addMCPTestUser(t, db, "u1", "user")
+	repo := NewMCPTokenRepository(db)
+	tok := newMCPToken(t, repo, "u1", nil, time.Hour)
+	if _, err := repo.Authenticate(tok.Token); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewSettingsRepository(db).DeleteUser("u1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Authenticate(tok.Token); !errors.Is(err, ErrMCPTokenInvalid) {
+		t.Errorf("token of a deleted user: %v", err)
+	}
+	var n int
+	db.QueryRow(`SELECT COUNT(*) FROM mcp_tokens WHERE user_id = 'u1'`).Scan(&n)
+	if n != 0 {
+		t.Errorf("tokens left after user delete: %d", n)
+	}
+}

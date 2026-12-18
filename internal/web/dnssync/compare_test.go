@@ -1,4 +1,4 @@
-package handlers
+package dnssync
 
 import (
 	"context"
@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/foxzi/sendry/internal/dnscheck"
-	"github.com/foxzi/sendry/internal/web/dnssync"
 )
 
 func TestCompareWithRecommended(t *testing.T) {
@@ -17,10 +16,10 @@ func TestCompareWithRecommended(t *testing.T) {
 		{Type: "DMARC Record", Status: "warning", Message: "none policy"},
 		{Type: "MTA-STS Record", Status: "not_found"},
 	}}
-	recommended := []dnssync.PlanEntry{
-		{Kind: dnssync.RecordSPF, Name: "example.com", Expected: "v=spf1 a mx ~all"},
-		{Kind: dnssync.RecordDKIM, Name: "mail._domainkey.example.com", Expected: "v=DKIM1; k=rsa; p=NEW"},
-		{Kind: dnssync.RecordDMARC, Name: "_dmarc.example.com", Expected: "v=DMARC1; p=quarantine"},
+	recommended := []PlanEntry{
+		{Kind: RecordSPF, Name: "example.com", Expected: "v=spf1 a mx ~all"},
+		{Kind: RecordDKIM, Name: "mail._domainkey.example.com", Expected: "v=DKIM1; k=rsa; p=NEW"},
+		{Kind: RecordDMARC, Name: "_dmarc.example.com", Expected: "v=DMARC1; p=quarantine"},
 	}
 	dns := map[string][]string{
 		"example.com":                 {"google-site-verification=x", "v=spf1  a mx ~all"},
@@ -34,7 +33,7 @@ func TestCompareWithRecommended(t *testing.T) {
 		return nil, &net.DNSError{IsNotFound: true}
 	}
 
-	compareWithRecommended(context.Background(), res, recommended, lookup)
+	CompareWithRecommended(context.Background(), res, recommended, lookup)
 
 	if r := res.Results[1]; r.Status != "ok" || r.Message != "Matches the recommended value" {
 		t.Errorf("SPF = %+v", r)
@@ -52,13 +51,13 @@ func TestCompareWithRecommended(t *testing.T) {
 
 func TestPickTXT(t *testing.T) {
 	records := []string{"foo", "v=DMARC1; p=none", "v=DMARC1; p=quarantine"}
-	if got := pickTXT(records, "v=DMARC1; p=quarantine"); got != "v=DMARC1; p=quarantine" {
+	if got := PickTXT(records, "v=DMARC1; p=quarantine"); got != "v=DMARC1; p=quarantine" {
 		t.Errorf("exact match = %q", got)
 	}
-	if got := pickTXT(records, "v=DMARC1; p=reject"); got != "v=DMARC1; p=none" {
+	if got := PickTXT(records, "v=DMARC1; p=reject"); got != "v=DMARC1; p=none" {
 		t.Errorf("same family = %q", got)
 	}
-	if got := pickTXT([]string{"foo"}, "v=spf1 -all"); got != "" {
+	if got := PickTXT([]string{"foo"}, "v=spf1 -all"); got != "" {
 		t.Errorf("unrelated = %q", got)
 	}
 }

@@ -309,6 +309,10 @@ func (h *Handlers) getServersStatus() []map[string]any {
 	return servers
 }
 
+// TrustedProxies returns the parsed server.trusted_proxies, so other
+// components use the same value instead of parsing the config again.
+func (h *Handlers) TrustedProxies() tracking.TrustedProxies { return h.proxies }
+
 func auditJSON(m map[string]any) string {
 	b, err := json.Marshal(m)
 	if err != nil {
@@ -339,3 +343,6 @@ func (h *Handlers) NavStats(w http.ResponseWriter, r *http.Request) {
 		"queue": totalQueue,
 	})
 }
+
+// Sendry returns the MTA server manager shared with other components (MCP).
+func (h *Handlers) Sendry() *sendry.Manager { return h.sendry }

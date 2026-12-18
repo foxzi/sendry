@@ -17,7 +17,6 @@ import (
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/repository"
 	"github.com/foxzi/sendry/internal/web/static"
-	"github.com/foxzi/sendry/internal/web/tracking"
 	"github.com/foxzi/sendry/internal/web/views"
 	"github.com/foxzi/sendry/internal/web/worker"
 )
@@ -145,7 +144,7 @@ func (s *Server) setupRoutes() http.Handler {
 	mux.Handle("/api/", apiAuth(apiMux))
 
 	// MCP endpoint for AI assistants (personal MCP token auth, see internal/web/mcp)
-	mux.Handle(mcp.Path, mcp.New(s.db.DB, s.logger, buildinfo.Version).Handler())
+	mux.Handle(mcp.Path, mcp.New(s.db.DB, s.logger, buildinfo.Version).WithSendry(h.Sendry()).WithTrustedProxies(h.TrustedProxies()).Handler())
 
 	// Protected routes
 	protected := http.NewServeMux()
@@ -333,6 +332,8 @@ func (s *Server) setupRoutes() http.Handler {
 	protected.HandleFunc("POST /settings/api-keys/{id}/edit", adminOnly(http.HandlerFunc(h.APIKeyEdit)).ServeHTTP)
 	protected.HandleFunc("POST /settings/api-keys/{id}/toggle", adminOnly(http.HandlerFunc(h.APIKeyToggle)).ServeHTTP)
 	protected.HandleFunc("DELETE /settings/api-keys/{id}", adminOnly(http.HandlerFunc(h.APIKeyDelete)).ServeHTTP)
+	protected.HandleFunc("GET /settings/mcp-tokens", adminOnly(http.HandlerFunc(h.MCPTokensAdmin)).ServeHTTP)
+	protected.HandleFunc("POST /settings/mcp-tokens/{id}/revoke", adminOnly(http.HandlerFunc(h.MCPTokenRevokeAdmin)).ServeHTTP)
 	protected.HandleFunc("GET /settings/test-email", adminOnly(http.HandlerFunc(h.SettingsTestEmail)).ServeHTTP)
 	protected.HandleFunc("POST /settings/test-email", adminOnly(http.HandlerFunc(h.SettingsTestEmail)).ServeHTTP)
 
@@ -364,11 +365,7 @@ func (s *Server) setupRoutes() http.Handler {
 	// Apply IP filter if configured. Public tracking paths (/t/, /u/) are
 	// reached by email readers from anywhere, so they bypass the filter.
 	if len(s.cfg.Server.AllowedIPs) > 0 {
-		proxies, err := tracking.ParseTrustedProxies(s.cfg.Server.TrustedProxies)
-		if err != nil {
-			s.logger.Error("invalid server.trusted_proxies, client IP headers are ignored", "error", err)
-		}
-		filtered := middleware.IPFilter(s.cfg.Server.AllowedIPs, proxies, s.logger)(handler)
+		filtered := middleware.IPFilter(s.cfg.Server.AllowedIPs, h.TrustedProxies(), s.logger)(handler)
 		open := handler
 		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if middleware.IsPublicTrackingPath(r.URL.Path) {

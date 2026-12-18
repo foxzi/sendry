@@ -201,3 +201,87 @@ func TestMCPTokenCreate_NoExpiry(t *testing.T) {
 		t.Errorf("tokens without expiry: %d", n)
 	}
 }
+
+func adminMCPRequest(method, path string, userID, role string, pathValues ...string) *http.Request {
+	return mcpRequest(method, path, nil, userID, role, pathValues...)
+}
+
+func TestMCPTokensAdmin_ForbiddenForUser(t *testing.T) {
+	h, _ := newCampaignTestHandlers(t, "")
+	addHandlerTestUser(t, h, "u1", "user")
+	createMCPToken(h, "u1", "user", url.Values{"name": {"mine"}, "expires_in_days": {"7"}})
+	tok, _ := h.mcpTokens.ListByUser("u1")
+
+	guard := middleware.AdminOnly(h.Forbidden)
+	for name, hf := range map[string]http.HandlerFunc{"list": h.MCPTokensAdmin, "revoke": h.MCPTokenRevokeAdmin} {
+		w := httptest.NewRecorder()
+		guard(hf).ServeHTTP(w, adminMCPRequest(http.MethodPost, "/settings/mcp-tokens", "u1", "user", "id", tok[0].ID))
+		if w.Code != http.StatusForbidden {
+			t.Errorf("%s: %d", name, w.Code)
+		}
+	}
+	if got, _ := h.mcpTokens.GetByID(tok[0].ID); got.Revoked() {
+		t.Error("token revoked by a non-admin")
+	}
+}
+
+func TestMCPTokensAdmin_ListAndRevoke(t *testing.T) {
+	h, d := newCampaignTestHandlers(t, "")
+	addHandlerTestUser(t, h, "u1", "user")
+	addHandlerTestUser(t, h, "a1", "admin")
+	createMCPToken(h, "u1", "user", url.Values{"name": {"alpha-token"}, "expires_in_days": {"7"}})
+	tok, _ := h.mcpTokens.ListByUser("u1")
+
+	w := httptest.NewRecorder()
+	h.MCPTokensAdmin(w, adminMCPRequest(http.MethodGet, "/settings/mcp-tokens", "a1", "admin"))
+	body := w.Body.String()
+	if w.Code != http.StatusOK || !strings.Contains(body, "alpha-token") || !strings.Contains(body, "u1@example.com") {
+		t.Fatalf("admin must see the token and its owner: %d", w.Code)
+	}
+	if strings.Contains(body, tok[0].Hash) {
+		t.Error("hash leaked")
+	}
+
+	w = httptest.NewRecorder()
+	h.MCPTokenRevokeAdmin(w, adminMCPRequest(http.MethodPost, "/", "a1", "admin", "id", tok[0].ID))
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("revoke: %d", w.Code)
+	}
+	if got, _ := h.mcpTokens.GetByID(tok[0].ID); !got.Revoked() {
+		t.Error("token not revoked")
+	}
+	var details, actor string
+	d.QueryRow(`SELECT details, user_id FROM audit_log WHERE entity_type = 'mcp_token' AND action = 'revoke'`).Scan(&details, &actor)
+	if actor != "a1" || !strings.Contains(details, "revoked_by_admin") || !strings.Contains(details, "u1@example.com") {
+		t.Errorf("audit: %q %q", actor, details)
+	}
+
+	w = httptest.NewRecorder()
+	h.MCPTokenRevokeAdmin(w, adminMCPRequest(http.MethodPost, "/", "a1", "admin", "id", "nope"))
+	if w.Code != http.StatusNotFound {
+		t.Errorf("unknown token: %d", w.Code)
+	}
+}
+
+func TestMCPTokenCreate_LimitRefused(t *testing.T) {
+	h, d := newCampaignTestHandlers(t, "")
+	addHandlerTestUser(t, h, "u1", "user")
+	form := url.Values{"name": {"x"}, "expires_in_days": {"7"}}
+	for i := 0; i < models.MaxActiveMCPTokensPerUser; i++ {
+		if w := createMCPToken(h, "u1", "user", form); w.Code != http.StatusOK {
+			t.Fatalf("token %d: %d", i, w.Code)
+		}
+	}
+	w := createMCPToken(h, "u1", "user", form)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "mcp.limit_reached") {
+		t.Errorf("11th token: %d", w.Code)
+	}
+	if strings.Contains(w.Body.String(), "smcp_") && strings.Contains(w.Body.String(), `id="mcp-new-token"`) {
+		t.Error("a token was shown")
+	}
+	var n int
+	d.QueryRow(`SELECT COUNT(*) FROM mcp_tokens`).Scan(&n)
+	if n != models.MaxActiveMCPTokensPerUser {
+		t.Errorf("tokens: %d", n)
+	}
+}
