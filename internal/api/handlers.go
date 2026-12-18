@@ -62,8 +62,24 @@ type MessageSummary struct {
 	ID        string    `json:"id"`
 	From      string    `json:"from"`
 	To        []string  `json:"to"`
+	Subject   string    `json:"subject,omitempty"`
 	Status    string    `json:"status"`
 	CreatedAt time.Time `json:"created_at"`
+}
+
+// messageSubject reads the decoded Subject header from raw message data.
+// A message without readable headers gets an empty subject.
+func messageSubject(data []byte) string {
+	msg, err := mail.ReadMessage(bytes.NewReader(data))
+	if err != nil {
+		return ""
+	}
+	raw := msg.Header.Get("Subject")
+	subject, err := new(mime.WordDecoder).DecodeHeader(raw)
+	if err != nil {
+		return raw
+	}
+	return subject
 }
 
 // HealthResponse is the response for GET /health
@@ -328,6 +344,7 @@ func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request) {
 			ID:        msg.ID,
 			From:      msg.From,
 			To:        msg.To,
+			Subject:   messageSubject(msg.Data),
 			Status:    string(msg.Status),
 			CreatedAt: msg.CreatedAt,
 		}
@@ -547,6 +564,7 @@ func (s *Server) handleDLQ(w http.ResponseWriter, r *http.Request) {
 			ID:        msg.ID,
 			From:      msg.From,
 			To:        msg.To,
+			Subject:   messageSubject(msg.Data),
 			Status:    string(msg.Status),
 			CreatedAt: msg.CreatedAt,
 		}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/smtp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -196,7 +197,7 @@ func runTestSend(cmd *cobra.Command, args []string) error {
 }
 
 func runTestSMTP(cmd *cobra.Command, args []string) error {
-	addr := fmt.Sprintf("%s:%d", testSMTPHost, testSMTPPort)
+	addr := net.JoinHostPort(testSMTPHost, strconv.Itoa(testSMTPPort))
 	timeout := time.Duration(testSMTPTimeout) * time.Second
 
 	fmt.Printf("Testing SMTP connection to %s\n\n", addr)

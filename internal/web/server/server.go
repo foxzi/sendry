@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"github.com/foxzi/sendry/internal/buildinfo"
 	"log/slog"
 	"net/http"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/foxzi/sendry/internal/web/config"
 	"github.com/foxzi/sendry/internal/web/db"
 	"github.com/foxzi/sendry/internal/web/handlers"
+	"github.com/foxzi/sendry/internal/web/mcp"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/repository"
@@ -141,6 +143,9 @@ func (s *Server) setupRoutes() http.Handler {
 	apiKeysRepo := repository.NewAPIKeyRepository(s.db.DB)
 	apiAuth := middleware.APIAuth(apiKeysRepo, s.logger)
 	mux.Handle("/api/", apiAuth(apiMux))
+
+	// MCP endpoint for AI assistants (personal MCP token auth, see internal/web/mcp)
+	mux.Handle(mcp.Path, mcp.New(s.db.DB, s.logger, buildinfo.Version).Handler())
 
 	// Protected routes
 	protected := http.NewServeMux()
@@ -299,6 +304,11 @@ func (s *Server) setupRoutes() http.Handler {
 
 	// Internal endpoints
 	protected.HandleFunc("GET /nav-stats", h.NavStats)
+
+	// Personal MCP tokens: every role, each user sees only their own
+	protected.HandleFunc("GET /account/mcp-tokens", h.MCPTokensList)
+	protected.HandleFunc("POST /account/mcp-tokens", h.MCPTokenCreate)
+	protected.HandleFunc("POST /account/mcp-tokens/{id}/revoke", h.MCPTokenRevoke)
 
 	// Monitoring
 	protected.HandleFunc("GET /monitoring", h.Monitoring)

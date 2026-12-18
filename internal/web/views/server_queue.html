@@ -15,8 +15,7 @@
     <div class="card-header">
         <span>{{.Total}} <span data-i18n="queue.messages_in_queue">messages in queue</span></span>
         {{if .Messages}}
-        <input type="text" id="queue-search" class="form-control" data-i18n-placeholder="infra.search_by_id_from_to_subject" placeholder="Search by ID, From, To, Subject..."
-               style="max-width: 300px; display: inline-block; margin-left: 1rem;">
+        <div class="filter-form table-filter"><input type="search" id="queue-search" class="input" data-i18n-placeholder="infra.search_by_id_from_to_subject" placeholder="Search by ID, From, To, Subject..."></div>
         {{end}}
     </div>
     <div class="card-body">
@@ -39,15 +38,17 @@
                 <tr>
                     <td><a href="/servers/{{$.ServerName}}/queue/{{.ID}}">{{slice .ID 0 8}}...</a></td>
                     <td>{{.From}}</td>
-                    <td>{{.To}}</td>
+                    <td>{{joinList .To}}</td>
                     <td>{{.Subject}}</td>
-                    <td data-i18n="status.{{.Status}}">{{.Status}}</td>
-                    <td>{{.CreatedAt}}</td>
+                    <td><span class="badge badge-{{.Status}}" data-i18n="status.{{.Status}}">{{.Status}}</span></td>
+                    <td class="nowrap" title="{{.CreatedAt}}">{{shortTime .CreatedAt}}</td>
                     <td class="actions">
-                        <a href="/servers/{{$.ServerName}}/queue/{{.ID}}" class="btn btn-sm" data-i18n="view">View</a>
-                        <form method="post" action="/servers/{{$.ServerName}}/queue/{{.ID}}/delete" style="display: inline;">
-                            <button type="submit" class="btn btn-sm btn-danger" onclick="return confirm(I18n.t('infra.delete_this_message_from_queue'))" data-i18n="delete">Delete</button>
-                        </form>
+                        <div class="icon-actions">
+                            <a href="/servers/{{$.ServerName}}/queue/{{.ID}}" class="btn-icon-sm" title="View" data-i18n-title="view" aria-label="View" data-i18n-aria="view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></a>
+                            <form method="post" action="/servers/{{$.ServerName}}/queue/{{.ID}}/delete" onsubmit="return confirm(I18n.t('infra.delete_this_message_from_queue'))">
+                                <button type="submit" class="btn-icon-sm btn-icon-danger" title="Delete" data-i18n-title="delete" aria-label="Delete" data-i18n-aria="delete"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>
+                            </form>
+                        </div>
                     </td>
                 </tr>
                 {{end}}

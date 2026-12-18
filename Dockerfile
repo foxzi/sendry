@@ -4,7 +4,7 @@
 #   docker build --build-arg TARGET=sendry-web -t sendry-web .
 
 # Build stage
-FROM golang:1.24-bookworm AS builder
+FROM golang:1.25-bookworm AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git make ca-certificates gcc libc6-dev \

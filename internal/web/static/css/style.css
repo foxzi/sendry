@@ -1955,6 +1955,9 @@ td.actions form {
 .badge-pending { --badge-color: var(--secondary); }
 .badge-held { --badge-color: var(--viz-7); }
 .badge-sent { --badge-color: var(--success); }
+.badge-delivered { --badge-color: var(--success); }
+.badge-sending { --badge-color: var(--primary); }
+.badge-deferred { --badge-color: var(--warning); }
 .badge-sandbox { --badge-color: #8b5cf6; }
 .badge-production { --badge-color: var(--success); }
 
@@ -4121,3 +4124,14 @@ td.actions form {
 /* Import result: rows by status */
 .import-statuses { list-style: none; display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin-top: .5rem; }
 .import-statuses li { display: flex; align-items: center; gap: .375rem; }
+
+/* Client-side search in a card header: same pill input as the filter rows */
+.card-header .filter-form.table-filter {
+    flex: 0 1 18rem;
+    justify-content: flex-end;
+}
+
+.card-header .filter-form.table-filter input.input {
+    max-width: none;
+    width: 100%;
+}

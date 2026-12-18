@@ -35,7 +35,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.24'
+          go-version: '1.25'
 
       - name: Build binary
         env:
@@ -81,7 +81,7 @@ jobs:
           LDFLAGS="-s -w -linkmode external -extldflags '-static' -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.buildTime=${BUILD_TIME}"
           docker run --rm --platform ${{ matrix.platform }} \
             -v ${{ github.workspace }}:/app -w /app \
-            golang:1.24-alpine \
+            golang:1.25-alpine \
             sh -c "apk add --no-cache gcc musl-dev && \
               CGO_ENABLED=1 go build -buildvcs=false -ldflags \"${LDFLAGS}\" -o sendry-web-linux-${{ matrix.goarch }} ./cmd/sendry-web"
 

@@ -89,6 +89,21 @@ var funcs = template.FuncMap{
 	},
 	"errorType":   stats.ClassifyError,
 	"currentYear": func() int { return time.Now().Year() },
+	// shortTime renders a timestamp to the minute; zero times render empty
+	"shortTime": func(v any) string {
+		t, ok := v.(time.Time)
+		if !ok || t.IsZero() {
+			return ""
+		}
+		return t.Format("2006-01-02 15:04")
+	},
+	// joinList joins a list of addresses with commas; other values print as is
+	"joinList": func(v any) string {
+		if l, ok := v.([]string); ok {
+			return strings.Join(l, ", ")
+		}
+		return fmt.Sprint(v)
+	},
 }
 
 type Engine struct {

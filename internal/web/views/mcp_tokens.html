@@ -1,0 +1,344 @@
+{{define "content"}}
+<div class="page-header">
+    <div>
+        <h1 data-i18n="mcp.title">MCP connection</h1>
+        <p class="text-muted" data-i18n="mcp.subtitle">Personal tokens for connecting AI assistants to the panel. A token acts on your behalf and never has more rights than you do.</p>
+    </div>
+</div>
+
+{{if .NewToken}}
+<div class="card mcp-issued" role="status">
+    <div class="mcp-issued-head">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+        <strong data-i18n="mcp.created">Token created</strong>
+    </div>
+    <p class="text-muted" data-i18n="mcp.copy_now">Copy it now: the token is shown only once. The connection settings below already include it.</p>
+    <div class="mcp-secret">
+        <code id="mcp-new-token">{{.NewToken}}</code>
+        <button type="button" class="btn btn-primary btn-sm" data-copy="mcp-new-token" data-i18n="common.copy">Copy</button>
+    </div>
+    <div id="mcp-issued-connect"></div>
+</div>
+{{end}}
+
+<div class="mcp-layout">
+    <div class="card mcp-list">
+        <div class="card-header">
+            <h2 data-i18n="mcp.tokens">Your tokens</h2>
+        </div>
+        {{if .Tokens}}
+        <div class="table-wrap">
+        <table class="table mcp-table">
+            <thead>
+                <tr>
+                    <th data-i18n="name">Name</th>
+                    <th data-i18n="admin.permissions">Permissions</th>
+                    <th data-i18n="mcp.expires">Expires</th>
+                    <th data-i18n="admin.last_used">Last used</th>
+                    <th><span class="sr-only" data-i18n="actions">Actions</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                {{range .Tokens}}
+                {{$t := .Token}}
+                <tr{{if ne .Status "active"}} class="mcp-row-off"{{end}}>
+                    <td class="name-cell">
+                        <div class="cell-title">
+                            <span>{{$t.Name}}</span>
+                            {{if eq .Status "revoked"}}<span class="badge badge-failed" data-i18n="mcp.revoked">Revoked</span>
+                            {{else if eq .Status "expired"}}<span class="badge badge-failed" data-i18n="mcp.expired">Expired</span>{{end}}
+                        </div>
+                        <div class="key-prefix" title="{{$t.Prefix}}">{{$t.Prefix}}…</div>
+                    </td>
+                    <td class="perms-cell" data-label="Permissions" data-i18n-label="admin.permissions">
+                        <span class="domain-badges">{{range $t.Permissions}}<span class="badge badge-info" data-i18n="mcp.perm.{{.}}">{{.}}</span> {{end}}</span>
+                    </td>
+                    <td class="date-cell" data-label="Expires" data-i18n-label="mcp.expires">
+                        {{if $t.ExpiresAt}}{{$t.ExpiresAt.Format "2006-01-02"}}{{else}}<span data-i18n="mcp.never_short">never</span>{{end}}
+                        <div class="cell-sub"><span data-i18n="admin.created_on">created</span> {{$t.CreatedAt.Format "2006-01-02"}}</div>
+                    </td>
+                    <td class="used-cell" data-label="Last used" data-i18n-label="admin.last_used">
+                        {{if $t.LastUsedAt}}{{$t.LastUsedAt.Format "2006-01-02 15:04"}}{{else}}<span class="text-secondary" data-i18n="admin.never_used">never</span>{{end}}
+                    </td>
+                    <td class="actions">
+                        {{if eq .Status "active"}}
+                        <form method="post" action="/account/mcp-tokens/{{$t.ID}}/revoke">
+                            <button type="submit" class="btn-icon-sm btn-icon-danger" onclick="return confirm(I18n.t('mcp.revoke_confirm'))" title="Revoke" data-i18n-title="mcp.revoke" aria-label="Revoke">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/></svg>
+                            </button>
+                        </form>
+                        {{end}}
+                    </td>
+                </tr>
+                {{end}}
+            </tbody>
+        </table>
+        </div>
+        {{else}}
+        <div class="card-body">
+            <div class="empty-state">
+                <p data-i18n="mcp.none">No tokens yet</p>
+                <p class="text-muted" data-i18n="mcp.none_hint">Issue a token and paste it into your AI assistant's settings.</p>
+            </div>
+        </div>
+        {{end}}
+        <div class="mcp-howto" id="mcp-connect" data-token="{{if .NewToken}}{{.NewToken}}{{else}}TOKEN{{end}}">
+            <h3 data-i18n="mcp.howto">How to connect</h3>
+            <p class="text-muted" data-i18n="mcp.howto_text">Any assistant that supports remote MCP servers connects with these two values. Below are ready settings for popular ones.</p>
+            <dl class="mcp-endpoint">
+                <dt data-i18n="mcp.server_url">Server address</dt>
+                <dd><code id="mcp-url">/mcp</code><button type="button" class="btn btn-sm" data-copy="mcp-url" data-i18n="common.copy">Copy</button></dd>
+                <dt data-i18n="mcp.header">Header</dt>
+                <dd><code id="mcp-header">Authorization: Bearer TOKEN</code><button type="button" class="btn btn-sm" data-copy="mcp-header" data-i18n="common.copy">Copy</button></dd>
+            </dl>
+            <div class="mcp-tabs" role="tablist" aria-label="Assistant">
+                <button type="button" role="tab" data-client="claude">Claude Code</button>
+                <button type="button" role="tab" data-client="codex">Codex</button>
+                <button type="button" role="tab" data-client="cursor">Cursor</button>
+                <button type="button" role="tab" data-client="vscode">VS Code</button>
+                <button type="button" role="tab" data-client="bridge" data-i18n="mcp.client_other">Other</button>
+            </div>
+            <p class="text-muted mcp-client-note" id="mcp-client-note"></p>
+            <div class="mcp-secret mcp-snippet">
+                <pre><code id="mcp-snippet"></code></pre>
+                <button type="button" class="btn btn-sm" data-copy="mcp-snippet" data-i18n="common.copy">Copy</button>
+            </div>
+        </div>
+    </div>
+
+    <form class="card mcp-form" method="post" action="/account/mcp-tokens">
+        <div class="card-header">
+            <h2 data-i18n="mcp.new">New token</h2>
+        </div>
+        <div class="card-body">
+            <div class="form-group">
+                <label for="mcp_name" data-i18n="name">Name</label>
+                <input type="text" id="mcp_name" name="name" required maxlength="100" data-i18n-placeholder="mcp.name_placeholder" placeholder="e.g. Cursor on my laptop">
+            </div>
+
+            <fieldset class="form-group mcp-fieldset">
+                <legend data-i18n="mcp.lifetime">Lifetime</legend>
+                <div class="mcp-segmented">
+                    {{range .Lifetimes}}
+                    <label>
+                        <input type="radio" name="expires_in_days" value="{{.}}"{{if eq . 30}} checked{{end}} required>
+                        {{if eq . 0}}<span data-i18n="mcp.never">No expiry</span>{{else}}<span>{{.}} <span data-i18n="mcp.days">days</span></span>{{end}}
+                    </label>
+                    {{end}}
+                </div>
+            </fieldset>
+
+            <fieldset class="form-group mcp-fieldset">
+                <legend data-i18n="mcp.access">What the assistant can do</legend>
+                <div class="mcp-perms">
+                    {{range .Permissions}}
+                    <label class="mcp-perm{{if .Always}} is-locked{{end}}">
+                        <input type="checkbox" name="permissions" value="{{.Key}}"{{if .Always}} checked disabled{{end}}>
+                        <span class="mcp-perm-text">
+                            <span class="mcp-perm-title" data-i18n="mcp.perm.{{.Key}}">{{.Key}}</span>
+                            <span class="mcp-perm-hint" data-i18n="mcp.perm.{{.Key}}_hint"></span>
+                        </span>
+                        {{if .Always}}<input type="hidden" name="permissions" value="{{.Key}}">{{end}}
+                    </label>
+                    {{end}}
+                </div>
+            </fieldset>
+
+            <button type="submit" class="btn btn-primary mcp-submit" data-i18n="mcp.create">Issue token</button>
+        </div>
+    </form>
+</div>
+
+<script>
+(function () {
+    var box = document.getElementById('mcp-connect');
+    var token = box.dataset.token;
+    var url = location.origin + '/mcp';
+    var issued = document.getElementById('mcp-issued-connect');
+    if (issued) issued.appendChild(box);
+
+    document.getElementById('mcp-url').textContent = url;
+    document.getElementById('mcp-header').textContent = 'Authorization: Bearer ' + token;
+
+    var json = function (o) { return JSON.stringify(o, null, 2); };
+    var clients = {
+        claude: function () {
+            return 'claude mcp add --transport http sendry ' + url +
+                ' --header "Authorization: Bearer ' + token + '"';
+        },
+        codex: function () {
+            return '[mcp_servers.sendry]\n' +
+                'url = ' + JSON.stringify(url) + '\n' +
+                'http_headers = { Authorization = ' + JSON.stringify('Bearer ' + token) + ' }';
+        },
+        cursor: function () {
+            return json({mcpServers: {sendry: {url: url, headers: {Authorization: 'Bearer ' + token}}}});
+        },
+        vscode: function () {
+            return json({servers: {sendry: {type: 'http', url: url, headers: {Authorization: 'Bearer ' + token}}}});
+        },
+        bridge: function () {
+            return json({mcpServers: {sendry: {
+                command: 'npx',
+                args: ['-y', 'mcp-remote', url, '--header', 'Authorization:${SENDRY_AUTH}'],
+                env: {SENDRY_AUTH: 'Bearer ' + token}
+            }}});
+        }
+    };
+    var tabs = box.querySelectorAll('[data-client]');
+    var choose = function (name) {
+        tabs.forEach(function (t) { t.setAttribute('aria-selected', t.dataset.client === name ? 'true' : 'false'); });
+        document.getElementById('mcp-snippet').textContent = clients[name]();
+        try { localStorage.setItem('mcp-client', name); } catch (e) {}
+        // The note is translated by I18n through data-i18n; on the first call the
+        // dictionary may not be ready yet, so t() is only tried.
+        var note = document.getElementById('mcp-client-note');
+        note.setAttribute('data-i18n', 'mcp.client_note.' + name);
+        try { note.textContent = I18n.t('mcp.client_note.' + name); } catch (e) {}
+    };
+    tabs.forEach(function (t) { t.addEventListener('click', function () { choose(t.dataset.client); }); });
+    var saved = null;
+    try { saved = localStorage.getItem('mcp-client'); } catch (e) {}
+    choose(clients[saved] ? saved : 'claude');
+
+    document.querySelectorAll('[data-copy]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            navigator.clipboard.writeText(document.getElementById(btn.dataset.copy).textContent);
+            try { btn.textContent = I18n.t('admin.copied'); } catch (e) {}
+        });
+    });
+})();
+</script>
+
+<style>
+.mcp-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 22rem;
+    gap: 1.5rem;
+    align-items: start;
+}
+@media (max-width: 1100px) {
+    .mcp-layout { grid-template-columns: minmax(0, 1fr); }
+    .mcp-form { order: -1; }
+}
+.mcp-list .table-wrap { border: 0; overflow-x: auto; }
+.mcp-table { table-layout: auto; }
+.mcp-table th, .mcp-table td { vertical-align: top; }
+.mcp-table .name-cell { min-width: 160px; }
+.mcp-table .date-cell { white-space: nowrap; }
+.mcp-table .actions { width: 1%; }
+.mcp-table .cell-title { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; font-weight: 500; }
+.mcp-table .cell-sub { color: var(--text-muted); font-size: .8rem; white-space: nowrap; }
+.mcp-table .key-prefix {
+    color: var(--text-muted); font-size: .8rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    overflow: hidden; text-overflow: ellipsis; max-width: 220px;
+}
+.mcp-table .domain-badges { display: flex; flex-wrap: wrap; gap: .25rem; }
+.mcp-table .badge-info { font-size: .75rem; }
+.mcp-row-off td { color: var(--text-muted); }
+.mcp-row-off .badge-info { opacity: .55; }
+
+.mcp-fieldset { border: 0; padding: 0; margin: 0 0 1.25rem; min-width: 0; }
+.mcp-fieldset legend { font-weight: 500; margin-bottom: .5rem; padding: 0; }
+
+.mcp-segmented {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+.mcp-segmented label { position: relative; margin: 0; cursor: pointer; }
+.mcp-segmented label + label { border-left: 1px solid var(--border); }
+.mcp-segmented input {
+    position: absolute; inset: 0; opacity: 0; width: 100%; margin: 0; cursor: pointer;
+}
+.mcp-segmented label > span {
+    display: block;
+    white-space: nowrap;
+    padding: .45rem .5rem;
+    text-align: center;
+    font-size: .9rem;
+    color: var(--text-muted);
+}
+.mcp-segmented input:checked + span {
+    background: var(--primary-soft);
+    color: var(--primary-dark);
+    font-weight: 600;
+}
+[data-theme="dark"] .mcp-segmented input:checked + span { color: #93c5fd; }
+.mcp-segmented input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: -2px; }
+
+.mcp-perms {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+.mcp-perms .mcp-perm {
+    display: flex;
+    gap: .75rem;
+    align-items: flex-start;
+    padding: .6rem .75rem;
+    margin: 0 !important;
+    font-weight: 400 !important;
+    cursor: pointer;
+}
+.mcp-perm + .mcp-perm { border-top: 1px solid var(--border); }
+.mcp-perm:hover { background: var(--cf-band); }
+.mcp-perm input[type="checkbox"] { width: 16px; height: 16px; margin-top: .2rem; flex: none; accent-color: var(--primary); }
+.mcp-perm.is-locked { cursor: default; }
+.mcp-perm.is-locked:hover { background: none; }
+.mcp-perm-text { display: flex; flex-direction: column; gap: .1rem; min-width: 0; }
+.mcp-perm-title { font-weight: 500; }
+.mcp-perm-hint { font-size: .825rem; color: var(--text-muted); line-height: 1.35; }
+
+.mcp-submit { width: 100%; justify-content: center; }
+
+.mcp-issued {
+    border-color: var(--success);
+    padding: 1rem 1.25rem;
+    margin-bottom: 1.5rem;
+}
+.mcp-issued-head { display: flex; align-items: center; gap: .5rem; color: var(--success); }
+.mcp-issued-head svg { width: 18px; height: 18px; }
+.mcp-issued-head strong { color: var(--text); }
+.mcp-issued > p { margin: .25rem 0 .75rem; }
+.mcp-howto { border-top: 1px solid var(--border); padding: 1.25rem 1.5rem 1.5rem; }
+.mcp-issued .mcp-howto { border-top: 1px solid var(--border); margin: 1.25rem -1.25rem 0; padding: 1.25rem 1.25rem 0; }
+.mcp-endpoint { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .5rem 1rem; align-items: center; margin: 0 0 1.25rem; }
+.mcp-endpoint dt { font-size: .875rem; color: var(--text-muted); }
+.mcp-endpoint dd { margin: 0; display: flex; gap: .5rem; align-items: center; min-width: 0; }
+.mcp-endpoint dd code { flex: 1; min-width: 0; word-break: break-all; background: var(--cf-band); border: 1px solid var(--border); border-radius: var(--radius); padding: .35rem .6rem; }
+@media (max-width: 560px) { .mcp-endpoint { grid-template-columns: minmax(0, 1fr); } }
+.mcp-tabs { display: flex; flex-wrap: wrap; gap: .25rem; border-bottom: 1px solid var(--border); margin-bottom: .75rem; }
+.mcp-tabs button {
+    background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px;
+    padding: .45rem .75rem; font: inherit; font-size: .875rem; color: var(--text-muted); cursor: pointer;
+}
+.mcp-tabs button:hover { color: var(--text); }
+.mcp-tabs button[aria-selected="true"] { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }
+.mcp-tabs button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.mcp-howto p.mcp-client-note { min-height: 1.3em; }
+.mcp-secret.mcp-snippet { align-items: flex-start; }
+.mcp-snippet pre { flex: 1; min-width: 0; margin: 0; overflow-x: auto; }
+.mcp-snippet pre code { display: block; padding: 0; background: none; white-space: pre; word-break: normal; }
+.mcp-howto h3 { font-size: .95rem; font-weight: 600; margin-bottom: .35rem; }
+.mcp-howto p { font-size: .875rem; margin-bottom: .75rem; max-width: 70ch; }
+.mcp-howto code { font-size: .825rem; }
+.mcp-secret {
+    display: flex;
+    gap: .5rem;
+    align-items: center;
+    background: var(--cf-band);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: .5rem .5rem .5rem .75rem;
+}
+.mcp-secret code { flex: 1; min-width: 0; word-break: break-all; font-size: .9rem; }
+.sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+</style>
+{{end}}

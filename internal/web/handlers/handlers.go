@@ -38,6 +38,7 @@ type Handlers struct {
 	domains    *repository.DomainRepository
 	sends      *repository.SendRepository
 	apiKeys    *repository.APIKeyRepository
+	mcpTokens  *repository.MCPTokenRepository
 	blocks     *repository.BlockRepository
 	media      *repository.MediaRepository
 	userSMTP   *repository.UserSMTPRepository
@@ -109,6 +110,7 @@ func New(cfg *config.Config, db *db.DB, logger *slog.Logger, v *views.Engine, oi
 		domains:    domains,
 		sends:      sends,
 		apiKeys:    apiKeys,
+		mcpTokens:  repository.NewMCPTokenRepository(db.DB),
 		blocks:     repository.NewBlockRepository(db.DB),
 		media:      repository.NewMediaRepository(db.DB),
 		userSMTP:   repository.NewUserSMTPRepository(db.DB),

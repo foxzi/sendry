@@ -144,6 +144,10 @@
         </script>
         <div class="sidebar-user">
             <span class="user-email" title="{{.User.Email}}">{{.User.Email}}</span>
+            <a href="/account/mcp-tokens" class="sidebar-logout{{if eq .Active "mcptokens"}} active{{end}}"{{if eq .Active "mcptokens"}} aria-current="page"{{end}} title="MCP connection" data-i18n-title="mcp.menu">
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m10.85 12.15 8.65-8.65"/><path d="m18 5 3 3"/><path d="m15 8 2 2"/></svg>
+                <span class="nav-label" data-i18n="mcp.menu">MCP connection</span>
+            </a>
             <div class="sidebar-user-row">
                 <a href="/auth/logout" class="sidebar-logout" title="Log out" data-i18n-title="logout" aria-label="Log out">
                     <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>

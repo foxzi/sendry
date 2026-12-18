@@ -65,7 +65,7 @@ build-linux-arm64:
 # Build web for Linux (requires CGO for SQLite, uses Docker for cross-compilation).
 # Same as the release workflow: static binary built on Alpine (musl), so it
 # runs on both glibc and musl systems (deb/rpm and Alpine apk packages).
-WEB_LINUX_IMAGE=golang:1.24-alpine
+WEB_LINUX_IMAGE=golang:1.25-alpine
 WEB_STATIC_LDFLAGS=-s -w -linkmode external -extldflags '-static' -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.buildTime=$(BUILD_TIME)
 
 .PHONY: build-web-linux

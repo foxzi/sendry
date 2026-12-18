@@ -109,6 +109,13 @@ const ctxKeyUserEmail ctxKey = "user_email"
 const ctxKeyUserID ctxKey = "user_id"
 const ctxKeyUserRole ctxKey = "user_role"
 
+// WithUser returns ctx carrying the authenticated user, as Auth sets it.
+func WithUser(ctx context.Context, id, email, role string) context.Context {
+	ctx = context.WithValue(ctx, ctxKeyUserEmail, email)
+	ctx = context.WithValue(ctx, ctxKeyUserID, id)
+	return context.WithValue(ctx, ctxKeyUserRole, role)
+}
+
 // GetUserEmail returns the authenticated user's email from request context
 func GetUserEmail(r *http.Request) string {
 	if email, ok := r.Context().Value(ctxKeyUserEmail).(string); ok {
