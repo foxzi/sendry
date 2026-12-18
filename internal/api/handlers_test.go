@@ -702,3 +702,23 @@ func TestParseAddress(t *testing.T) {
 		}
 	}
 }
+
+func TestMessageSubject(t *testing.T) {
+	tests := []struct {
+		name string
+		data string
+		want string
+	}{
+		{"plain", "From: a@example.com\r\nSubject: Hello\r\n\r\nbody", "Hello"},
+		{"encoded", "Subject: =?utf-8?q?=D0=9F=D1=80=D0=B8=D0=B2=D0=B5=D1=82?=\r\n\r\nbody", "Привет"},
+		{"missing", "From: a@example.com\r\n\r\nbody", ""},
+		{"garbage", "not an email", ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := messageSubject([]byte(tc.data)); got != tc.want {
+				t.Errorf("messageSubject() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

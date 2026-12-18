@@ -128,6 +128,7 @@ func (db *DB) Migrate() error {
 		migrationUnsubscribes,
 		migrationJobVariantSnapshots,
 		migrationDNSBLChecks,
+		migrationMCPTokens,
 	}
 
 	for _, m := range migrations {
@@ -865,4 +866,21 @@ CREATE TABLE IF NOT EXISTS job_variant_snapshots (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (job_id, variant_id)
 );
+`
+
+// Personal tokens of users for the MCP server: only the SHA-256 of a token is stored.
+const migrationMCPTokens = `
+CREATE TABLE IF NOT EXISTS mcp_tokens (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    token_hash TEXT UNIQUE NOT NULL,
+    token_prefix TEXT NOT NULL,
+    permissions TEXT NOT NULL DEFAULT '["read"]',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMP, -- NULL: the token never expires
+    last_used_at TIMESTAMP,
+    revoked_at TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_mcp_tokens_user ON mcp_tokens(user_id);
 `

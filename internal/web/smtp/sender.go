@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/smtp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -38,7 +39,7 @@ type Message struct {
 }
 
 func Send(srv Server, msg Message) error {
-	addr := fmt.Sprintf("%s:%d", srv.Host, srv.Port)
+	addr := net.JoinHostPort(srv.Host, strconv.Itoa(srv.Port))
 	if len(msg.To) == 0 {
 		return fmt.Errorf("at least one recipient required")
 	}

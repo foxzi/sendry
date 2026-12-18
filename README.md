@@ -142,7 +142,7 @@ ansible-playbook -i inventory/hosts.yml playbooks/sendry.yml
 
 ### Build from Source
 
-Requires Go 1.24+. The web panel also needs CGO and a C compiler (SQLite).
+Requires Go 1.25+. The web panel also needs CGO and a C compiler (SQLite).
 
 ```bash
 git clone https://github.com/foxzi/sendry.git

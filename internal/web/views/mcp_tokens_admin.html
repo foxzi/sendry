@@ -1,0 +1,85 @@
+{{define "content"}}
+<div class="page-header">
+    <div>
+        <h1 data-i18n="sub.mcp_tokens">MCP tokens</h1>
+        <p class="text-muted" data-i18n="mcp.admin_subtitle">Personal tokens of all users for AI assistants. Revoking a token cuts its client off at once.</p>
+    </div>
+</div>
+
+<div class="card scroll-target" id="results" data-partial>
+    <div class="card-header">
+        <form class="filter-form" method="get" action="/settings/mcp-tokens">
+            <input type="text" name="search" value="{{.Search}}" data-i18n-placeholder="mcp.admin_search" placeholder="Owner or token name" class="input">
+            <label class="mcp-admin-toggle"><input type="checkbox" name="revoked" value="1"{{if .ShowRevoked}} checked{{end}} onchange="this.form.submit()"> <span data-i18n="mcp.show_revoked">Show revoked</span></label>
+            <button type="submit" class="btn" data-i18n="search">Search</button>
+        </form>
+    </div>
+    <div class="card-body">
+        {{if .Tokens}}
+        <div class="table-wrap">
+        <table class="table mcp-table">
+            <thead>
+                <tr>
+                    <th data-i18n="mcp.owner">Owner</th>
+                    <th data-i18n="name">Name</th>
+                    <th data-i18n="admin.permissions">Permissions</th>
+                    <th data-i18n="mcp.expires">Expires</th>
+                    <th data-i18n="admin.last_used">Last used</th>
+                    <th data-i18n="mcp.status">Status</th>
+                    <th><span class="sr-only" data-i18n="actions">Actions</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                {{range .Tokens}}
+                {{$t := .Token}}
+                <tr{{if ne .Status "active"}} class="mcp-row-off"{{end}}>
+                    <td class="name-cell">
+                        <div class="cell-title">{{if $t.OwnerName}}{{$t.OwnerName}}{{else}}{{$t.OwnerEmail}}{{end}}</div>
+                        {{if $t.OwnerName}}<div class="cell-sub">{{$t.OwnerEmail}}</div>{{end}}
+                    </td>
+                    <td class="name-cell">
+                        <div class="cell-title"><span>{{$t.Name}}</span></div>
+                        <div class="key-prefix" title="{{$t.Prefix}}">{{$t.Prefix}}…</div>
+                    </td>
+                    <td class="perms-cell" data-label="Permissions" data-i18n-label="admin.permissions">
+                        <span class="domain-badges">{{range $t.Permissions}}<span class="badge badge-info" data-i18n="mcp.perm.{{.}}">{{.}}</span> {{end}}</span>
+                    </td>
+                    <td class="date-cell" data-label="Expires" data-i18n-label="mcp.expires">
+                        {{if $t.ExpiresAt}}{{$t.ExpiresAt.Format "2006-01-02"}}{{else}}<span data-i18n="mcp.never_short">never</span>{{end}}
+                        <div class="cell-sub"><span data-i18n="admin.created_on">created</span> {{$t.CreatedAt.Format "2006-01-02"}}</div>
+                    </td>
+                    <td class="used-cell" data-label="Last used" data-i18n-label="admin.last_used">
+                        {{if $t.LastUsedAt}}{{$t.LastUsedAt.Format "2006-01-02 15:04"}}{{else}}<span class="text-secondary" data-i18n="admin.never_used">never</span>{{end}}
+                    </td>
+                    <td>
+                        {{if eq .Status "revoked"}}<span class="badge badge-failed" data-i18n="mcp.revoked">Revoked</span>
+                        {{else if eq .Status "expired"}}<span class="badge badge-failed" data-i18n="mcp.expired">Expired</span>
+                        {{else}}<span class="badge badge-completed" data-i18n="admin.active">Active</span>{{end}}
+                    </td>
+                    <td class="actions">
+                        {{if eq .Status "active"}}
+                        <form method="post" action="/settings/mcp-tokens/{{$t.ID}}/revoke">
+                            <button type="submit" class="btn-icon-sm btn-icon-danger" onclick="return confirm(I18n.t('mcp.admin_revoke_confirm'))" title="Revoke" data-i18n-title="mcp.revoke" aria-label="Revoke">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/></svg>
+                            </button>
+                        </form>
+                        {{end}}
+                    </td>
+                </tr>
+                {{end}}
+            </tbody>
+        </table>
+        </div>
+        {{else}}
+        <div class="empty-state">
+            <p data-i18n="mcp.admin_none">No tokens found</p>
+        </div>
+        {{end}}
+    </div>
+</div>
+
+<style>
+.mcp-table .name-cell { min-width: 140px; }
+.mcp-admin-toggle { display: inline-flex; align-items: center; gap: .4rem; margin: 0; font-weight: 400; white-space: nowrap; }
+</style>
+{{end}}

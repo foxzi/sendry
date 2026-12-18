@@ -64,12 +64,12 @@ func TestBuildSampleDataRanges(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			b, err := json.Marshal(buildSampleData(tt.input))
+			b, err := json.Marshal(emailtpl.BuildSampleData(tt.input))
 			if err != nil {
 				t.Fatalf("marshal: %v", err)
 			}
 			if string(b) != tt.expected {
-				t.Errorf("buildSampleData() = %s, want %s", b, tt.expected)
+				t.Errorf("emailtpl.BuildSampleData() = %s, want %s", b, tt.expected)
 			}
 		})
 	}
@@ -77,7 +77,7 @@ func TestBuildSampleDataRanges(t *testing.T) {
 
 func TestBuildSampleDataRendersConditionalRange(t *testing.T) {
 	src := `{{if .InfoSections}}{{range $i, $s := .InfoSections}}<b>{{$s.Title}}</b>{{range $j, $item := $s.Items}}<i>{{$item}}</i>{{end}}{{end}}{{end}}`
-	out, err := emailtpl.RenderHTML("t", src, buildSampleData(src))
+	out, err := emailtpl.RenderHTML("t", src, emailtpl.BuildSampleData(src))
 	if err != nil {
 		t.Fatalf("render with sample data: %v", err)
 	}
@@ -100,7 +100,7 @@ func TestRenderTestEmail(t *testing.T) {
 		"PaymentMethod": "card",
 		"Items":         []any{map[string]any{"Name": "seed"}},
 	}
-	subject, html, text, err := renderTestEmail(tpl, data)
+	subject, html, text, err := emailtpl.RenderParts(tpl.Subject, tpl.Preheader, tpl.HTML, tpl.Text, data)
 	if err != nil {
 		t.Fatalf("renderTestEmail: %v", err)
 	}
