@@ -169,6 +169,11 @@ func (s *Server) Handler() http.Handler {
 		Stateless:    true,
 		JSONResponse: true,
 		Logger:       s.logger,
+		// Behind a reverse proxy the panel listens on loopback and gets the
+		// public Host, which the SDK's DNS rebinding check answers with 403.
+		// The check guards servers without authentication; here every request
+		// needs a bearer token, which a rebinding page does not have.
+		DisableLocalhostProtection: true,
 	})
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

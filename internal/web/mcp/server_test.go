@@ -112,6 +112,27 @@ func TestMCP_RejectsMissingAndBadTokens(t *testing.T) {
 	}
 }
 
+// A reverse proxy on the same host connects over loopback and passes the
+// public Host; the endpoint must serve it.
+func TestMCP_ServesPublicHostBehindLoopbackProxy(t *testing.T) {
+	d, srv := setup(t)
+	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+	req, _ := http.NewRequest(http.MethodPost, srv.URL, strings.NewReader(body))
+	req.Host = "panel.example.com"
+	req.Header.Set("Authorization", "Bearer "+issue(t, d).Token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status %d: %s", resp.StatusCode, b)
+	}
+}
+
 func TestMCP_ListsReadToolsAndCallsThem(t *testing.T) {
 	d, srv := setup(t)
 	camp := &models.Campaign{Name: "Winter sale", FromEmail: "news@example.com"}
