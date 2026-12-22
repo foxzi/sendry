@@ -12,23 +12,35 @@ const MCPTokenPrefix = "smcp_"
 
 // MCP permission groups. A token holds a set of them; the keys are stored as strings.
 const (
-	MCPPermRead       = "read"        // view stats, domains, templates, list counters, campaigns
-	MCPPermInfra      = "infra"       // MTA queue and dead letter queue
-	MCPPermTemplates  = "templates"   // edit templates
-	MCPPermRecip      = "recipients"  // lists, recipients, CSV import
-	MCPPermCampaigns  = "campaigns"   // create and edit campaigns, no sending
-	MCPPermSendTest   = "send_test"   // test email and pilot launch
-	MCPPermJobs       = "jobs"        // pause any send, cancel own MCP pilots
-	MCPPermLaunch     = "launch"      // full launches, resume, retry, A/B winner: real sends to whole lists
-	MCPPermDelete     = "delete"      // delete templates, lists and campaigns that the same user created through MCP
-	MCPPermInfraWrite = "infra_write" // retry or delete one message of the MTA queue or DLQ, never purge
-	MCPPermAdminRead  = "admin_read"  // audit log and global variables, read only (admins)
-	MCPPermPII        = "pii"         // see recipient addresses, not only counters
+	MCPPermRead      = "read"       // view stats, domains, templates, list counters, campaigns
+	MCPPermInfra     = "infra"      // MTA queue and dead letter queue
+	MCPPermTemplates = "templates"  // edit templates
+	MCPPermRecip     = "recipients" // lists, recipients, CSV import
+	MCPPermCampaigns = "campaigns"  // create and edit campaigns, no sending
+	MCPPermSendTest  = "send_test"  // test email and pilot launch
+	// test email to any address, not only the owner and panel users; implies send_test
+	MCPPermSendTestAny = "send_test_any"
+	MCPPermJobs        = "jobs"        // pause any send, cancel own MCP pilots
+	MCPPermLaunch      = "launch"      // full launches, resume, retry, A/B winner: real sends to whole lists
+	MCPPermDelete      = "delete"      // delete templates, lists and campaigns that the same user created through MCP
+	MCPPermInfraWrite  = "infra_write" // retry or delete one message of the MTA queue or DLQ, never purge
+	MCPPermAdminRead   = "admin_read"  // audit log and global variables, read only (admins)
+	MCPPermPII         = "pii"         // see recipient addresses, not only counters
+)
+
+// Sections the permission groups are shown in on the token form.
+const (
+	MCPSectionData    = "data"
+	MCPSectionContent = "content"
+	MCPSectionSending = "sending"
+	MCPSectionServers = "servers"
 )
 
 // MCPPermissionDef describes one permission group.
 type MCPPermissionDef struct {
 	Key string
+	// Section is where the form shows the group.
+	Section string
 	// MinRole is the lowest role that may hold the group: it is the role
 	// that may do the same thing in the panel itself.
 	MinRole UserRole
@@ -46,18 +58,19 @@ type MCPPermissionDef struct {
 // so it needs the admin role. Raise MinRole to RoleAdmin here when a group
 // starts covering an admin-only section. Order is display order.
 var MCPPermissions = []MCPPermissionDef{
-	{Key: MCPPermRead, MinRole: RoleUser, Always: true},
-	{Key: MCPPermInfra, MinRole: RoleUser},
-	{Key: MCPPermTemplates, MinRole: RoleUser},
-	{Key: MCPPermRecip, MinRole: RoleUser},
-	{Key: MCPPermCampaigns, MinRole: RoleUser},
-	{Key: MCPPermSendTest, MinRole: RoleUser},
-	{Key: MCPPermJobs, MinRole: RoleUser},
-	{Key: MCPPermLaunch, MinRole: RoleUser},
-	{Key: MCPPermDelete, MinRole: RoleUser},
-	{Key: MCPPermInfraWrite, MinRole: RoleUser},
-	{Key: MCPPermAdminRead, MinRole: RoleAdmin},
-	{Key: MCPPermPII, MinRole: RoleUser},
+	{Key: MCPPermRead, Section: MCPSectionData, MinRole: RoleUser, Always: true},
+	{Key: MCPPermInfra, Section: MCPSectionServers, MinRole: RoleUser},
+	{Key: MCPPermTemplates, Section: MCPSectionContent, MinRole: RoleUser},
+	{Key: MCPPermRecip, Section: MCPSectionContent, MinRole: RoleUser},
+	{Key: MCPPermCampaigns, Section: MCPSectionContent, MinRole: RoleUser},
+	{Key: MCPPermSendTest, Section: MCPSectionSending, MinRole: RoleUser},
+	{Key: MCPPermSendTestAny, Section: MCPSectionSending, MinRole: RoleUser},
+	{Key: MCPPermJobs, Section: MCPSectionSending, MinRole: RoleUser},
+	{Key: MCPPermLaunch, Section: MCPSectionSending, MinRole: RoleUser},
+	{Key: MCPPermDelete, Section: MCPSectionContent, MinRole: RoleUser},
+	{Key: MCPPermInfraWrite, Section: MCPSectionServers, MinRole: RoleUser},
+	{Key: MCPPermAdminRead, Section: MCPSectionData, MinRole: RoleAdmin},
+	{Key: MCPPermPII, Section: MCPSectionData, MinRole: RoleUser},
 }
 
 func roleRank(r UserRole) int {
@@ -97,7 +110,32 @@ func MCPPermissionsForRole(role UserRole) []MCPPermissionDef {
 	return out
 }
 
-// NormalizeMCPPermissions validates keys, adds the always-on groups, drops
+// MCPPermissionSection is a part of the token form with its groups.
+type MCPPermissionSection struct {
+	Key         string
+	Permissions []MCPPermissionDef
+}
+
+// MCPPermissionSectionsForRole splits the groups a role may hold into the
+// sections of the token form; empty sections are left out.
+func MCPPermissionSectionsForRole(role UserRole) []MCPPermissionSection {
+	var out []MCPPermissionSection
+	for _, key := range []string{MCPSectionData, MCPSectionContent, MCPSectionSending, MCPSectionServers} {
+		sec := MCPPermissionSection{Key: key}
+		for _, d := range MCPPermissionsForRole(role) {
+			if d.Section == key {
+				sec.Permissions = append(sec.Permissions, d)
+			}
+		}
+		if len(sec.Permissions) > 0 {
+			out = append(out, sec)
+		}
+	}
+	return out
+}
+
+// NormalizeMCPPermissions validates keys, adds the always-on groups and
+// send_test when send_test_any is given (the tool belongs to it), drops
 // duplicates and returns the keys in display order. It does not look at roles.
 func NormalizeMCPPermissions(perms []string) ([]string, error) {
 	for _, p := range perms {
@@ -107,7 +145,8 @@ func NormalizeMCPPermissions(perms []string) ([]string, error) {
 	}
 	out := make([]string, 0, len(MCPPermissions))
 	for _, d := range MCPPermissions {
-		if d.Always || slices.Contains(perms, d.Key) {
+		implied := d.Key == MCPPermSendTest && slices.Contains(perms, MCPPermSendTestAny)
+		if d.Always || implied || slices.Contains(perms, d.Key) {
 			out = append(out, d.Key)
 		}
 	}

@@ -44,7 +44,7 @@ func (h *Handlers) renderMCPTokens(w http.ResponseWriter, r *http.Request, newTo
 		"Active":      "mcptokens",
 		"User":        h.getUserFromContext(r),
 		"Tokens":      rows,
-		"Permissions": models.MCPPermissionsForRole(role),
+		"Sections":    models.MCPPermissionSectionsForRole(role),
 		"Lifetimes":   models.MCPTokenLifetimesDays,
 		"NewToken":    newToken,
 		"ActiveCount": activeCount,

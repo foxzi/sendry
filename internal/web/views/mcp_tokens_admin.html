@@ -42,7 +42,10 @@
                         <div class="key-prefix" title="{{$t.Prefix}}">{{$t.Prefix}}…</div>
                     </td>
                     <td class="perms-cell" data-label="Permissions" data-i18n-label="admin.permissions">
-                        <span class="domain-badges">{{range $t.Permissions}}<span class="badge badge-info" data-i18n="mcp.perm.{{.}}">{{.}}</span> {{end}}</span>
+                        <span class="srv-status mcp-token-perms" tabindex="0" data-tip>
+                            <span class="mcp-token-perms-count"><span data-i18n="mcp.perm_count">Rights</span>: {{len $t.Permissions}}</span>
+                            <span class="srv-status-tip" role="tooltip"><span class="domain-badges">{{range $t.Permissions}}<span class="badge badge-info" data-i18n="mcp.perm.{{.}}">{{.}}</span> {{end}}</span></span>
+                        </span>
                     </td>
                     <td class="date-cell" data-label="Expires" data-i18n-label="mcp.expires">
                         {{if $t.ExpiresAt}}{{$t.ExpiresAt.Format "2006-01-02"}}{{else}}<span data-i18n="mcp.never_short">never</span>{{end}}

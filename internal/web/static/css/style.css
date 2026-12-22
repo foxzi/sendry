@@ -4149,8 +4149,10 @@ td.actions form {
 }
 .mcp-table .domain-badges { display: flex; flex-wrap: wrap; gap: .25rem; }
 .mcp-table .badge-info { font-size: .75rem; }
+/* The rights of a token show in a tip on hover or focus (app.js initTips) */
+.mcp-token-perms { white-space: nowrap; }
+.mcp-token-perms-count { border-bottom: 1px dashed var(--text-muted); }
 .mcp-row-off td { color: var(--text-muted); }
-.mcp-row-off .badge-info { opacity: .55; }
 .sr-only {
     position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
     overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
