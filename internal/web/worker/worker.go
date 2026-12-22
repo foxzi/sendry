@@ -352,7 +352,21 @@ func (w *Worker) startScheduledJobs() {
 	}
 }
 
+// jobRunning re-reads the status of a job: the one the worker holds can be
+// stale after a pause or cancel. On an error it says no, nothing is sent.
+func (w *Worker) jobRunning(id string) bool {
+	st, err := w.jobs.JobStatus(id)
+	if err != nil {
+		w.logger.Error("failed to read job status", "job_id", id, "error", err)
+		return false
+	}
+	return st == "running"
+}
+
 func (w *Worker) processJob(job *models.SendJob) {
+	if !w.jobRunning(job.ID) {
+		return
+	}
 	// Get pending items
 	items, err := w.jobs.GetPendingItems(job.ID, w.batchSize)
 	if err != nil {
@@ -379,7 +393,11 @@ func (w *Worker) processJob(job *models.SendJob) {
 			if stats.Failed > 0 && stats.Sent == 0 {
 				status = "failed"
 			}
-			if err := w.jobs.UpdateStatus(job.ID, status); err != nil {
+			// guarded: a job paused or cancelled since it was read stays so
+			var se *repository.JobStatusError
+			if err := w.jobs.FinishJob(job.ID, status); errors.As(err, &se) {
+				w.logger.Info("job not finished, it is no longer running", "job_id", job.ID, "status", se.Status)
+			} else if err != nil {
 				w.logger.Error("failed to update job status", "job_id", job.ID, "error", err)
 			} else {
 				w.logger.Info("job completed", "job_id", job.ID, "status", status, "sent", stats.Sent, "failed", stats.Failed)
@@ -468,6 +486,12 @@ func (w *Worker) processJob(job *models.SendJob) {
 		}
 
 		sem <- struct{}{}
+		// a pause or cancel stops the items not yet started; the remaining
+		// ones stay pending
+		if !w.jobRunning(job.ID) {
+			<-sem
+			break
+		}
 		wg.Add(1)
 
 		go func(item models.SendJobItem) {

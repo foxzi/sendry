@@ -24,10 +24,11 @@ func (s *Server) tools() []tool {
 	return append([]tool{
 		{name: "list_campaigns", perm: models.MCPPermRead, add: s.addListCampaigns},
 		{name: "list_jobs", perm: models.MCPPermRead, add: s.addListJobs},
+		{name: "get_campaign", perm: models.MCPPermRead, add: s.addGetCampaign},
 		{name: "get_job", perm: models.MCPPermRead, add: s.addGetJob},
 		{name: "list_templates", perm: models.MCPPermRead, add: s.addListTemplates},
 		{name: "get_template", perm: models.MCPPermRead, add: s.addGetTemplate},
-	}, append(s.infraTools(), s.templateTools()...)...)
+	}, append(s.infraTools(), append(s.templateTools(), append(s.recipientTools(), append(s.campaignTools(), append(s.sendTestTools(), s.jobTools()...)...)...)...)...)...)
 }
 
 func clampLimit(n int) int {

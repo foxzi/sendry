@@ -421,7 +421,7 @@ func (h *Handlers) TemplateTestPage(w http.ResponseWriter, r *http.Request) {
 		h.logger.Error("list user smtp", "error", err)
 	}
 
-	sampleJSON, _ := json.MarshalIndent(emailtpl.BuildSampleData(t.HTML+" "+t.Subject+" "+t.Preheader), "", "  ")
+	sampleJSON := templateSampleJSON(t)
 
 	data := map[string]any{
 		"Title":      "Send Test Email - " + t.Name,
@@ -430,7 +430,7 @@ func (h *Handlers) TemplateTestPage(w http.ResponseWriter, r *http.Request) {
 		"Template":   t,
 		"Servers":    servers,
 		"UserSMTP":   userSMTP,
-		"SampleJSON": string(sampleJSON),
+		"SampleJSON": sampleJSON,
 	}
 
 	h.render(w, "template_test", data)
@@ -485,24 +485,11 @@ func (h *Handlers) TemplateTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	globalVars, err := h.settings.GetGlobalVariablesMap()
-	if err != nil {
-		h.logger.Error("failed to get global variables", "error", err)
-	}
-	data := make(map[string]any, len(globalVars)+len(sampleData))
-	for k, v := range globalVars {
-		data[k] = v
-	}
-	for k, v := range sampleData {
-		data[k] = v
-	}
-
-	subject, html, text, err := emailtpl.RenderParts(t.Subject, t.Preheader, t.HTML, t.Text, data)
+	subject, html, text, err := h.renderTemplateEmail(t, sampleData)
 	if err != nil {
 		h.error(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
-	html = makeAbsoluteURLs(html, h.cfg.Server.PublicURL, h.cfg.Server.PublicUploadURL)
 
 	req := &sendry.SendRequest{
 		From:    from,
@@ -596,4 +583,33 @@ func sanitizeIdentifier(s string) string {
 		return ""
 	}
 	return s
+}
+
+// templateSampleJSON is the pretty JSON of sample values for every variable
+// the template uses: the starting point of a test send.
+func templateSampleJSON(t *models.Template) string {
+	b, _ := json.MarshalIndent(emailtpl.BuildSampleData(t.HTML+" "+t.Subject+" "+t.Preheader), "", "  ")
+	return string(b)
+}
+
+// renderTemplateEmail renders a template for a test send: global variables
+// under sampleData, links made absolute. Used by the per-template test and
+// the admin "Send test email" page.
+func (h *Handlers) renderTemplateEmail(t *models.Template, sampleData map[string]any) (subject, html, text string, err error) {
+	globalVars, gerr := h.settings.GetGlobalVariablesMap()
+	if gerr != nil {
+		h.logger.Error("failed to get global variables", "error", gerr)
+	}
+	data := make(map[string]any, len(globalVars)+len(sampleData))
+	for k, v := range globalVars {
+		data[k] = v
+	}
+	for k, v := range sampleData {
+		data[k] = v
+	}
+	subject, html, text, err = emailtpl.RenderParts(t.Subject, t.Preheader, t.HTML, t.Text, data)
+	if err != nil {
+		return "", "", "", err
+	}
+	return subject, makeAbsoluteURLs(html, h.cfg.Server.PublicURL, h.cfg.Server.PublicUploadURL), text, nil
 }

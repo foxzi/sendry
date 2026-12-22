@@ -31,6 +31,9 @@ type SendJob struct {
 	// Segment is the JSON of the conditions the list was narrowed with when
 	// the items were built (models.Segment); "" for the whole list
 	Segment string `json:"segment,omitempty"`
+	// MCPUserID is the user whose MCP token launched the job; "" for a launch
+	// from the panel. The MCP pilot limit counts these.
+	MCPUserID string `json:"-"`
 	// AB is the A/B test of the launch; AB.Enabled() false without one
 	AB        ABTest    `json:"ab"`
 	CreatedAt time.Time `json:"created_at"`

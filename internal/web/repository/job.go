@@ -23,6 +23,16 @@ func NewJobRepository(db *sql.DB) *JobRepository {
 
 // Create creates a new send job
 func (r *JobRepository) Create(job *models.SendJob) error {
+	return insertJob(r.db, job)
+}
+
+// execer is what a statement runs on: the database or a transaction.
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+func insertJob(db execer, job *models.SendJob) error {
 	job.ID = uuid.New().String()
 	if job.Status == "" {
 		job.Status = "draft"
@@ -30,12 +40,12 @@ func (r *JobRepository) Create(job *models.SendJob) error {
 	job.CreatedAt = time.Now()
 	job.UpdatedAt = job.CreatedAt
 
-	_, err := r.db.Exec(`
+	_, err := db.Exec(`
 		INSERT INTO send_jobs (id, campaign_id, recipient_list_id, status, scheduled_at, servers, strategy, stats, dry_run, dry_run_limit, track_opens, segment,
-			ab_test_percent, ab_metric, ab_manual, ab_wait_minutes, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			ab_test_percent, ab_metric, ab_manual, ab_wait_minutes, mcp_user_id, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		job.ID, job.CampaignID, job.RecipientListID, job.Status, job.ScheduledAt, job.Servers, job.Strategy, job.Stats, job.DryRun, job.DryRunLimit, job.TrackOpens, job.Segment,
-		job.AB.TestPercent, job.AB.Metric, job.AB.Manual, job.AB.WaitMinutes, job.CreatedAt, job.UpdatedAt,
+		job.AB.TestPercent, job.AB.Metric, job.AB.Manual, job.AB.WaitMinutes, job.MCPUserID, job.CreatedAt, job.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create job: %w", err)
@@ -89,6 +99,13 @@ func (r *JobRepository) GetByID(id string) (*models.SendJob, error) {
 	job.AB = ab.test()
 
 	return job, nil
+}
+
+// CountByCampaign returns how many jobs the campaign was launched as.
+func (r *JobRepository) CountByCampaign(campaignID string) (int, error) {
+	var n int
+	err := r.db.QueryRow("SELECT COUNT(*) FROM send_jobs WHERE campaign_id = ?", campaignID).Scan(&n)
+	return n, err
 }
 
 // List returns jobs with optional filtering
@@ -189,6 +206,10 @@ func (r *JobRepository) List(filter models.JobListFilter) ([]models.SendJob, int
 
 // UpdateStatus updates job status
 func (r *JobRepository) UpdateStatus(id, status string) error {
+	return setJobStatus(r.db, id, status)
+}
+
+func setJobStatus(db execer, id, status string) error {
 	now := time.Now()
 	var startedAt, completedAt *time.Time
 
@@ -199,7 +220,7 @@ func (r *JobRepository) UpdateStatus(id, status string) error {
 		completedAt = &now
 	}
 
-	_, err := r.db.Exec(`
+	_, err := db.Exec(`
 		UPDATE send_jobs SET status = ?, started_at = COALESCE(started_at, ?), completed_at = ?, updated_at = ?
 		WHERE id = ?`,
 		status, startedAt, completedAt, now, id,

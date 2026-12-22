@@ -178,18 +178,29 @@ func TestToolNamesFollowPermissions(t *testing.T) {
 	if got := s.ToolNames(nil); len(got) != 0 {
 		t.Errorf("no permissions: %v", got)
 	}
-	if got := s.ToolNames([]string{models.MCPPermRead}); len(got) != 9 {
+	if got := s.ToolNames([]string{models.MCPPermRead}); len(got) != 10 {
 		t.Errorf("read: %v", got)
 	}
-	if got := s.ToolNames([]string{models.MCPPermRead, models.MCPPermInfra}); !slices.Contains(got, "get_queue") || !slices.Contains(got, "list_dlq") || len(got) != 11 {
+	if got := s.ToolNames([]string{models.MCPPermRead, models.MCPPermInfra}); !slices.Contains(got, "get_queue") || !slices.Contains(got, "list_dlq") || len(got) != 12 {
 		t.Errorf("read+infra: %v", got)
 	}
-	want := []string{"list_campaigns", "list_jobs", "get_job", "list_templates", "get_template", "list_domains", "check_domain_dns", "list_recipient_lists", "list_sends", "create_template", "update_template", "preview_template"}
+	want := []string{"list_campaigns", "get_campaign", "list_jobs", "get_job", "list_templates", "get_template", "list_domains", "check_domain_dns", "list_recipient_lists", "list_sends", "create_template", "update_template", "preview_template"}
 	got := s.ToolNames([]string{models.MCPPermRead, models.MCPPermTemplates})
 	slices.Sort(want)
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
 		t.Errorf("read+templates: %v", got)
+	}
+}
+
+func TestToolNamesRecipientsGroup(t *testing.T) {
+	s := &Server{}
+	want := []string{"create_recipient_list", "add_recipients", "import_recipients_csv"}
+	got := s.ToolNames([]string{models.MCPPermRecip})
+	slices.Sort(want)
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("recipients: %v", got)
 	}
 }
 

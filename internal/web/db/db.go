@@ -174,6 +174,8 @@ func (db *DB) Migrate() error {
 		"ALTER TABLE campaigns ADD COLUMN track_clicks INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE campaigns ADD COLUMN add_utm INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE send_jobs ADD COLUMN skipped_unsubscribed INTEGER NOT NULL DEFAULT 0",
+		// The user whose MCP token launched the job; '' for launches from the panel
+		"ALTER TABLE send_jobs ADD COLUMN mcp_user_id TEXT NOT NULL DEFAULT ''",
 		// Whether the campaign tracked opens when the job was created; NULL
 		// for older jobs (statistics then use the campaign setting)
 		"ALTER TABLE send_jobs ADD COLUMN track_opens INTEGER",

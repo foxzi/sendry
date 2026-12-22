@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -25,17 +24,17 @@ const (
 // Limits of the fields edited on the card, in characters. The form fields
 // carry the same maxlength, but a direct request does not pass through them.
 const (
-	recipientNameMax     = 200
+	recipientNameMax     = repository.MaxNameLen
 	recipientTagMax      = 50
 	recipientTagsMax     = 30
-	recipientVarNameMax  = 64
-	recipientVarValueMax = 2000
-	recipientVarsMax     = 50
+	recipientVarNameMax  = repository.MaxVarNameLen
+	recipientVarValueMax = repository.MaxVarValueLen
+	recipientVarsMax     = repository.MaxVars
 )
 
 // A variable is used in templates as {{Name}}, so a new one must be a name
 // the template engine can read. Names that came from an import are kept.
-var recipientVarNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var recipientVarNameRe = repository.VarNameRe
 
 // cardMessage is a campaign message on the recipient card with its
 // engagement events, newest first

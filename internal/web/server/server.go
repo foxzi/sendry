@@ -144,7 +144,7 @@ func (s *Server) setupRoutes() http.Handler {
 	mux.Handle("/api/", apiAuth(apiMux))
 
 	// MCP endpoint for AI assistants (personal MCP token auth, see internal/web/mcp)
-	mux.Handle(mcp.Path, mcp.New(s.db.DB, s.logger, buildinfo.Version).WithSendry(h.Sendry()).WithTrustedProxies(h.TrustedProxies()).Handler())
+	mux.Handle(mcp.Path, mcp.New(s.db.DB, s.logger, buildinfo.Version).WithSendry(h.Sendry()).WithTrustedProxies(h.TrustedProxies()).WithPublicURL(s.cfg.Server.PublicURL).WithPublicUploadURL(s.cfg.Server.PublicUploadURL).Handler())
 
 	// Protected routes
 	protected := http.NewServeMux()
@@ -336,6 +336,7 @@ func (s *Server) setupRoutes() http.Handler {
 	protected.HandleFunc("POST /settings/mcp-tokens/{id}/revoke", adminOnly(http.HandlerFunc(h.MCPTokenRevokeAdmin)).ServeHTTP)
 	protected.HandleFunc("GET /settings/test-email", adminOnly(http.HandlerFunc(h.SettingsTestEmail)).ServeHTTP)
 	protected.HandleFunc("POST /settings/test-email", adminOnly(http.HandlerFunc(h.SettingsTestEmail)).ServeHTTP)
+	protected.HandleFunc("POST /settings/test-email/preview", adminOnly(http.HandlerFunc(h.SettingsTestEmailPreview)).ServeHTTP)
 
 	// DKIM (per server)
 	protected.HandleFunc("GET /servers/{server}/dkim", h.DKIMList)

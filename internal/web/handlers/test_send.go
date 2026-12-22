@@ -2,8 +2,6 @@ package handlers
 
 import (
 	"net/http"
-	"net/mail"
-	"strings"
 	"time"
 
 	"github.com/foxzi/sendry/internal/web/models"
@@ -31,18 +29,8 @@ func (h *Handlers) sendTest(r *http.Request, client *sendry.Client, serverName, 
 // recordTestSend creates a pending test send record. A failure to record does
 // not stop the email: it is logged and nil is returned.
 func (h *Handlers) recordTestSend(r *http.Request, from string, to []string, subject, templateID, serverName string) *models.Send {
-	send := &models.Send{
-		Kind:         models.SendKindTest,
-		FromAddress:  from,
-		ToAddresses:  repository.ToJSON(to),
-		Subject:      subject,
-		TemplateID:   templateID,
-		SenderDomain: senderDomain(from),
-		ServerName:   serverName,
-		Status:       models.SendStatusPending,
-		ClientIP:     h.proxies.ClientIP(r),
-	}
-	if err := h.sends.Create(send); err != nil {
+	send, err := h.sends.RecordTest(from, to, subject, templateID, serverName, h.proxies.ClientIP(r))
+	if err != nil {
 		h.logger.Error("failed to record test send", "error", err)
 		return nil
 	}
@@ -57,8 +45,5 @@ func (h *Handlers) updateSendStatus(id, status, errorMsg, serverMsgID string, se
 
 // senderDomain returns the domain of a From address, with or without a display name
 func senderDomain(from string) string {
-	if a, err := mail.ParseAddress(from); err == nil {
-		from = a.Address
-	}
-	return extractDomainFromEmail(strings.TrimSpace(from))
+	return repository.SenderDomain(from)
 }

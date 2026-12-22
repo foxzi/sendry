@@ -303,3 +303,31 @@ func TestRecipientRepository_ImportCSVStatuses(t *testing.T) {
 		t.Errorf("delete unsubscribed: %v", err)
 	}
 }
+
+// A failure after a saved batch returns what was saved together with the error.
+func TestRecipientRepository_ImportCSVWithPartialResult(t *testing.T) {
+	db := setupTestDB(t)
+	mustExec(t, db, `INSERT INTO recipient_lists (id, name, source_type) VALUES ('l1', 'list', 'manual')`)
+	repo := NewRecipientRepository(db)
+
+	var b strings.Builder
+	b.WriteString("email\n")
+	for i := 0; i < 1500; i++ {
+		fmt.Fprintf(&b, "u%d@example.org\n", i)
+	}
+	res, err := repo.ImportCSVWith("l1", &failingReader{strings.NewReader(b.String())}, ImportOptions{Strict: true})
+	if err == nil || res == nil || res.Imported < importBatchSize {
+		t.Fatalf("res=%+v err=%v, want the partial result and an error", res, err)
+	}
+}
+
+func TestRecipientRepository_UpsertNullStatusIsActive(t *testing.T) {
+	db := setupTestDB(t)
+	mustExec(t, db, `INSERT INTO recipient_lists (id, name, source_type) VALUES ('l1', 'list', 'manual')`)
+	mustExec(t, db, `INSERT INTO recipients (id, list_id, email, status) VALUES ('r1', 'l1', 'a@example.org', NULL)`)
+	repo := NewRecipientRepository(db)
+	res, err := repo.UpsertRecipients("l1", []RecipientUpsert{{Email: "a@example.org"}}, false)
+	if err != nil || res.Existing != 1 {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+}

@@ -262,7 +262,7 @@ func (h *Handlers) CampaignCreate(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		for _, wv := range variants {
-			v := &models.CampaignVariant{CampaignID: c.ID, Name: wv.name, TemplateID: wv.templateID, SubjectOverride: wv.subject, Weight: wv.weight}
+			v := &models.CampaignVariant{CampaignID: c.ID, Name: wv.Name, TemplateID: wv.TemplateID, SubjectOverride: wv.Subject, Weight: wv.Weight}
 			if err := repo.AddVariant(v); err != nil {
 				return err
 			}

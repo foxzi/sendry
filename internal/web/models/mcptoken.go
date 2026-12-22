@@ -16,9 +16,9 @@ const (
 	MCPPermInfra     = "infra"      // MTA queue and dead letter queue
 	MCPPermTemplates = "templates"  // edit templates
 	MCPPermRecip     = "recipients" // lists, recipients, CSV import
-	MCPPermCampaigns = "campaigns"  // campaign drafts
+	MCPPermCampaigns = "campaigns"  // create and edit campaigns, no sending
 	MCPPermSendTest  = "send_test"  // test email and pilot launch
-	MCPPermJobs      = "jobs"       // pause / cancel a send
+	MCPPermJobs      = "jobs"       // pause any send, cancel own MCP pilots
 	MCPPermPII       = "pii"        // see recipient addresses, not only counters
 )
 

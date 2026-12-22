@@ -2,6 +2,7 @@ package repository
 
 import (
 	"bufio"
+	"bytes"
 	"database/sql"
 	"encoding/csv"
 	"encoding/json"
@@ -411,17 +412,37 @@ func importTags(s string) string {
 	return string(b)
 }
 
-// ImportCSV imports recipients from CSV data. Recognized columns: email
-// (required), name, status, tags and the date the address was added; every
-// other column is saved as a recipient variable. The separator (",", ";" or
-// a tab) is taken from the header. A row with a status that is not known is
-// skipped and reported, so an inactive address never becomes active. Rows
-// are written in batches of importBatchSize per transaction and the list
-// counts are updated once at the end, so a file of tens of thousands of rows
-// takes seconds.
-func (r *RecipientRepository) ImportCSV(listID string, reader io.Reader) (*models.RecipientImportResult, error) {
-	result := &models.RecipientImportResult{Statuses: map[string]int{}}
+// ImportOptions tunes ImportCSV. The zero value is not the panel's behaviour:
+// the UI calls ImportCSV, which applies statuses and checks nothing.
+type ImportOptions struct {
+	// Strict validates every row like AddRecipients callers do: the address
+	// (ValidateEmail), the name, tags and variables (CheckVariables); a bad
+	// row is skipped and reported by its number, and the report never holds
+	// an address or a status value.
+	Strict bool
+	// MaxRows refuses a file with more data rows, before anything is written
+	// (0: no limit).
+	MaxRows int
+	// MaxVarColumns refuses a file with more variable columns after the
+	// header is read (0: no limit).
+	MaxVarColumns int
+	// ApplyStatuses lets the status column set the status of new addresses
+	// (and journal an unsubscribe). Without it the column is ignored: new
+	// rows are active and existing ones keep their status.
+	ApplyStatuses bool
+}
 
+// ErrImportTooManyRows and ErrImportTooManyColumns are user-facing refusals
+// of ImportOptions limits.
+var (
+	ErrImportTooManyRows    = errors.New("too many rows in the CSV")
+	ErrImportTooManyColumns = errors.New("too many variable columns in the CSV")
+	ErrImportBadColumn      = errors.New("a CSV column is not a valid variable name")
+)
+
+// newImportCSVReader makes a csv.Reader whose separator is taken from the
+// header line.
+func newImportCSVReader(reader io.Reader) *csv.Reader {
 	br := bufio.NewReader(reader)
 	if b, err := br.Peek(3); err == nil && string(b) == "\xef\xbb\xbf" {
 		br.Discard(3)
@@ -434,6 +455,54 @@ func (r *RecipientRepository) ImportCSV(listID string, reader io.Reader) (*model
 	csvReader.Comma = importDelimiter(string(first))
 	csvReader.FieldsPerRecord = -1
 	csvReader.LazyQuotes = true
+	return csvReader
+}
+
+// ImportCSV is the panel's CSV import: statuses are applied and rows are not
+// checked beyond a non-empty address. See ImportCSVWith.
+func (r *RecipientRepository) ImportCSV(listID string, reader io.Reader) (*models.RecipientImportResult, error) {
+	return r.ImportCSVWith(listID, reader, ImportOptions{ApplyStatuses: true})
+}
+
+// ImportCSVWith imports recipients from CSV data. Recognized columns: email
+// (required), name, status, tags and the date the address was added; every
+// other column is saved as a recipient variable. The separator (",", ";" or
+// a tab) is taken from the header. A row with a status that is not known is
+// skipped and reported, so an inactive address never becomes active. Rows
+// are written in batches of importBatchSize per transaction and the list
+// counts are updated once at the end, so a file of tens of thousands of rows
+// takes seconds.
+//
+// When a later batch fails, the result of what was saved is returned together
+// with the error.
+func (r *RecipientRepository) ImportCSVWith(listID string, reader io.Reader, opts ImportOptions) (*models.RecipientImportResult, error) {
+	result := &models.RecipientImportResult{Statuses: map[string]int{}}
+
+	if opts.MaxRows > 0 {
+		// count the records before writing anything, so a file that is too
+		// long is refused whole and not half imported
+		data, err := io.ReadAll(reader)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read CSV: %w", err)
+		}
+		cr := newImportCSVReader(bytes.NewReader(data))
+		n := -1 // the header
+		for {
+			if _, err := cr.Read(); err == io.EOF {
+				break
+			} else if err != nil {
+				var pe *csv.ParseError
+				if !errors.As(err, &pe) {
+					return nil, fmt.Errorf("failed to read CSV: %w", err)
+				}
+			}
+			if n++; n > opts.MaxRows {
+				return nil, fmt.Errorf("%w: at most %d rows per import", ErrImportTooManyRows, opts.MaxRows)
+			}
+		}
+		reader = bytes.NewReader(data)
+	}
+	csvReader := newImportCSVReader(reader)
 
 	header, err := csvReader.Read()
 	if err != nil {
@@ -465,6 +534,16 @@ func (r *RecipientRepository) ImportCSV(listID string, reader io.Reader) (*model
 	if emailIdx == -1 {
 		return nil, fmt.Errorf("email column not found in CSV")
 	}
+	if opts.MaxVarColumns > 0 && len(varCols) > opts.MaxVarColumns {
+		return nil, fmt.Errorf("%w: %d columns are saved as variables, at most %d", ErrImportTooManyColumns, len(varCols), opts.MaxVarColumns)
+	}
+	if opts.Strict {
+		for _, name := range varCols {
+			if !VarNameRe.MatchString(name) || len(name) > MaxVarNameLen {
+				return nil, fmt.Errorf("%w: %q (letters, digits and _, not starting with a digit, up to %d characters)", ErrImportBadColumn, capRunes(name, 40), MaxVarNameLen)
+			}
+		}
+	}
 
 	cell := func(record []string, i int) string {
 		if i < 0 || i >= len(record) {
@@ -477,6 +556,11 @@ func (r *RecipientRepository) ImportCSV(listID string, reader io.Reader) (*model
 	var unknownOrder []string
 	defer func() {
 		for _, v := range unknownOrder {
+			if opts.Strict {
+				// the value is the file's text and may be an address
+				result.Errors = append(result.Errors, fmt.Sprintf("a status value that is not known: %d rows skipped", unknown[v]))
+				continue
+			}
 			result.Errors = append(result.Errors, fmt.Sprintf("unknown status %q: %d rows skipped", v, unknown[v]))
 		}
 	}()
@@ -535,7 +619,7 @@ func (r *RecipientRepository) ImportCSV(listID string, reader io.Reader) (*model
 			// the upload itself failing and would repeat on every Read
 			var pe *csv.ParseError
 			if !errors.As(err, &pe) {
-				return nil, fmt.Errorf("failed to read CSV: %w", err)
+				return result, fmt.Errorf("failed to read CSV: %w", err)
 			}
 			result.Errors = append(result.Errors, fmt.Sprintf("row %d: %v", result.Total+1, err))
 			result.Total++
@@ -555,8 +639,28 @@ func (r *RecipientRepository) ImportCSV(listID string, reader io.Reader) (*model
 			result.Skipped++
 			continue
 		}
+		name, tags := cell(record, nameIdx), importTags(cell(record, tagsIdx))
+		if opts.Strict {
+			reason := ""
+			if msg := ValidateEmail(email); msg != "" {
+				reason = msg
+			} else if n, err := CleanRecipientName(name); err != nil {
+				reason = err.Error()
+			} else {
+				name = n
+				reason = checkImportTags(tags)
+			}
+			if reason != "" {
+				result.Errors = append(result.Errors, fmt.Sprintf("row %d: %s", result.Total, reason))
+				result.Skipped++
+				continue
+			}
+		}
 
-		status, ok := models.ImportStatus(cell(record, statusIdx))
+		status, ok := models.RecipientStatusActive, true
+		if opts.ApplyStatuses {
+			status, ok = models.ImportStatus(cell(record, statusIdx))
+		}
 		if !ok {
 			v := cell(record, statusIdx)
 			if unknown[v] == 0 {
@@ -575,6 +679,13 @@ func (r *RecipientRepository) ImportCSV(listID string, reader io.Reader) (*model
 					vars[name] = v
 				}
 			}
+			if opts.Strict {
+				if err := checkImportVars(vars); err != nil {
+					result.Errors = append(result.Errors, fmt.Sprintf("row %d: %v", result.Total, err))
+					result.Skipped++
+					continue
+				}
+			}
 			if len(vars) > 0 {
 				b, _ := json.Marshal(vars)
 				variables = string(b)
@@ -589,21 +700,29 @@ func (r *RecipientRepository) ImportCSV(listID string, reader io.Reader) (*model
 
 		if tx == nil {
 			if err := begin(); err != nil {
-				return nil, fmt.Errorf("failed to start import: %w", err)
+				return result, fmt.Errorf("failed to start import: %w", err)
 			}
 		}
 
 		// A failed statement does not abort an SQLite transaction: the row
 		// is reported and the batch goes on.
-		if _, err := stmt.Exec(uuid.New().String(), listID, email, cell(record, nameIdx), variables,
-			importTags(cell(record, tagsIdx)), status, added); err != nil {
-			result.Errors = append(result.Errors, fmt.Sprintf("row %d (%s): %v", result.Total, email, err))
+		if _, err := stmt.Exec(uuid.New().String(), listID, email, name, variables,
+			tags, status, added); err != nil {
+			if opts.Strict {
+				result.Errors = append(result.Errors, fmt.Sprintf("row %d: could not be saved", result.Total))
+			} else {
+				result.Errors = append(result.Errors, fmt.Sprintf("row %d (%s): %v", result.Total, email, err))
+			}
 			result.Skipped++
 			continue
 		}
 		if status == models.RecipientStatusUnsubscribed {
 			if _, err := unsubStmt.Exec(models.UnsubSourceImport, now.UTC(), listID, email, models.RecipientStatusUnsubscribed); err != nil {
-				result.Errors = append(result.Errors, fmt.Sprintf("row %d (%s): unsubscribe journal: %v", result.Total, email, err))
+				if opts.Strict {
+					result.Errors = append(result.Errors, fmt.Sprintf("row %d: unsubscribe journal not written", result.Total))
+				} else {
+					result.Errors = append(result.Errors, fmt.Sprintf("row %d (%s): unsubscribe journal: %v", result.Total, email, err))
+				}
 			}
 		}
 		result.Imported++
@@ -611,12 +730,12 @@ func (r *RecipientRepository) ImportCSV(listID string, reader io.Reader) (*model
 
 		if inBatch++; inBatch >= importBatchSize {
 			if err := commit(); err != nil {
-				return nil, fmt.Errorf("failed to save imported rows: %w", err)
+				return result, fmt.Errorf("failed to save imported rows: %w", err)
 			}
 		}
 	}
 	if err := commit(); err != nil {
-		return nil, fmt.Errorf("failed to save imported rows: %w", err)
+		return result, fmt.Errorf("failed to save imported rows: %w", err)
 	}
 
 	return result, nil

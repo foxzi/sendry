@@ -75,3 +75,58 @@ func tooManyRequests(w http.ResponseWriter, wait time.Duration) {
 	w.Header().Set("Retry-After", strconv.Itoa(secs))
 	http.Error(w, "rate limit exceeded, retry in "+strconv.Itoa(secs)+" s", http.StatusTooManyRequests)
 }
+
+// Limits of the tools that send mail, per user (all of a user's tokens share them). They come on top of the
+// request limits above.
+const (
+	TestEmailsPerHour = 20 // test emails (one address of one call counts one)
+	PilotsPerHour     = 3  // pilot launches per user, counted from the database (send_jobs.mcp_user_id)
+)
+
+// quota is a sliding window over a time span that takes several units at
+// once: all of them or none.
+type quota struct {
+	limit  int
+	window time.Duration
+	now    func() time.Time
+
+	mu   sync.Mutex
+	hits map[string][]time.Time
+}
+
+func newQuota(limit int, window time.Duration) *quota {
+	return &quota{limit: limit, window: window, now: time.Now, hits: map[string][]time.Time{}}
+}
+
+// take records n units of the key. When they do not fit it records nothing
+// and returns how long to wait until they would.
+func (q *quota) take(key string, n int) (bool, time.Duration) {
+	now := q.now()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	h := q.hits[key]
+	i := 0
+	for i < len(h) && now.Sub(h[i]) >= q.window {
+		i++
+	}
+	h = h[i:]
+	if n > q.limit {
+		q.hits[key] = h
+		return false, q.window
+	}
+	if over := len(h) + n - q.limit; over > 0 {
+		q.hits[key] = h
+		return false, h[over-1].Add(q.window).Sub(now)
+	}
+	for range n {
+		h = append(h, now)
+	}
+	q.hits[key] = h
+	// forget idle keys so the map does not grow
+	for k, v := range q.hits {
+		if k != key && len(v) > 0 && now.Sub(v[len(v)-1]) >= q.window {
+			delete(q.hits, k)
+		}
+	}
+	return true, 0
+}

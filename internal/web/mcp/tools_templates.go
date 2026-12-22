@@ -189,9 +189,9 @@ func variableNames(parts ...string) []string {
 	return out
 }
 
-// auditChange records a change made through MCP: who (user and token) and
+// auditEntity records a change made through MCP: who (user and token) and
 // from which address.
-func (s *Server) auditChange(ctx context.Context, auth *models.MCPAuth, action, entityID string, details map[string]any) {
+func (s *Server) auditEntity(ctx context.Context, auth *models.MCPAuth, entityType, action, entityID string, details map[string]any) {
 	details["source"] = "mcp"
 	details["token"] = auth.Token.Name
 	details["token_id"] = auth.Token.ID
@@ -200,7 +200,7 @@ func (s *Server) auditChange(ctx context.Context, auth *models.MCPAuth, action, 
 		raw = []byte("{}")
 	}
 	ip, _ := ctx.Value(ipKey{}).(string)
-	s.settings.LogActionIP(ip, auth.User.ID, auth.User.Email, action, "template", entityID, string(raw))
+	s.settings.LogActionIP(ip, auth.User.ID, auth.User.Email, action, entityType, entityID, string(raw))
 }
 
 // actor is the author recorded in the version history.
@@ -361,7 +361,7 @@ func checkField(field, v string) error {
 func (s *Server) addCreateTemplate(srv *sdk.Server, auth *models.MCPAuth) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "create_template",
-		Description: "Create a plain-HTML email template (version 1). Use preview_template first to check how it renders. Templates for the block builder cannot be created here.",
+		Description: "Create a plain-HTML email template (version 1). Use preview_template first to check how it renders. Templates for the block builder cannot be created here. Variables: a simple one is written {{Name}}; a nested one needs a leading dot, {{.Order.ID}} ({{Order.ID}} fails with the error: function not defined).",
 		Annotations: writeTool("Create template", false),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in createTemplateIn) (*sdk.CallToolResult, templateSavedOut, error) {
 		t := &models.Template{
@@ -382,7 +382,7 @@ func (s *Server) addCreateTemplate(srv *sdk.Server, auth *models.MCPAuth) {
 			}
 			return nil, templateSavedOut{}, s.internal("create template", err)
 		}
-		s.auditChange(ctx, auth, "create", t.ID, map[string]any{"name": t.Name})
+		s.auditEntity(ctx, auth, "template", "create", t.ID, map[string]any{"name": t.Name})
 		return nil, templateSavedOut{ID: t.ID, Name: t.Name, Version: t.CurrentVersion}, nil
 	})
 }
@@ -405,7 +405,7 @@ type updateTemplateIn struct {
 func (s *Server) addUpdateTemplate(srv *sdk.Server, auth *models.MCPAuth) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "update_template",
-		Description: "Change fields of a plain-HTML template; fields that are not given stay as they are. Saves a new version with your change_note. Templates made in the block builder are refused. Never send back an html or text that get_template returned cut (html_truncated / text_truncated): such an update is refused. Pass expected_version (from get_template) so a concurrent edit is not overwritten; the save also fails if the template changed after it was read.",
+		Description: "Change fields of a plain-HTML template; fields that are not given stay as they are. Saves a new version with your change_note. Templates made in the block builder are refused. Variables: a simple one is written {{Name}}; a nested one needs a leading dot, {{.Order.ID}} ({{Order.ID}} fails with the error: function not defined). Never send back an html or text that get_template returned cut (html_truncated / text_truncated): such an update is refused. Pass expected_version (from get_template) so a concurrent edit is not overwritten; the save also fails if the template changed after it was read.",
 		Annotations: writeTool("Update template", true),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in updateTemplateIn) (*sdk.CallToolResult, templateSavedOut, error) {
 		note := strings.TrimSpace(in.ChangeNote)
@@ -497,7 +497,7 @@ func (s *Server) addUpdateTemplate(srv *sdk.Server, auth *models.MCPAuth) {
 			}
 			return nil, templateSavedOut{}, s.internal("update template", err)
 		}
-		s.auditChange(ctx, auth, "update", t.ID, map[string]any{
+		s.auditEntity(ctx, auth, "template", "update", t.ID, map[string]any{
 			"name": t.Name, "fields": changed, "from_version": before, "version": t.CurrentVersion, "change_note": note,
 		})
 		return nil, templateSavedOut{ID: t.ID, Name: t.Name, Version: t.CurrentVersion}, nil
@@ -531,7 +531,7 @@ type previewTemplateOut struct {
 func (s *Server) addPreviewTemplate(srv *sdk.Server, _ *models.MCPAuth) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "preview_template",
-		Description: "Render a template's subject, HTML and text with sample data and show the result or the render errors. Give a saved template (id or name), a draft (subject and html), or a saved template with draft parts over it. Sends nothing and saves nothing.",
+		Description: "Render a template's subject, HTML and text with sample data and show the result or the render errors. Give a saved template (id or name), a draft (subject and html), or a saved template with draft parts over it. Sends nothing and saves nothing. Variables: a simple one is written {{Name}}; a nested one needs a leading dot, {{.Order.ID}} ({{Order.ID}} fails with the error: function not defined).",
 		Annotations: &sdk.ToolAnnotations{Title: "Preview template", ReadOnlyHint: true, OpenWorldHint: ptr(false)},
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in previewTemplateIn) (*sdk.CallToolResult, previewTemplateOut, error) {
 		var subject, preheader, html, text string

@@ -152,6 +152,34 @@ func (r *CampaignRepository) Update(c *models.Campaign) error {
 	return err
 }
 
+// UnfinishedJob is a launch of a campaign that still has mail to send.
+type UnfinishedJob struct {
+	ID     string
+	Status string
+}
+
+// UnfinishedJobs lists the launches of a campaign that are scheduled, running
+// or paused. The worker reads the campaign row when it sends each email, so
+// they pick up changes made to the campaign now.
+func (r *CampaignRepository) UnfinishedJobs(campaignID string) ([]UnfinishedJob, error) {
+	rows, err := r.db.Query(`SELECT id, status FROM send_jobs
+		WHERE campaign_id = ? AND status IN ('scheduled', 'running', 'paused')
+		ORDER BY created_at`, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var jobs []UnfinishedJob
+	for rows.Next() {
+		var j UnfinishedJob
+		if err := rows.Scan(&j.ID, &j.Status); err != nil {
+			return nil, err
+		}
+		jobs = append(jobs, j)
+	}
+	return jobs, rows.Err()
+}
+
 // Delete deletes a campaign
 func (r *CampaignRepository) Delete(id string) error {
 	_, err := r.db.Exec("DELETE FROM campaigns WHERE id = ?", id)

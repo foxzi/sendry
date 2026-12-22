@@ -13,6 +13,7 @@ import (
 
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
+	"github.com/foxzi/sendry/internal/web/repository"
 	"github.com/foxzi/sendry/internal/web/tracking"
 )
 
@@ -185,13 +186,7 @@ func (h *Handlers) pickFromJob(job *models.SendJob) launchPick {
 
 // activeVariants returns the variants that are sent (weight > 0), in order
 func activeVariants(variants []models.CampaignVariant) []models.CampaignVariant {
-	active := make([]models.CampaignVariant, 0, len(variants))
-	for _, v := range variants {
-		if v.Weight > 0 {
-			active = append(active, v)
-		}
-	}
-	return active
+	return repository.ActiveVariants(variants)
 }
 
 // The pilot (dry run) sends to the first recipients of the list only: this
@@ -384,33 +379,12 @@ func (h *Handlers) startJob(r *http.Request, c *models.Campaign, variants []mode
 		ScheduledAt:     p.ScheduledAt,
 		AB:              ab,
 	}
-	if p.ScheduledAt != nil {
-		job.Status = "scheduled"
-	}
 
-	if err := h.jobs.Create(job); err != nil {
+	// The job, its items and its start are stored in one transaction; the
+	// background worker picks up a running job
+	if err := h.jobs.LaunchJob(job, items, unsubscribed, nil); err != nil {
 		h.logger.Error("failed to create job", "error", err)
 		return nil, &statusError{http.StatusInternalServerError, "Failed to create job"}
-	}
-	for i := range items {
-		items[i].JobID = job.ID
-	}
-
-	if err := h.jobs.CreateItems(items); err != nil {
-		h.logger.Error("failed to create job items", "error", err)
-		return nil, &statusError{http.StatusInternalServerError, "Failed to create job items"}
-	}
-
-	if unsubscribed > 0 {
-		if err := h.jobs.SetSkippedUnsubscribed(job.ID, unsubscribed); err != nil {
-			h.logger.Error("failed to store skipped count", "job_id", job.ID, "error", err)
-		}
-	}
-
-	// Start job if not scheduled
-	if job.ScheduledAt == nil {
-		// the background worker picks up running jobs
-		h.jobs.UpdateStatus(job.ID, "running")
 	}
 
 	h.settings.LogAction(r, middleware.GetUserID(r), middleware.GetUserEmail(r),
@@ -450,37 +424,15 @@ func (h *Handlers) buildJobItems(variants []models.CampaignVariant, p jobParams,
 		}
 	}
 
-	// Create job items
-	items := make([]models.SendJobItem, len(recipients), len(recipients)+len(unsubscribed))
-	nextServer := h.serverPicker(p.Strategy, p.Servers)
 	// versions are split evenly, with or without a test (a test compares them
 	// on equal groups, and each gets at least one recipient)
-	nextVariant := smoothWeightedPicker(make([]int, len(variants)))
-
-	for i, recipient := range recipients {
-		items[i] = models.SendJobItem{
-			RecipientID: recipient.ID,
-			ServerName:  p.Servers[nextServer()],
-		}
-		if inTest == nil || inTest[i] {
-			items[i].VariantID = variants[nextVariant()].ID
-		} else {
-			items[i].Status = models.JobItemStatusHeld
-			items[i].ABFinal = true
-		}
-	}
-
-	// Unsubscribed recipients get skipped items, so skips are counted per
-	// recipient like everything else (and campaign stats can count them once)
-	for _, recipient := range unsubscribed {
-		items = append(items, models.SendJobItem{
-			RecipientID: recipient.ID,
-			VariantID:   variants[0].ID,
-			ServerName:  p.Servers[0],
-			Status:      models.JobItemStatusSkipped,
-			Error:       models.SkipReasonUnsubscribed,
-		})
-	}
+	items := repository.BuildJobItems(recipients, unsubscribed, repository.JobItemPlan{
+		Variants:    variants,
+		Servers:     p.Servers,
+		NextServer:  h.serverPicker(p.Strategy, p.Servers),
+		NextVariant: smoothWeightedPicker(make([]int, len(variants))),
+		InTest:      inTest,
+	})
 	return items, len(recipients), len(unsubscribed), nil
 }
 
@@ -532,30 +484,7 @@ func (h *Handlers) CampaignJobs(w http.ResponseWriter, r *http.Request) {
 // recipients matching it are looked at. With a dry-run limit only the
 // unsubscribed recipients met before the limit is reached are returned.
 func (h *Handlers) jobRecipients(listID string, seg *models.Segment, limit int) ([]models.Recipient, []models.Recipient, error) {
-	rows, err := h.recipients.StreamSegment(listID, seg)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-
-	recipients := []models.Recipient{}
-	var unsubscribed []models.Recipient
-	for rows.Next() {
-		if limit > 0 && len(recipients) >= limit {
-			break
-		}
-		rec, err := h.recipients.ScanRecipient(rows)
-		if err != nil {
-			return nil, nil, err
-		}
-		switch models.SkipReason(rec.Status) {
-		case "":
-			recipients = append(recipients, *rec)
-		case models.SkipReasonUnsubscribed:
-			unsubscribed = append(unsubscribed, *rec)
-		}
-	}
-	return recipients, unsubscribed, rows.Err()
+	return h.recipients.JobRecipients(listID, seg, limit)
 }
 
 // Server distribution strategies of the campaign send form
