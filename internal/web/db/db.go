@@ -127,6 +127,7 @@ func (db *DB) Migrate() error {
 		migrationEmailEvents,
 		migrationUnsubscribes,
 		migrationJobVariantSnapshots,
+		migrationJobCampaignSettings,
 		migrationDNSBLChecks,
 		migrationMCPTokens,
 	}
@@ -206,11 +207,29 @@ func (db *DB) Migrate() error {
 		"ALTER TABLE send_jobs ADD COLUMN ab_winner_id TEXT",
 		"ALTER TABLE send_jobs ADD COLUMN ab_decided_at TIMESTAMP",
 		"ALTER TABLE send_job_items ADD COLUMN ab_final INTEGER NOT NULL DEFAULT 0",
+		// A person's review of a list changed through MCP: MCP pilots to the list
+		// are refused until it is newer than the last MCP change
+		"ALTER TABLE recipient_lists ADD COLUMN reviewed_at TIMESTAMP",
+		"ALTER TABLE recipient_lists ADD COLUMN reviewed_by TEXT NOT NULL DEFAULT ''",
 		// Templates are rendered by the panel; uploading them to MTA servers is gone
 		"DROP TABLE IF EXISTS template_deployments",
 	}
 	for _, m := range alterMigrations {
 		db.Exec(m) // Ignore errors (column may already exist)
+	}
+
+	// When MCP last changed a recipient list (a pilot to it needs a person's
+	// review after that). Lists that MCP changed before the column existed
+	// take the time of the latest such audit entry, once, when the column is
+	// added.
+	if _, err := db.Exec("ALTER TABLE recipient_lists ADD COLUMN mcp_changed_at TIMESTAMP"); err == nil {
+		if _, err := db.Exec(`UPDATE recipient_lists SET mcp_changed_at = (
+				SELECT created_at FROM audit_log
+				WHERE entity_type = 'recipient_list' AND entity_id = recipient_lists.id
+				AND json_extract(CASE WHEN json_valid(details) THEN details ELSE '{}' END, '$.source') = 'mcp'
+				ORDER BY id DESC LIMIT 1)`); err != nil {
+			return fmt.Errorf("backfill mcp_changed_at: %w", err)
+		}
 	}
 
 	// Indexes added after the tables were created, and ones no query uses
@@ -252,6 +271,9 @@ func (db *DB) Migrate() error {
 	}
 	if _, err := db.Exec("DELETE FROM settings WHERE key IN ('tracking.opens_default', 'tracking.clicks_default')"); err != nil {
 		return fmt.Errorf("delete tracking defaults: %w", err)
+	}
+	if _, err := db.Exec(backfillJobCampaignSettings); err != nil {
+		return fmt.Errorf("backfill job campaign settings: %w", err)
 	}
 
 	return nil
@@ -851,6 +873,39 @@ CREATE TABLE IF NOT EXISTS dnsbl_checks (
     checked_at TIMESTAMP NOT NULL,
     PRIMARY KEY (server_name, ip)
 );
+`
+
+// job_campaign_settings freezes the campaign settings a job sends with (sender,
+// reply-to, variables, tracking flags, variant subject overrides, global
+// variables) as JSON, when the job is set running. Written once; Migrate adds
+// a row to running and paused jobs that have none.
+const migrationJobCampaignSettings = `
+CREATE TABLE IF NOT EXISTS job_campaign_settings (
+    job_id TEXT PRIMARY KEY REFERENCES send_jobs(id) ON DELETE CASCADE,
+    settings TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+`
+
+// backfillJobCampaignSettings freezes, from the current campaign, the running
+// and paused jobs that started before settings were frozen.
+const backfillJobCampaignSettings = `
+INSERT OR IGNORE INTO job_campaign_settings (job_id, settings, created_at)
+SELECT j.id, json_object(
+    'campaign_id', c.id, 'name', c.name, 'from_email', COALESCE(c.from_email, ''), 'from_name', COALESCE(c.from_name, ''),
+    'reply_to', COALESCE(c.reply_to, ''), 'variables', COALESCE(c.variables, ''),
+    'track_opens', json(CASE WHEN COALESCE(c.track_opens, 0) != 0 THEN 'true' ELSE 'false' END),
+    'track_clicks', json(CASE WHEN COALESCE(c.track_clicks, 0) != 0 THEN 'true' ELSE 'false' END),
+    'add_utm', json(CASE WHEN COALESCE(c.add_utm, 0) != 0 THEN 'true' ELSE 'false' END),
+    'subject_overrides', json((SELECT COALESCE(json_group_object(v.id, COALESCE(v.subject_override, '')), json_object())
+                          FROM campaign_variants v WHERE v.campaign_id = c.id)),
+    'global_variables', json(json_set(
+        (SELECT COALESCE(json_group_object(g.key, g.value), json_object()) FROM global_variables g),
+        '$.current_year', COALESCE((SELECT value FROM global_variables WHERE key = 'current_year'), strftime('%Y', 'now'))
+    ))
+), CURRENT_TIMESTAMP
+FROM send_jobs j JOIN campaigns c ON c.id = j.campaign_id
+WHERE j.status IN ('running', 'paused')
 `
 
 const migrationJobVariantSnapshots = `

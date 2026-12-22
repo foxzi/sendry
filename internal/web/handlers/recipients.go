@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/repository"
 )
@@ -175,22 +176,54 @@ func (h *Handlers) RecipientListView(w http.ResponseWriter, r *http.Request) {
 
 	totalPages := (total + limit - 1) / limit
 
+	// The state comes from the list loaded above (an unreadable list is an
+	// error page, not a page without the banner), and the form carries the MCP
+	// mark of that very load: the review is refused if MCP changes the list
+	// before the button is pressed.
 	data := map[string]any{
-		"Title":      list.Name,
-		"Active":     "recipients",
-		"User":       h.getUserFromContext(r),
-		"List":       list,
-		"Recipients": recipients,
-		"Total":      total,
-		"Page":       page,
-		"TotalPages": totalPages,
-		"Search":     search,
-		"Status":     status,
-		"Tag":        tag,
-		"Tags":       tags,
+		"NeedsReview": repository.NeedsReviewOf(list),
+		"ReviewToken": repository.ReviewToken(list),
+		"ReviewStale": r.URL.Query().Get("review") == "stale",
+		"Title":       list.Name,
+		"Active":      "recipients",
+		"User":        h.getUserFromContext(r),
+		"List":        list,
+		"Recipients":  recipients,
+		"Total":       total,
+		"Page":        page,
+		"TotalPages":  totalPages,
+		"Search":      search,
+		"Status":      status,
+		"Tag":         tag,
+		"Tags":        tags,
 	}
 
 	h.render(w, "recipient_list_view", data)
+}
+
+// RecipientListReview records that a person checked the recipients of a list
+// that was changed through MCP; MCP pilots to the list are allowed again until
+// the next MCP change. There is deliberately no MCP tool for it.
+func (h *Handlers) RecipientListReview(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	email := middleware.GetUserEmail(r)
+
+	switch err := h.recipients.MarkReviewed(id, email, r.FormValue("token")); {
+	case errors.Is(err, repository.ErrListNotFound):
+		h.error(w, r, http.StatusNotFound, "Recipient list not found")
+		return
+	case errors.Is(err, repository.ErrListChangedSinceOpened):
+		// the person has not seen what MCP added: show the list again
+		http.Redirect(w, r, "/recipients/"+id+"?review=stale", http.StatusSeeOther)
+		return
+	case err != nil:
+		h.logger.Error("failed to mark recipient list reviewed", "error", err)
+		h.error(w, r, http.StatusInternalServerError, "Failed to mark the list as reviewed")
+		return
+	}
+	h.settings.LogAction(r, middleware.GetUserID(r), email, "review", "recipient_list", id, `{"source":"panel"}`)
+
+	http.Redirect(w, r, "/recipients/"+id, http.StatusSeeOther)
 }
 
 func (h *Handlers) RecipientListEdit(w http.ResponseWriter, r *http.Request) {
@@ -278,6 +311,9 @@ func (h *Handlers) RecipientImportPage(w http.ResponseWriter, r *http.Request) {
 	h.render(w, "recipient_import", data)
 }
 
+// importErrorsShown is how many error lines the import result page lists.
+const importErrorsShown = 100
+
 func (h *Handlers) RecipientImport(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
@@ -311,12 +347,20 @@ func (h *Handlers) RecipientImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// the page lists the first rows only; the counters above hold the totals
+	errorsMore := 0
+	if len(result.Errors) > importErrorsShown {
+		errorsMore = len(result.Errors) - importErrorsShown
+		result.Errors = result.Errors[:importErrorsShown]
+	}
+
 	data := map[string]any{
-		"Title":  "Import results",
-		"Active": "recipients",
-		"User":   h.getUserFromContext(r),
-		"List":   list,
-		"Result": result,
+		"Title":      "Import results",
+		"Active":     "recipients",
+		"User":       h.getUserFromContext(r),
+		"List":       list,
+		"Result":     result,
+		"ErrorsMore": errorsMore,
 	}
 
 	h.render(w, "recipient_import_result", data)
@@ -342,6 +386,14 @@ func (h *Handlers) RecipientAdd(w http.ResponseWriter, r *http.Request) {
 
 	if recipient.Email == "" {
 		h.error(w, r, http.StatusBadRequest, "Email is required")
+		return
+	}
+	if msg := repository.ValidateEmail(recipient.Email); msg != "" {
+		shown := []rune(recipient.Email)
+		if len(shown) > 100 {
+			shown = append(shown[:100], '…')
+		}
+		h.error(w, r, http.StatusBadRequest, fmt.Sprintf("Cannot add %q: %s", string(shown), msg))
 		return
 	}
 	if utf8.RuneCountInString(recipient.Name) > recipientNameMax {

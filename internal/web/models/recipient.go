@@ -17,6 +17,14 @@ type RecipientList struct {
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 
+	// ReviewedAt and ReviewedBy: a person confirmed the recipients in the
+	// panel (nil: never). Changes through MCP made after it need a new review.
+	ReviewedAt *time.Time `json:"reviewed_at,omitempty"`
+	ReviewedBy string     `json:"reviewed_by,omitempty"`
+	// MCPChangedAt is when the list or its recipients were last changed
+	// through MCP (nil: never). It needs a review newer than it.
+	MCPChangedAt *time.Time `json:"mcp_changed_at,omitempty"`
+
 	// UsedBy is filled by the pages with a delete button: the campaigns sent
 	// to the list, which keep it from being deleted.
 	UsedBy []CampaignRef `json:"-"`

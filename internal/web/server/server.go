@@ -206,6 +206,7 @@ func (s *Server) setupRoutes() http.Handler {
 	protected.HandleFunc("POST /recipients", h.RecipientListCreate)
 	protected.HandleFunc("GET /recipients/{id}", h.RecipientListView)
 	protected.HandleFunc("GET /recipients/{id}/edit", h.RecipientListEdit)
+	protected.HandleFunc("POST /recipients/{id}/review", h.RecipientListReview)
 	protected.HandleFunc("PUT /recipients/{id}", h.RecipientListUpdate)
 	protected.HandleFunc("DELETE /recipients/{id}", h.RecipientListDelete)
 	protected.HandleFunc("GET /recipients/{id}/import", h.RecipientImportPage)

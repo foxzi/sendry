@@ -131,6 +131,13 @@ func (r *JobRepository) transition(id, to string, from []string, onlyMCPUser *st
 	if n == 0 {
 		return nil, &JobStatusError{Status: prev}
 	}
+	if to == "running" {
+		// a resume keeps the frozen settings; a restart after a retry that
+		// dropped them freezes again
+		if err := freezeJobSettings(tx, id); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit: %w", err)
 	}

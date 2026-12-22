@@ -1,8 +1,10 @@
 package db
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestMigrate_NormalizesRecipientEmails(t *testing.T) {
@@ -163,5 +165,164 @@ func TestMigrate_DropsTrackingDefaults(t *testing.T) {
 	rows.Close()
 	if len(keys) != 1 || keys[0] != "tracking.base_url" {
 		t.Errorf("tracking settings = %v, want only tracking.base_url", keys)
+	}
+}
+
+// A database from before the freeze has no job_campaign_settings: Migrate
+// adds the table and keeps the running job as it is.
+func TestMigrate_AddsJobCampaignSettings(t *testing.T) {
+	d, err := New(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := d.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO recipient_lists (id, name, source_type) VALUES ('l1', 'list', 'manual')`,
+		`INSERT INTO campaigns (id, name, from_email) VALUES ('c1', 'camp', 'a@example.com')`,
+		`INSERT INTO send_jobs (id, campaign_id, recipient_list_id, status) VALUES ('j1', 'c1', 'l1', 'running')`,
+		`DROP TABLE job_campaign_settings`,
+	} {
+		if _, err := d.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := d.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Migrate(); err != nil { // and again: idempotent
+		t.Fatal(err)
+	}
+
+	var n int
+	if err := d.QueryRow(`SELECT COUNT(*) FROM job_campaign_settings`).Scan(&n); err != nil || n != 1 { // the running job is backfilled
+		t.Fatalf("settings rows: %d %v", n, err)
+	}
+	var status string
+	if err := d.QueryRow(`SELECT status FROM send_jobs WHERE id = 'j1'`).Scan(&status); err != nil || status != "running" {
+		t.Errorf("job: %q %v", status, err)
+	}
+	// deleting the job removes its frozen settings
+	if _, err := d.Exec(`DELETE FROM send_jobs WHERE id = 'j1'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.QueryRow(`SELECT COUNT(*) FROM job_campaign_settings`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("settings of a deleted job kept: %d %v", n, err)
+	}
+}
+
+func TestMigrate_BackfillsMCPChangedAt(t *testing.T) {
+	d, err := New(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	d.SetMaxOpenConns(1)
+	if err := d.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	// a database from before the column: lists and audit entries only
+	for _, q := range []string{
+		`ALTER TABLE recipient_lists DROP COLUMN mcp_changed_at`,
+		`INSERT INTO recipient_lists (id, name, source_type) VALUES ('mcp', 'm', 'manual')`,
+		`INSERT INTO recipient_lists (id, name, source_type) VALUES ('panel', 'p', 'manual')`,
+		`INSERT INTO audit_log (action, entity_type, entity_id, details, created_at) VALUES ('create', 'recipient_list', 'mcp', '{"source":"mcp"}', '2026-01-01 10:00:00')`,
+		`INSERT INTO audit_log (action, entity_type, entity_id, details, created_at) VALUES ('recipients_add', 'recipient_list', 'mcp', '{"source":"mcp"}', '2026-01-02 10:00:00')`,
+		`INSERT INTO audit_log (action, entity_type, entity_id, details, created_at) VALUES ('review', 'recipient_list', 'mcp', '{"source":"panel"}', '2026-01-03 10:00:00')`,
+		`INSERT INTO audit_log (action, entity_type, entity_id, details, created_at) VALUES ('x', 'recipient_list', 'panel', '{"source":"panel"}', '2026-01-03 10:00:00')`,
+	} {
+		if _, err := d.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := d.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	var mcp, panel *time.Time
+	if err := d.QueryRow(`SELECT (SELECT mcp_changed_at FROM recipient_lists WHERE id = 'mcp'), (SELECT mcp_changed_at FROM recipient_lists WHERE id = 'panel')`).Scan(&mcp, &panel); err != nil {
+		t.Fatal(err)
+	}
+	if mcp == nil || mcp.Format("2006-01-02 15:04") != "2026-01-02 10:00" || panel != nil {
+		t.Errorf("mcp_changed_at: mcp=%v panel=%v", mcp, panel)
+	}
+	// a second start keeps it
+	if err := d.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Running and paused jobs that started before the freeze get their settings
+// from the current campaign when the database is migrated.
+func TestMigrate_BackfillsJobCampaignSettings(t *testing.T) {
+	d, err := New(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := d.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO recipient_lists (id, name, source_type) VALUES ('l1', 'list', 'manual')`,
+		`INSERT INTO templates (id, name, subject) VALUES ('t1', 'tpl', 's')`,
+		`INSERT INTO campaigns (id, name, from_email, from_name, reply_to, variables, track_opens, track_clicks, add_utm)
+			VALUES ('c1', 'camp', 'a@example.com', 'Ann', 'r@example.com', '{"A":"1"}', 1, 0, 1)`,
+		`INSERT INTO campaign_variants (id, campaign_id, name, template_id, subject_override) VALUES ('v1', 'c1', 'A', 't1', 'Over')`,
+		`INSERT INTO global_variables (key, value) VALUES ('Brand', 'B')`,
+		`INSERT INTO send_jobs (id, campaign_id, recipient_list_id, status) VALUES ('running', 'c1', 'l1', 'running'), ('paused', 'c1', 'l1', 'paused'),
+			('scheduled', 'c1', 'l1', 'scheduled'), ('done', 'c1', 'l1', 'completed')`,
+		`DELETE FROM job_campaign_settings`,
+	} {
+		if _, err := d.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := d.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := d.Query(`SELECT job_id FROM job_campaign_settings ORDER BY job_id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		rows.Scan(&id)
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if len(ids) != 2 || ids[0] != "paused" || ids[1] != "running" {
+		t.Fatalf("backfilled jobs: %v", ids)
+	}
+
+	var data string
+	if err := d.QueryRow(`SELECT settings FROM job_campaign_settings WHERE job_id = 'running'`).Scan(&data); err != nil {
+		t.Fatal(err)
+	}
+	// the keys are the JSON names of models.JobCampaignSettings
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(data), &raw); err != nil {
+		t.Fatalf("%s: %v", data, err)
+	}
+	so, _ := raw["subject_overrides"].(map[string]any)
+	gv, _ := raw["global_variables"].(map[string]any)
+	if raw["from_name"] != "Ann" || raw["reply_to"] != "r@example.com" || raw["variables"] != `{"A":"1"}` || raw["name"] != "camp" ||
+		raw["track_opens"] != true || raw["track_clicks"] != false || raw["add_utm"] != true || so["v1"] != "Over" || gv["Brand"] != "B" || gv["current_year"] == nil {
+		t.Errorf("settings: %s", data)
+	}
+
+	// a second migration keeps the stored rows
+	if _, err := d.Exec(`UPDATE campaigns SET from_name = 'Changed'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	var data2 string
+	d.QueryRow(`SELECT settings FROM job_campaign_settings WHERE job_id = 'running'`).Scan(&data2)
+	if data2 != data {
+		t.Errorf("a stored row was replaced:\n%s\n%s", data, data2)
 	}
 }

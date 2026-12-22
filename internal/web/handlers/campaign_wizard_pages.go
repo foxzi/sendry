@@ -66,6 +66,31 @@ func (h *Handlers) CampaignView(w http.ResponseWriter, r *http.Request) {
 	h.campaign2Page(w, r, "edit", c)
 }
 
+// campaignRunState says whether the campaign has a launch in progress: the
+// status of a running or paused job ("" when none), and whether a scheduled
+// launch has not started yet. A job in progress keeps the campaign settings it
+// froze at its first email; a scheduled one takes the edited ones.
+func (h *Handlers) campaignRunState(campaignID string) (runStatus string, hasScheduled bool) {
+	jobs, err := h.campaigns.UnfinishedJobs(campaignID)
+	if err != nil {
+		h.logger.Error("failed to list unfinished jobs", "campaign_id", campaignID, "error", err)
+		return "", false
+	}
+	for _, j := range jobs {
+		switch j.Status {
+		case "scheduled":
+			hasScheduled = true
+		case "running":
+			runStatus = "running"
+		case "paused":
+			if runStatus == "" {
+				runStatus = "paused"
+			}
+		}
+	}
+	return runStatus, hasScheduled
+}
+
 type w2Version struct {
 	TemplateID string `json:"templateId"`
 	Subject    string `json:"subject"`
@@ -95,6 +120,11 @@ func (h *Handlers) campaign2Page(w http.ResponseWriter, r *http.Request, mode st
 	}
 	if content.HasB {
 		versions = append(versions, w2Version{content.BTemplateID, content.BSubject})
+	}
+
+	data["RunStatus"], data["HasScheduled"] = "", false
+	if mode == "edit" {
+		data["RunStatus"], data["HasScheduled"] = h.campaignRunState(c.ID)
 	}
 
 	pick := h.defaultPick()

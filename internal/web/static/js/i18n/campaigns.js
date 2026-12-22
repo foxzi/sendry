@@ -248,6 +248,11 @@ I18n.register({
         'cmp.imported': 'Imported',
         'cmp.skipped': 'Skipped',
         'cmp.import_errors': 'Import completed with errors:',
+        'cmp.import_errors_more': 'And more rows with errors:',
+        'cmp.list_review_needed': 'This list was created or changed through MCP (AI assistant). MCP pilots to it are blocked until a person reviews the recipients.',
+        'cmp.list_review_btn': 'Mark as reviewed',
+        'cmp.list_review_stale': 'The list was changed through MCP after you opened the page; review it again.',
+        'cmp.list_reviewed_by': 'Reviewed by',
         'cmp.view_list': 'View List',
         'cmp.import_more': 'Import More',
 
@@ -554,6 +559,11 @@ I18n.register({
         'cmp.imported': 'Импортировано',
         'cmp.skipped': 'Пропущено',
         'cmp.import_errors': 'Импорт завершён с ошибками:',
+        'cmp.import_errors_more': 'И ещё строк с ошибками:',
+        'cmp.list_review_needed': 'Этот список создан или изменён через MCP (ИИ-ассистент). Пилотные рассылки по нему через MCP заблокированы, пока человек не проверит получателей.',
+        'cmp.list_review_btn': 'Проверено человеком',
+        'cmp.list_review_stale': 'Список был изменён через MCP после того, как вы открыли страницу; проверьте его ещё раз.',
+        'cmp.list_reviewed_by': 'Проверил',
         'cmp.view_list': 'Открыть список',
         'cmp.import_more': 'Импортировать ещё',
 

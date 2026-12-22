@@ -107,6 +107,12 @@ func (h *Handlers) JobView(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.logger.Error("failed to load job campaign", "error", err)
 	}
+	// a launch reports what it was sent with, not the campaign as edited since
+	if frozen, err := h.jobs.GetCampaignSettings(job.ID); err != nil {
+		h.logger.Error("failed to load frozen campaign settings", "job_id", job.ID, "error", err)
+	} else if frozen != nil {
+		campaign = frozen.Campaign()
+	}
 
 	// Parse servers from JSON
 	var servers []string

@@ -420,13 +420,6 @@ func (w *Worker) processJob(job *models.SendJob) {
 		}
 	}
 
-	// Get campaign data for email sending
-	campaign, err := w.campaigns.GetByID(job.CampaignID)
-	if err != nil || campaign == nil {
-		w.logger.Error("failed to get campaign", "job_id", job.ID, "campaign_id", job.CampaignID, "error", err)
-		return
-	}
-
 	// Get variants for this campaign
 	variants, err := w.campaigns.GetVariants(job.CampaignID)
 	if err != nil {
@@ -434,16 +427,41 @@ func (w *Worker) processJob(job *models.SendJob) {
 		return
 	}
 
+	// The campaign settings are frozen for the job when it is set running (the
+	// launch, the start of a scheduled job, a restart). A job without them
+	// (running at upgrade time, or a retry dropped them) freezes here, on its
+	// next batch: editing the campaign mid-run changes only future launches
+	settings, err := w.jobs.GetCampaignSettings(job.ID)
+	if err != nil {
+		w.logger.Error("failed to load frozen campaign settings", "job_id", job.ID, "error", err)
+		return
+	}
+	if settings == nil {
+		settings, err = w.jobs.FreezeJobSettings(job.ID)
+		if err != nil || settings == nil {
+			w.logger.Error("failed to freeze campaign settings, job items stay pending", "job_id", job.ID, "error", err)
+			return
+		}
+	}
+	campaign := settings.Campaign()
+
 	variantMap := make(map[string]*models.CampaignVariant)
 	for i := range variants {
+		// a variant added after the freeze keeps its own subject override
+		if so, ok := settings.SubjectOverrides[variants[i].ID]; ok {
+			variants[i].SubjectOverride = so
+		}
 		variantMap[variants[i].ID] = &variants[i]
 	}
 
-	// Get global variables
-	globalVars, err := w.settings.GetGlobalVariablesMap()
-	if err != nil {
-		w.logger.Error("failed to get global variables", "job_id", job.ID, "error", err)
-		globalVars = make(map[string]string)
+	// Global variables as the job froze them (a snapshot without them reads the live ones)
+	globalVars := settings.GlobalVariables
+	if globalVars == nil {
+		globalVars, err = w.settings.GetGlobalVariablesMap()
+		if err != nil {
+			w.logger.Error("failed to get global variables", "job_id", job.ID, "error", err)
+			globalVars = make(map[string]string)
+		}
 	}
 
 	// Parse campaign variables

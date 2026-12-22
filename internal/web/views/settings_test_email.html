@@ -14,11 +14,16 @@
 </div>
 {{end}}
 
+{{if .Replayed}}
+<div class="alert alert-warning" role="alert" data-i18n="tte.replayed">The form is out of date or was already submitted; nothing was sent. Press Send again.</div>
+{{end}}
+
 {{if .Error}}
 <div class="alert alert-error" role="alert">{{.Error}}</div>
 {{end}}
 
 <form method="post" action="/settings/test-email" id="te-form" class="te-layout">
+    <input type="hidden" name="send_token" value="{{.SendToken}}">
     <div class="te-main">
         <div class="card">
             <div class="card-header"><h2 data-i18n="tte.delivery">Delivery</h2></div>
@@ -152,6 +157,19 @@
 document.addEventListener('DOMContentLoaded', function() {
     var PV_WIDTH = 640, PV_HEIGHT = 560;
     var form = document.getElementById('te-form');
+    // one click, one email: lock the button once the form goes out
+    form.addEventListener('submit', function(e) {
+        setTimeout(function() {
+            if (e.defaultPrevented) return;
+            var b = form.querySelector('button[type=submit]');
+            if (b) b.disabled = true;
+        }, 0);
+    });
+    window.addEventListener('pageshow', function(e) {
+        if (!e.persisted) return;
+        var b = form.querySelector('button[type=submit]');
+        if (b) b.disabled = false;
+    });
     var tpl = document.getElementById('template');
     var vars = document.getElementById('variables');
     var subject = document.getElementById('subject');

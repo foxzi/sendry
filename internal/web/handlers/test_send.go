@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -15,7 +16,11 @@ import (
 func (h *Handlers) sendTest(r *http.Request, client *sendry.Client, serverName, templateID string, req *sendry.SendRequest) (*sendry.SendResponse, error) {
 	send := h.recordTestSend(r, req.From, req.To, req.Subject, templateID, serverName)
 
-	resp, err := client.Send(r.Context(), req)
+	// The email must go out even if the browser drops the connection (a double
+	// click aborts the first POST): the one-time token is already used.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 35*time.Second)
+	defer cancel()
+	resp, err := client.Send(ctx, req)
 	if send != nil {
 		if err != nil {
 			h.updateSendStatus(send.ID, models.SendStatusFailed, err.Error(), "", nil)

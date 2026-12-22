@@ -510,57 +510,97 @@ func setJobStatus(t *testing.T, d *sql.DB, status string) {
 	}
 }
 
-func TestUpdateCampaignRefusedWhileLaunchUnfinished(t *testing.T) {
+// A launch in progress has the campaign settings frozen, so edits are allowed
+// while it runs and the tool says they do not reach it. A scheduled launch has
+// not started: the settings it would take silently are refused.
+func TestUpdateCampaignWhileLaunchUnfinished(t *testing.T) {
 	d, cs := campaignsSetup(t, testOrigin)
 	out := newCampaign(t, cs, map[string]any{"from_name": "News", "variables": map[string]any{"A": "1"}})
 	useVariant(t, d, out.ID, "")
+
 	live := []map[string]any{
 		{"from_email": "other@example.com"}, {"from_name": "Other"}, {"reply_to": "r@example.com"},
 		{"variables": map[string]any{"B": "2"}}, {"track_opens": false}, {"track_clicks": false}, {"add_utm": true},
 	}
-	for _, status := range []string{"scheduled", "running", "paused"} {
-		setJobStatus(t, d, status)
-		for _, f := range live {
-			args := map[string]any{"campaign_id": out.ID}
-			for k, v := range f {
-				args[k] = v
-			}
-			msg := callErr(t, cs, "update_campaign", args)
-			if !strings.Contains(msg, "job j1 ("+status+")") || !strings.Contains(msg, "cancel") {
-				t.Errorf("%s %v: %s", status, f, msg)
-			}
+	setJobStatus(t, d, "scheduled")
+	for _, f := range live {
+		args := map[string]any{"campaign_id": out.ID}
+		for k, v := range f {
+			args[k] = v
+		}
+		msg := callErr(t, cs, "update_campaign", args)
+		if !strings.Contains(msg, "job j1") || !strings.Contains(msg, "scheduled") || !strings.Contains(msg, "Cancel") {
+			t.Errorf("%v: %s", f, msg)
 		}
 	}
 	c, _ := repository.NewCampaignRepository(d).GetByID(out.ID)
 	if c.FromEmail != "news@example.com" || c.FromName != "News" || c.ReplyTo != "" || c.Variables != `{"A":"1"}` || !c.TrackOpens || !c.TrackClicks || c.AddUTM {
 		t.Errorf("refused calls changed the campaign: %+v", c)
 	}
+	// still allowed while scheduled: name, description, values that do not change
+	var up getCampaignOut
+	decode(t, call(t, cs, "update_campaign", map[string]any{"campaign_id": out.ID, "name": "Renamed", "description": "d", "from_email": "news@example.com"}), &up)
+	if !strings.Contains(up.Note, "Scheduled job j1") || !strings.Contains(up.Note, "rescheduled") || strings.Contains(up.Note, "does not affect") {
+		t.Errorf("scheduled: note %q", up.Note)
+	}
 
-	// still allowed with an unfinished launch: name, description, and values that do not change
-	setJobStatus(t, d, "running")
-	call(t, cs, "update_campaign", map[string]any{"campaign_id": out.ID, "name": "Renamed", "description": "d", "from_email": "news@example.com", "track_opens": true})
+	for _, status := range []string{"running", "paused"} {
+		setJobStatus(t, d, status)
+		for _, f := range live {
+			args := map[string]any{"campaign_id": out.ID}
+			for k, v := range f {
+				args[k] = v
+			}
+			var o getCampaignOut
+			decode(t, call(t, cs, "update_campaign", args), &o)
+			if !strings.Contains(o.Note, "job j1 ("+status+")") || !strings.Contains(o.Note, "does not affect it") || !strings.Contains(o.Note, "Reply-To") {
+				t.Errorf("%s %v: note %q", status, f, o.Note)
+			}
+		}
+	}
 	c, _ = repository.NewCampaignRepository(d).GetByID(out.ID)
-	if c.Name != "Renamed" || c.Description != "d" {
-		t.Errorf("name and description: %+v", c)
+	if c.FromEmail != "other@example.com" || c.FromName != "Other" || c.ReplyTo != "r@example.com" || !c.AddUTM {
+		t.Errorf("edits while running were not saved: %+v", c)
 	}
 
 	// the name is the utm_campaign value while add_utm is on
-	setJobStatus(t, d, "completed")
-	call(t, cs, "update_campaign", map[string]any{"campaign_id": out.ID, "add_utm": true})
-	setJobStatus(t, d, "paused")
-	if msg := callErr(t, cs, "update_campaign", map[string]any{"campaign_id": out.ID, "name": "Again"}); !strings.Contains(msg, "utm_campaign") || !strings.Contains(msg, "j1") {
+	setJobStatus(t, d, "scheduled")
+	if msg := callErr(t, cs, "update_campaign", map[string]any{"campaign_id": out.ID, "name": "Again"}); !strings.Contains(msg, "utm_campaign") {
 		t.Errorf("name with utm: %s", msg)
 	}
-	call(t, cs, "update_campaign", map[string]any{"campaign_id": out.ID, "description": "still fine"})
 
-	// finished launches do not block anything
 	for _, status := range []string{"completed", "failed", "cancelled", "draft"} {
 		setJobStatus(t, d, status)
-		call(t, cs, "update_campaign", map[string]any{"campaign_id": out.ID, "from_name": "N " + status, "name": "Name " + status})
+		var done getCampaignOut
+		decode(t, call(t, cs, "update_campaign", map[string]any{"campaign_id": out.ID, "from_name": "N " + status, "name": "Name " + status}), &done)
+		if done.Note != "" {
+			t.Errorf("%s: unexpected note %q", status, done.Note)
+		}
 	}
-	c, _ = repository.NewCampaignRepository(d).GetByID(out.ID)
-	if c.Name != "Name draft" || c.FromName != "N draft" {
-		t.Errorf("after finished launches: %+v", c)
+}
+
+func TestSetCampaignVariantsNotesLaunchInProgress(t *testing.T) {
+	d, cs := campaignsSetup(t, testOrigin)
+	t1 := newTemplate(t, d, "T1", "S1")
+	out := newCampaign(t, cs, map[string]any{})
+	useVariant(t, d, out.ID, "")
+	set := func() getCampaignOut {
+		var o getCampaignOut
+		decode(t, call(t, cs, "set_campaign_variants", map[string]any{"campaign_id": out.ID,
+			"variants": []any{map[string]any{"template_id": t1, "subject_override": "New subject"}}}), &o)
+		return o
+	}
+	setJobStatus(t, d, "running")
+	if o := set(); !strings.Contains(o.Note, "job j1 (running)") || !strings.Contains(o.Note, "does not affect it") {
+		t.Errorf("running: note %q", o.Note)
+	}
+	setJobStatus(t, d, "scheduled")
+	if o := set(); !strings.Contains(o.Note, "Scheduled job j1") || !strings.Contains(o.Note, "subject or the template") || strings.Contains(o.Note, "does not affect") {
+		t.Errorf("scheduled: note %q", o.Note)
+	}
+	setJobStatus(t, d, "completed")
+	if o := set(); o.Note != "" {
+		t.Errorf("completed: note %q", o.Note)
 	}
 }
 

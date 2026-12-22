@@ -367,3 +367,37 @@ func TestDNSOutSharesPanelComparison(t *testing.T) {
 		t.Errorf("summary %+v", out.Summary)
 	}
 }
+
+func TestListRecipientListsPilotAllowedAndNoReviewTool(t *testing.T) {
+	d, srv := setup(t)
+	rr := repository.NewRecipientRepository(d)
+	list := &models.RecipientList{Name: "Customers", SourceType: "manual"}
+	if err := rr.CreateList(list); err != nil {
+		t.Fatal(err)
+	}
+	cs := connect(t, srv.URL, issue(t, d).Token)
+	if out := call(t, cs, "list_recipient_lists", nil); !strings.Contains(out, `"pilot_allowed":true`) {
+		t.Errorf("untouched list: %s", out)
+	}
+	if _, err := rr.UpsertRecipientsMarked(list.ID, []repository.RecipientUpsert{{Email: "a@example.org"}}, false, 0, true); err != nil {
+		t.Fatal(err)
+	}
+	if out := call(t, cs, "list_recipient_lists", nil); !strings.Contains(out, `"pilot_allowed":false`) {
+		t.Errorf("list changed through MCP: %s", out)
+	}
+	l, _ := rr.GetListByID(list.ID)
+	if err := rr.MarkReviewed(list.ID, "p@example.org", repository.ReviewToken(l)); err != nil {
+		t.Fatal(err)
+	}
+	if out := call(t, cs, "list_recipient_lists", nil); !strings.Contains(out, `"pilot_allowed":true`) {
+		t.Errorf("reviewed list: %s", out)
+	}
+
+	// a review is a person's act in the panel: no tool does it
+	all := []string{models.MCPPermRead, models.MCPPermPII, models.MCPPermInfra, models.MCPPermTemplates, models.MCPPermRecip, models.MCPPermSendTest}
+	for _, name := range (&Server{}).ToolNames(all) {
+		if strings.Contains(name, "review") && !strings.Contains(name, "preview") {
+			t.Errorf("tool %q can mark a list reviewed", name)
+		}
+	}
+}

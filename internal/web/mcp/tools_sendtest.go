@@ -325,7 +325,7 @@ func (s *Server) updateSend(id, status, errorMsg, serverMsgID string) {
 
 type launchPilotIn struct {
 	CampaignID string   `json:"campaign_id" jsonschema:"campaign to send, from list_campaigns; it needs at least one template version"`
-	ListID     string   `json:"list_id" jsonschema:"recipient list prepared in the panel by a person, from list_recipient_lists; the pilot goes to its first active recipients"`
+	ListID     string   `json:"list_id" jsonschema:"recipient list prepared in the panel by a person, from list_recipient_lists (a list you created or changed through MCP has pilot_allowed=false until a person presses \"Mark as reviewed\" on its page); the pilot goes to its first active recipients"`
 	Limit      int      `json:"limit,omitempty" jsonschema:"how many recipients, 5 by default, at most 10"`
 	Servers    []string `json:"servers,omitempty" jsonschema:"MTA servers to send through; all configured ones by default"`
 }
@@ -346,7 +346,7 @@ func (s *Server) pilotRefusal(auth *models.MCPAuth, ref *repository.LaunchRefuse
 	case repository.LaunchUnfinished:
 		return s.refused(auth, "launch_pilot", "launch unfinished", userErrf("the campaign already has a launch that is %s (job %s); wait until it finishes or cancel it in the panel", ref.Status, ref.JobID))
 	case repository.LaunchListFromMCP:
-		return s.refused(auth, "launch_pilot", "list from MCP", userErrf("a pilot sends real mail, so it needs a recipient list prepared in the panel by a person: this list was created or changed through MCP and is not accepted. Ask a person to create or review the list in the panel"))
+		return s.refused(auth, "launch_pilot", "list from MCP", userErrf("a pilot sends real mail, so it needs a recipient list prepared in the panel by a person: this list was created or changed through MCP and is not accepted until a person has checked it. Ask a person to open the list page in the panel and press \"Mark as reviewed\" (or to prepare another list there); you cannot do this yourself, and a later change of the list through MCP needs a new review"))
 	case repository.LaunchListRecentPilot:
 		return s.refused(auth, "launch_pilot", "list rested", userErrf("this list already had a pilot within the last %d hour(s) (from the panel or MCP), and a repeat would send to the same people; try again in about %s", int(PilotWindow.Hours()), waitText(ref.RetryAfter)))
 	case repository.LaunchPilotQuota:

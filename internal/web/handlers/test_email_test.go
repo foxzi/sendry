@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"sync"
@@ -10,11 +11,21 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 func postTestEmail(h *Handlers, form url.Values) *httptest.ResponseRecorder {
+	if _, ok := form["send_token"]; !ok {
+		cp := url.Values{}
+		for k, v := range form {
+			cp[k] = v
+		}
+		cp.Set("send_token", h.testEmailTokens.issue())
+		form = cp
+	}
 	w := httptest.NewRecorder()
 	h.SettingsTestEmail(w, mcpRequest(http.MethodPost, "/settings/test-email", form, "a1", "admin"))
 	return w
@@ -267,5 +278,214 @@ func TestSettingsTestEmail_TextKeptOnError(t *testing.T) {
 	body := postTestEmail(h, url.Values{"server": {"mx1"}, "from": {"a@example.com"}, "to": {"bad"}, "source": {"html"}, "subject": {"S"}, "html": {"<p>x</p>"}, "text": {"plain version"}}).Body.String()
 	if !strings.Contains(body, "plain version") {
 		t.Error("plain-text version is not kept")
+	}
+}
+
+var sendTokenRe = regexp.MustCompile(`name="send_token" value="([0-9a-f]+)"`)
+
+func pageToken(t *testing.T, body string) string {
+	t.Helper()
+	m := sendTokenRe.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatal("no send_token in page")
+	}
+	return m[1]
+}
+
+const replayedMsg = "The form is out of date or was already submitted"
+
+func TestSettingsTestEmail_RepeatedSubmitSendsOnce(t *testing.T) {
+	h, _ := newCampaignTestHandlers(t, "")
+	addTestEmailTemplates(t, h)
+	sent := withFakeMTA(t, h)
+
+	// the GET page carries a token
+	w := httptest.NewRecorder()
+	h.SettingsTestEmail(w, mcpRequest(http.MethodGet, "/settings/test-email", nil, "a1", "admin"))
+	tok := pageToken(t, w.Body.String())
+
+	form := testEmailForm(url.Values{"text": {"own text"}, "send_token": {tok}})
+	body := postTestEmail(h, form).Body.String()
+	if !strings.Contains(body, "Queued on") || strings.Contains(body, replayedMsg) || len(sent()) != 1 {
+		t.Fatalf("first send failed, sent=%d", len(sent()))
+	}
+	tok2 := pageToken(t, body)
+	if tok2 == tok {
+		t.Fatal("token is not renewed after a send")
+	}
+
+	// browser refresh: the same POST again
+	body = postTestEmail(h, form).Body.String()
+	if len(sent()) != 1 {
+		t.Fatalf("replay sent a second email: %d", len(sent()))
+	}
+	if !strings.Contains(body, replayedMsg) || strings.Contains(body, "Queued on") {
+		t.Error("replay notice is not shown")
+	}
+	for _, want := range []string{`value="b@example.org"`, "own text", `<option value="tok" selected>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("form is not kept on replay: %q", want)
+		}
+	}
+	tok3 := pageToken(t, body)
+
+	// a deliberate next send with the renewed token works; the token of the
+	// page rendered after the first send is a different, still unused one
+	if tok2 == tok3 {
+		t.Fatal("token is not renewed after a replay")
+	}
+	body = postTestEmail(h, testEmailForm(url.Values{"send_token": {tok3}})).Body.String()
+	if !strings.Contains(body, "Queued on") || len(sent()) != 2 {
+		t.Fatalf("next send failed, sent=%d", len(sent()))
+	}
+	// tok2 (from the page after the first send) was never used and still works
+	body = postTestEmail(h, testEmailForm(url.Values{"send_token": {tok2}})).Body.String()
+	if !strings.Contains(body, "Queued on") || len(sent()) != 3 {
+		t.Fatalf("unused token rejected, sent=%d", len(sent()))
+	}
+}
+
+func TestSettingsTestEmail_ConcurrentSameTokenSendsOnce(t *testing.T) {
+	h, _ := newCampaignTestHandlers(t, "")
+	addTestEmailTemplates(t, h)
+	sent := withFakeMTA(t, h)
+	tok := h.testEmailTokens.issue()
+
+	const n = 20
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			postTestEmail(h, testEmailForm(url.Values{"send_token": {tok}}))
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if got := len(sent()); got != 1 {
+		t.Fatalf("%d emails sent for one token, want 1", got)
+	}
+}
+
+func TestSettingsTestEmail_CancelledRequestStillSends(t *testing.T) {
+	h, _ := newCampaignTestHandlers(t, "")
+	addTestEmailTemplates(t, h)
+	sent := withFakeMTA(t, h)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // the browser already dropped the connection
+	form := testEmailForm(url.Values{"send_token": {h.testEmailTokens.issue()}})
+	req := mcpRequest(http.MethodPost, "/settings/test-email", form, "a1", "admin").WithContext(ctx)
+	h.SettingsTestEmail(httptest.NewRecorder(), req)
+	if got := len(sent()); got != 1 {
+		t.Fatalf("%d emails sent with a cancelled request context, want 1", got)
+	}
+}
+
+func TestSettingsTestEmail_NoStoreAndTokenOnBadForm(t *testing.T) {
+	h, _ := newCampaignTestHandlers(t, "")
+	w := httptest.NewRecorder()
+	h.SettingsTestEmail(w, mcpRequest(http.MethodGet, "/settings/test-email", nil, "a1", "admin"))
+	if w.Header().Get("Cache-Control") != "no-store" {
+		t.Error("page is cacheable")
+	}
+	// an oversized body fails ParseForm: the page still gets a token
+	big := url.Values{"html": {strings.Repeat("a", testEmailMaxRequest+10)}}
+	w = postTestEmail(h, big)
+	body := w.Body.String()
+	if !strings.Contains(body, "Invalid form data") {
+		t.Fatal("no parse error shown")
+	}
+	pageToken(t, body)
+}
+
+func TestSettingsTestEmail_MissingOrUnknownTokenDoesNotSend(t *testing.T) {
+	h, _ := newCampaignTestHandlers(t, "")
+	addTestEmailTemplates(t, h)
+	sent := withFakeMTA(t, h)
+
+	for name, form := range map[string]url.Values{
+		"missing": testEmailForm(nil),
+		"unknown": testEmailForm(url.Values{"send_token": {"deadbeef"}}),
+	} {
+		w := httptest.NewRecorder()
+		h.SettingsTestEmail(w, mcpRequest(http.MethodPost, "/settings/test-email", form, "a1", "admin"))
+		body := w.Body.String()
+		if !strings.Contains(body, replayedMsg) || strings.Contains(body, "Queued on") {
+			t.Errorf("%s: no notice", name)
+		}
+		if !strings.Contains(body, `value="b@example.org"`) {
+			t.Errorf("%s: form is not kept", name)
+		}
+		pageToken(t, body)
+	}
+	if n := len(sent()); n != 0 {
+		t.Fatalf("%d messages sent without a valid token", n)
+	}
+}
+
+func TestSettingsTestEmail_ValidationErrorKeepsResend(t *testing.T) {
+	h, _ := newCampaignTestHandlers(t, "")
+	addTestEmailTemplates(t, h)
+	sent := withFakeMTA(t, h)
+
+	body := postTestEmail(h, testEmailForm(url.Values{"to": {"nope"}})).Body.String()
+	if !strings.Contains(body, "To: ") || len(sent()) != 0 {
+		t.Fatal("validation error expected")
+	}
+	// fixed form with the token from the error page
+	body = postTestEmail(h, testEmailForm(url.Values{"send_token": {pageToken(t, body)}})).Body.String()
+	if !strings.Contains(body, "Queued on") || len(sent()) != 1 {
+		t.Fatalf("resend after fixing failed, sent=%d", len(sent()))
+	}
+}
+
+func TestSendTokens_ExpiryAndBound(t *testing.T) {
+	var s sendTokens
+	tok := s.issue()
+	s.mu.Lock()
+	s.tokens[tok] = time.Now().Add(-time.Minute)
+	s.mu.Unlock()
+	if s.consume(tok) {
+		t.Error("expired token accepted")
+	}
+	// issue purges expired entries
+	s.mu.Lock()
+	_, stale := s.tokens[tok]
+	s.mu.Unlock()
+	if stale {
+		fresh := s.issue()
+		s.mu.Lock()
+		_, still := s.tokens[tok]
+		s.mu.Unlock()
+		if still {
+			t.Error("expired token not purged by issue")
+		}
+		_ = fresh
+	}
+	var first string
+	for i := 0; i < sendTokenMax+50; i++ {
+		tk := s.issue()
+		if i == 0 {
+			first = tk
+		}
+		if i == sendTokenMax+49 {
+			defer func() {
+				if !s.consume(tk) {
+					t.Error("newest token was evicted")
+				}
+			}()
+		}
+	}
+	s.mu.Lock()
+	n := len(s.tokens)
+	s.mu.Unlock()
+	if n > sendTokenMax {
+		t.Errorf("store grew to %d", n)
+	}
+	if s.consume(first) {
+		t.Error("oldest token survived eviction")
 	}
 }

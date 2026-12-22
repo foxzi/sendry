@@ -51,6 +51,8 @@ type Handlers struct {
 
 	dnsProviders []dnsprovider.Provider // DNS hosting accounts from dns_providers
 
+	testEmailTokens sendTokens // one-time tokens of the admin test email form
+
 	serverDomainsCache *serverDomainsCache // per-MTA domain lists for drift checks
 }
 

@@ -42,6 +42,7 @@
                 {{range .Result.Errors}}
                 <li>{{.}}</li>
                 {{end}}
+                {{if $.ErrorsMore}}<li><span data-i18n="cmp.import_errors_more">And more rows with errors:</span> {{$.ErrorsMore}}</li>{{end}}
             </ul>
         </div>
         {{end}}

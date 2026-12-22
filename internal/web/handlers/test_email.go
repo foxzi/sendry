@@ -1,10 +1,14 @@
 package handlers
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/foxzi/sendry/internal/web/repository"
 	"github.com/foxzi/sendry/internal/web/sendry"
@@ -19,6 +23,69 @@ const (
 	testEmailMaxRequest   = 2 << 20
 )
 
+// One-time send tokens: they stop a browser refresh (which re-submits the
+// POST) from sending the same test email twice.
+const (
+	sendTokenTTL = 2 * time.Hour
+	sendTokenMax = 1000
+)
+
+// sendTokens keeps issued one-time tokens in memory. The panel runs as a single
+// process, so memory is enough; after a restart an old page just gets a notice
+// and a new token. The zero value is ready to use.
+type sendTokens struct {
+	mu     sync.Mutex
+	tokens map[string]time.Time // token -> expiry
+}
+
+// issue creates a new token, dropping expired ones and, when the store is
+// full, the one that expires first.
+func (s *sendTokens) issue() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	tok := hex.EncodeToString(b)
+	now := time.Now()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tokens == nil {
+		s.tokens = map[string]time.Time{}
+	}
+	for k, exp := range s.tokens {
+		if now.After(exp) {
+			delete(s.tokens, k)
+		}
+	}
+	for len(s.tokens) >= sendTokenMax {
+		oldest, first := "", true
+		var oldestExp time.Time
+		for k, exp := range s.tokens {
+			if first || exp.Before(oldestExp) {
+				oldest, oldestExp, first = k, exp, false
+			}
+		}
+		delete(s.tokens, oldest)
+	}
+	s.tokens[tok] = now.Add(sendTokenTTL)
+	return tok
+}
+
+// consume reports whether the token is valid and removes it, so only the
+// first call with a token succeeds.
+func (s *sendTokens) consume(tok string) bool {
+	if tok == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	exp, ok := s.tokens[tok]
+	if !ok {
+		return false
+	}
+	delete(s.tokens, tok)
+	return time.Now().Before(exp)
+}
+
 // SettingsTestEmail is the admin page that sends a test email through any MTA
 // server. The content is either a saved template (rendered with the entered
 // variables) or an HTML written on the page.
@@ -31,11 +98,14 @@ func (h *Handlers) SettingsTestEmail(w http.ResponseWriter, r *http.Request) {
 		"Form":   form,
 	}
 	h.fillTestEmailLists(data)
+	// the page carries a one-time token: never serve it from the cache (Back)
+	w.Header().Set("Cache-Control", "no-store")
 
 	if r.Method == http.MethodPost {
 		r.Body = http.MaxBytesReader(w, r.Body, testEmailMaxRequest)
 		if err := r.ParseForm(); err != nil {
 			data["Error"] = "Invalid form data or the request is too large"
+			data["SendToken"] = h.testEmailTokens.issue()
 			h.render(w, "settings_test_email", data)
 			return
 		}
@@ -44,6 +114,15 @@ func (h *Handlers) SettingsTestEmail(w http.ResponseWriter, r *http.Request) {
 		}
 		if form["Source"] != "html" {
 			form["Source"] = "template"
+		}
+
+		if !h.testEmailTokens.consume(r.FormValue("send_token")) {
+			// the token is unknown or used (a refresh, a double click, an old
+			// page): show the form again and send nothing
+			data["Replayed"] = true
+			data["SendToken"] = h.testEmailTokens.issue()
+			h.render(w, "settings_test_email", data)
+			return
 		}
 
 		sent, errMsg := h.sendTestEmailForm(r, form)
@@ -55,6 +134,7 @@ func (h *Handlers) SettingsTestEmail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	data["SendToken"] = h.testEmailTokens.issue()
 	h.render(w, "settings_test_email", data)
 }
 

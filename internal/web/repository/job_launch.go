@@ -120,8 +120,9 @@ type LaunchGuard struct {
 	// OneAtATime refuses a launch while the campaign has another that is
 	// scheduled, running or paused.
 	OneAtATime bool
-	// ListNotFromMCP refuses a list that was ever created or changed through
-	// MCP (an audit entry of the list with source mcp).
+	// ListNotFromMCP refuses a list that was created or changed through MCP
+	// (an audit entry of the list with source mcp) after the last review of
+	// a person (recipient_lists.reviewed_at).
 	ListNotFromMCP bool
 	// PilotListCooldown refuses a pilot to a list that had one (from the panel
 	// or MCP) within this time; 0 = no rule.
@@ -173,6 +174,10 @@ func (r *JobRepository) LaunchJob(job *models.SendJob, items []models.SendJobIte
 			return err
 		}
 		job.Status = "running"
+		// the campaign settings are frozen the moment the job starts
+		if err := freezeJobSettings(tx, job.ID); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -191,13 +196,14 @@ func checkLaunchGuard(tx execer, job *models.SendJob, g *LaunchGuard) error {
 		}
 	}
 	if g.ListNotFromMCP {
-		var n int
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM audit_log
-			WHERE entity_type = 'recipient_list' AND entity_id = ? AND json_extract(CASE WHEN json_valid(details) THEN details ELSE '{}' END, '$.source') = 'mcp'`,
-			job.RecipientListID).Scan(&n); err != nil {
+		// the mark is recipient_lists.mcp_changed_at, set with the change by
+		// the MCP tools only; changes with an API key do not mark a list
+		// (TestAPIChangeDoesNotBlockPilot)
+		pending, err := mcpChangesUnreviewed(tx, job.RecipientListID)
+		if err != nil {
 			return err
 		}
-		if n > 0 {
+		if pending {
 			return &LaunchRefused{Reason: LaunchListFromMCP}
 		}
 	}

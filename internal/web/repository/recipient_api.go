@@ -203,11 +203,24 @@ func (r *RecipientRepository) UpsertRecipients(listID string, items []RecipientU
 // updated address: when the merged set would hold more than maxVars (0: no
 // cap) the address is left as it is and counted in TooManyVars.
 func (r *RecipientRepository) UpsertRecipientsWith(listID string, items []RecipientUpsert, updateExisting bool, maxVars int) (*UpsertResult, error) {
+	return r.UpsertRecipientsMarked(listID, items, updateExisting, maxVars, false)
+}
+
+// UpsertRecipientsMarked is UpsertRecipientsWith that, with markMCP, also
+// records in the same transaction that the list was changed through MCP
+// (recipient_lists.mcp_changed_at), so the change cannot be saved without the
+// mark.
+func (r *RecipientRepository) UpsertRecipientsMarked(listID string, items []RecipientUpsert, updateExisting bool, maxVars int, markMCP bool) (*UpsertResult, error) {
 	tx, err := r.db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
+	if markMCP {
+		if err := markMCPChanged(tx, listID); err != nil {
+			return nil, err
+		}
+	}
 
 	res := &UpsertResult{}
 	now := time.Now()

@@ -407,14 +407,15 @@ type listListsIn struct {
 }
 
 type recipientListOut struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description,omitempty"`
-	Source      string    `json:"source" jsonschema:"manual, csv or api"`
-	Total       int       `json:"total"`
-	Active      int       `json:"active" jsonschema:"recipients that get mail; the rest are unsubscribed, bounced, complained or blocked"`
-	Inactive    int       `json:"inactive"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Description  string    `json:"description,omitempty"`
+	Source       string    `json:"source" jsonschema:"manual, csv or api"`
+	Total        int       `json:"total"`
+	Active       int       `json:"active" jsonschema:"recipients that get mail; the rest are unsubscribed, bounced, complained or blocked"`
+	Inactive     int       `json:"inactive"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	PilotAllowed bool      `json:"pilot_allowed" jsonschema:"not blocked by the review rule: false while the list was created or changed through MCP and no person has marked it as reviewed in the panel. launch_pilot can still refuse for cooldown, quota or an unfinished launch"`
 }
 
 type listListsOut struct {
@@ -438,6 +439,7 @@ func (s *Server) addListRecipientLists(srv *sdk.Server, _ *models.MCPAuth) {
 			out.Lists = append(out.Lists, recipientListOut{
 				ID: l.ID, Name: l.Name, Description: l.Description, Source: l.SourceType,
 				Total: l.TotalCount, Active: l.ActiveCount, Inactive: l.TotalCount - l.ActiveCount, UpdatedAt: l.UpdatedAt,
+				PilotAllowed: !repository.NeedsReviewOf(&l),
 			})
 		}
 		return nil, out, nil

@@ -482,7 +482,7 @@ type updateCampaignIn struct {
 func (s *Server) addUpdateCampaign(srv *sdk.Server, auth *models.MCPAuth) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "update_campaign",
-		Description: "Change fields of a campaign; fields that are not given stay as they are, and only the given ones are checked. The template versions are changed with set_campaign_variants. The sender, variables, tracking and UTM settings (and the name while add_utm is on, it is the utm_campaign value) are read again for every email, so they are refused while the campaign has a launch that is scheduled, running or paused: wait for it to finish or cancel it first. Name, description and the versions are always allowed." + campaignNote,
+		Description: "Change fields of a campaign; fields that are not given stay as they are, and only the given ones are checked. The template versions are changed with set_campaign_variants. The sender, reply-to, variables, tracking and UTM settings (and the name while add_utm is on, it is the utm_campaign value) are refused while the campaign has a launch that is scheduled and not started yet: it would take them silently, so cancel it or wait until it starts. A launch that is running or paused has these settings frozen: the change is allowed and does not affect it, only future launches (the answer says so). Name, description and the versions are always allowed." + campaignNote,
 		Annotations: writeTool("Update campaign", true),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in updateCampaignIn) (*sdk.CallToolResult, getCampaignOut, error) {
 		if in.Name == nil && in.Description == nil && in.FromEmail == nil && in.FromName == nil && in.ReplyTo == nil &&
@@ -566,8 +566,8 @@ func (s *Server) addUpdateCampaign(srv *sdk.Server, auth *models.MCPAuth) {
 				fields = append(fields, "add_utm")
 			}
 
-			// The worker reads these from the campaign for every email, so a
-			// change would alter the mail of launches that have not finished.
+			// A scheduled launch has not started, so it would take these
+			// edits silently; one that is running or paused has them frozen.
 			var live []string
 			for _, f := range []struct {
 				name    string
@@ -584,20 +584,21 @@ func (s *Server) addUpdateCampaign(srv *sdk.Server, auth *models.MCPAuth) {
 				}
 			}
 			if len(live) > 0 {
-				jobs, err := repo.UnfinishedJobs(c.ID)
+				unfinished, err := repo.UnfinishedJobs(c.ID)
 				if err != nil {
 					return err
 				}
-				if len(jobs) > 0 {
-					var list []string
-					for i, j := range jobs {
-						if i == 5 {
-							list = append(list, fmt.Sprintf("and %d more", len(jobs)-5))
-							break
-						}
-						list = append(list, fmt.Sprintf("job %s (%s)", j.ID, j.Status))
+				var list []string
+				for _, j := range unfinished {
+					if j.Status == "scheduled" {
+						list = append(list, "job "+j.ID)
 					}
-					return userErrf("not changed: %s would alter the mail of launches that are not finished yet (%s). Wait until they finish or cancel them, then repeat the call. Name, description and the template versions can be changed meanwhile",
+				}
+				if len(list) > 5 {
+					list = append(list[:5], fmt.Sprintf("and %d more", len(list)-5))
+				}
+				if len(list) > 0 {
+					return userErrf("not changed: %s would alter the mail of launches that are scheduled and not started yet (%s). Cancel them or wait until they start, then repeat the call. Name, description and the template versions can be changed meanwhile",
 						strings.Join(live, ", "), strings.Join(list, ", "))
 				}
 			}
@@ -617,8 +618,41 @@ func (s *Server) addUpdateCampaign(srv *sdk.Server, auth *models.MCPAuth) {
 			}
 		}
 		s.auditEntity(ctx, auth, "campaign", "update", saved.ID, map[string]any{"fields": fields})
-		return nil, s.savedOut(saved, note), nil
+		return nil, s.savedOut(saved, strings.TrimSpace(note+" "+s.launchNote(saved.ID))), nil
 	})
+}
+
+// launchNote tells that a change of the campaign does not reach a launch in
+// progress, which froze the campaign settings when it sent its first email.
+// A scheduled launch has not started and takes the edited settings.
+func (s *Server) launchNote(campaignID string) string {
+	jobs, err := s.campaigns.UnfinishedJobs(campaignID)
+	if err != nil {
+		s.logger.Error("MCP: unfinished jobs of a campaign not read", "campaign_id", campaignID, "error", err)
+		return ""
+	}
+	var active, scheduled []string
+	for _, j := range jobs {
+		if j.Status == "scheduled" {
+			scheduled = append(scheduled, j.ID)
+		} else {
+			active = append(active, fmt.Sprintf("%s (%s)", j.ID, j.Status))
+		}
+	}
+	list := func(ids []string) string {
+		if len(ids) > 5 {
+			return strings.Join(ids[:5], ", ") + fmt.Sprintf(" and %d more", len(ids)-5)
+		}
+		return strings.Join(ids, ", ")
+	}
+	var parts []string
+	if len(active) > 0 {
+		parts = append(parts, "The campaign has a launch in progress: job "+list(active)+". This change does not affect it (its sender, subject, variables, Reply-To, tracking and UTM settings are frozen), only future launches.")
+	}
+	if len(scheduled) > 0 {
+		parts = append(parts, "Scheduled job "+list(scheduled)+" has not started: it will use the new sender, Reply-To, variables, tracking and UTM settings, but changes of the subject or the template versions do not reach it, it has to be rescheduled for that.")
+	}
+	return strings.Join(parts, " ")
 }
 
 // ---- set_campaign_variants
@@ -631,7 +665,7 @@ type setVariantsIn struct {
 func (s *Server) addSetCampaignVariants(srv *sdk.Server, auth *models.MCPAuth) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "set_campaign_variants",
-		Description: "Set the template versions of a campaign: one version, or two (A and B) for an A/B test; the list replaces the current versions, in order. A version a past launch used is kept for the history of that launch, switched off, and a new one takes its place. Each version may override the template's subject." + campaignNote,
+		Description: "Set the template versions of a campaign: one version, or two (A and B) for an A/B test; the list replaces the current versions, in order. A version a past launch used is kept for the history of that launch, switched off, and a new one takes its place. Each version may override the template's subject; a launch that is running or paused keeps the subjects it froze when it started, and a scheduled one keeps its versions until it is rescheduled." + campaignNote,
 		Annotations: writeTool("Set campaign versions", true),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in setVariantsIn) (*sdk.CallToolResult, getCampaignOut, error) {
 		c, err := s.findCampaign(in.CampaignID)
@@ -653,6 +687,6 @@ func (s *Server) addSetCampaignVariants(srv *sdk.Server, auth *models.MCPAuth) {
 			ids[i] = sp.TemplateID
 		}
 		s.auditEntity(ctx, auth, "campaign", "variants_update", c.ID, map[string]any{"variants": len(specs), "template_ids": ids})
-		return nil, s.savedOut(c, ""), nil
+		return nil, s.savedOut(c, s.launchNote(c.ID)), nil
 	})
 }

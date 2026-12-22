@@ -27,14 +27,28 @@ func NewRecipientRepository(db *sql.DB) *RecipientRepository {
 
 // CreateList creates a new recipient list
 func (r *RecipientRepository) CreateList(list *models.RecipientList) error {
+	return r.createList(list, false)
+}
+
+// CreateListFromMCP creates a list that is marked as made through MCP in the
+// same statement (mcp_changed_at), so it needs a person's review before a pilot.
+func (r *RecipientRepository) CreateListFromMCP(list *models.RecipientList) error {
+	return r.createList(list, true)
+}
+
+func (r *RecipientRepository) createList(list *models.RecipientList, fromMCP bool) error {
 	list.ID = uuid.New().String()
 	list.CreatedAt = time.Now()
 	list.UpdatedAt = list.CreatedAt
 
+	var mcpAt any
+	if fromMCP {
+		mcpAt = list.CreatedAt
+	}
 	_, err := r.db.Exec(`
-		INSERT INTO recipient_lists (id, name, description, source_type, total_count, active_count, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		list.ID, list.Name, list.Description, list.SourceType, list.TotalCount, list.ActiveCount, list.CreatedAt, list.UpdatedAt,
+		INSERT INTO recipient_lists (id, name, description, source_type, total_count, active_count, created_at, updated_at, mcp_changed_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		list.ID, list.Name, list.Description, list.SourceType, list.TotalCount, list.ActiveCount, list.CreatedAt, list.UpdatedAt, mcpAt,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create recipient list: %w", err)
@@ -45,16 +59,23 @@ func (r *RecipientRepository) CreateList(list *models.RecipientList) error {
 // GetListByID returns a recipient list by ID
 func (r *RecipientRepository) GetListByID(id string) (*models.RecipientList, error) {
 	list := &models.RecipientList{}
+	var reviewedAt, mcpAt sql.NullTime
 	err := r.db.QueryRow(`
-		SELECT id, name, description, source_type, total_count, active_count, created_at, updated_at
+		SELECT id, name, description, source_type, total_count, active_count, created_at, updated_at, reviewed_at, COALESCE(reviewed_by, ''), mcp_changed_at
 		FROM recipient_lists WHERE id = ?`, id,
-	).Scan(&list.ID, &list.Name, &list.Description, &list.SourceType, &list.TotalCount, &list.ActiveCount, &list.CreatedAt, &list.UpdatedAt)
+	).Scan(&list.ID, &list.Name, &list.Description, &list.SourceType, &list.TotalCount, &list.ActiveCount, &list.CreatedAt, &list.UpdatedAt, &reviewedAt, &list.ReviewedBy, &mcpAt)
 
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	if reviewedAt.Valid {
+		list.ReviewedAt = &reviewedAt.Time
+	}
+	if mcpAt.Valid {
+		list.MCPChangedAt = &mcpAt.Time
 	}
 	return list, nil
 }
@@ -77,7 +98,7 @@ func (r *RecipientRepository) ListLists(filter models.RecipientListFilter) ([]mo
 
 	// Get lists
 	query := `
-		SELECT id, name, COALESCE(description, ''), source_type, total_count, active_count, created_at, updated_at
+		SELECT id, name, COALESCE(description, ''), source_type, total_count, active_count, created_at, updated_at, reviewed_at, COALESCE(reviewed_by, ''), mcp_changed_at
 		FROM recipient_lists WHERE 1=1`
 
 	args = []any{}
@@ -106,9 +127,16 @@ func (r *RecipientRepository) ListLists(filter models.RecipientListFilter) ([]mo
 	lists := []models.RecipientList{}
 	for rows.Next() {
 		var list models.RecipientList
-		err := rows.Scan(&list.ID, &list.Name, &list.Description, &list.SourceType, &list.TotalCount, &list.ActiveCount, &list.CreatedAt, &list.UpdatedAt)
+		var reviewedAt, mcpAt sql.NullTime
+		err := rows.Scan(&list.ID, &list.Name, &list.Description, &list.SourceType, &list.TotalCount, &list.ActiveCount, &list.CreatedAt, &list.UpdatedAt, &reviewedAt, &list.ReviewedBy, &mcpAt)
 		if err != nil {
 			return nil, 0, err
+		}
+		if reviewedAt.Valid {
+			list.ReviewedAt = &reviewedAt.Time
+		}
+		if mcpAt.Valid {
+			list.MCPChangedAt = &mcpAt.Time
 		}
 		lists = append(lists, list)
 	}
@@ -413,7 +441,7 @@ func importTags(s string) string {
 }
 
 // ImportOptions tunes ImportCSV. The zero value is not the panel's behaviour:
-// the UI calls ImportCSV, which applies statuses and checks nothing.
+// the UI calls ImportCSV, which applies statuses and checks only addresses.
 type ImportOptions struct {
 	// Strict validates every row like AddRecipients callers do: the address
 	// (ValidateEmail), the name, tags and variables (CheckVariables); a bad
@@ -430,6 +458,10 @@ type ImportOptions struct {
 	// (and journal an unsubscribe). Without it the column is ignored: new
 	// rows are active and existing ones keep their status.
 	ApplyStatuses bool
+	// MarkMCP records in every batch transaction that the list was changed
+	// through MCP (recipient_lists.mcp_changed_at), so rows are never saved
+	// without the mark.
+	MarkMCP bool
 }
 
 // ErrImportTooManyRows and ErrImportTooManyColumns are user-facing refusals
@@ -458,8 +490,9 @@ func newImportCSVReader(reader io.Reader) *csv.Reader {
 	return csvReader
 }
 
-// ImportCSV is the panel's CSV import: statuses are applied and rows are not
-// checked beyond a non-empty address. See ImportCSVWith.
+// ImportCSV is the panel's CSV import: statuses are applied and every address
+// is checked with ValidateEmail; the other fields are not checked. See
+// ImportCSVWith.
 func (r *RecipientRepository) ImportCSV(listID string, reader io.Reader) (*models.RecipientImportResult, error) {
 	return r.ImportCSVWith(listID, reader, ImportOptions{ApplyStatuses: true})
 }
@@ -597,6 +630,13 @@ func (r *RecipientRepository) ImportCSVWith(listID string, reader io.Reader, opt
 			tx = nil
 			return err
 		}
+		if opts.MarkMCP {
+			if err = markMCPChanged(tx, listID); err != nil {
+				tx.Rollback()
+				tx = nil
+				return err
+			}
+		}
 		if stmt, err = tx.Prepare(importRecipientSQL); err == nil {
 			if unsubStmt, err = tx.Prepare(importUnsubSQL); err != nil {
 				stmt.Close()
@@ -621,15 +661,16 @@ func (r *RecipientRepository) ImportCSVWith(listID string, reader io.Reader, opt
 			if !errors.As(err, &pe) {
 				return result, fmt.Errorf("failed to read CSV: %w", err)
 			}
-			result.Errors = append(result.Errors, fmt.Sprintf("row %d: %v", result.Total+1, err))
+			result.Errors = append(result.Errors, fmt.Sprintf("line %d: %v", pe.StartLine, pe.Err))
 			result.Total++
 			continue
 		}
 
 		result.Total++
+		line, _ := csvReader.FieldPos(0) // the line in the file, as an editor shows it
 
 		if emailIdx >= len(record) {
-			result.Errors = append(result.Errors, fmt.Sprintf("row %d: missing email column", result.Total))
+			result.Errors = append(result.Errors, fmt.Sprintf("line %d: missing email column", line))
 			result.Skipped++
 			continue
 		}
@@ -638,6 +679,15 @@ func (r *RecipientRepository) ImportCSVWith(listID string, reader io.Reader, opt
 		if email == "" {
 			result.Skipped++
 			continue
+		}
+		if !opts.Strict {
+			// the panel keeps the other fields permissive but checks the address,
+			// and the user owns the file, so the address is shown as written
+			if msg := ValidateEmail(email); msg != "" {
+				result.Errors = append(result.Errors, fmt.Sprintf("line %d (%s): %s", line, capRunes(strings.TrimSpace(record[emailIdx]), 100), msg))
+				result.Skipped++
+				continue
+			}
 		}
 		name, tags := cell(record, nameIdx), importTags(cell(record, tagsIdx))
 		if opts.Strict {
@@ -651,7 +701,7 @@ func (r *RecipientRepository) ImportCSVWith(listID string, reader io.Reader, opt
 				reason = checkImportTags(tags)
 			}
 			if reason != "" {
-				result.Errors = append(result.Errors, fmt.Sprintf("row %d: %s", result.Total, reason))
+				result.Errors = append(result.Errors, fmt.Sprintf("line %d: %s", line, reason))
 				result.Skipped++
 				continue
 			}
@@ -681,7 +731,7 @@ func (r *RecipientRepository) ImportCSVWith(listID string, reader io.Reader, opt
 			}
 			if opts.Strict {
 				if err := checkImportVars(vars); err != nil {
-					result.Errors = append(result.Errors, fmt.Sprintf("row %d: %v", result.Total, err))
+					result.Errors = append(result.Errors, fmt.Sprintf("line %d: %v", line, err))
 					result.Skipped++
 					continue
 				}
@@ -709,9 +759,9 @@ func (r *RecipientRepository) ImportCSVWith(listID string, reader io.Reader, opt
 		if _, err := stmt.Exec(uuid.New().String(), listID, email, name, variables,
 			tags, status, added); err != nil {
 			if opts.Strict {
-				result.Errors = append(result.Errors, fmt.Sprintf("row %d: could not be saved", result.Total))
+				result.Errors = append(result.Errors, fmt.Sprintf("line %d: could not be saved", line))
 			} else {
-				result.Errors = append(result.Errors, fmt.Sprintf("row %d (%s): %v", result.Total, email, err))
+				result.Errors = append(result.Errors, fmt.Sprintf("line %d (%s): %v", line, email, err))
 			}
 			result.Skipped++
 			continue
@@ -719,9 +769,9 @@ func (r *RecipientRepository) ImportCSVWith(listID string, reader io.Reader, opt
 		if status == models.RecipientStatusUnsubscribed {
 			if _, err := unsubStmt.Exec(models.UnsubSourceImport, now.UTC(), listID, email, models.RecipientStatusUnsubscribed); err != nil {
 				if opts.Strict {
-					result.Errors = append(result.Errors, fmt.Sprintf("row %d: unsubscribe journal not written", result.Total))
+					result.Errors = append(result.Errors, fmt.Sprintf("line %d: unsubscribe journal not written", line))
 				} else {
-					result.Errors = append(result.Errors, fmt.Sprintf("row %d (%s): unsubscribe journal: %v", result.Total, email, err))
+					result.Errors = append(result.Errors, fmt.Sprintf("line %d (%s): unsubscribe journal: %v", line, email, err))
 				}
 			}
 		}

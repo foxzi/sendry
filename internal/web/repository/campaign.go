@@ -159,8 +159,8 @@ type UnfinishedJob struct {
 }
 
 // UnfinishedJobs lists the launches of a campaign that are scheduled, running
-// or paused. The worker reads the campaign row when it sends each email, so
-// they pick up changes made to the campaign now.
+// or paused. A running or paused one froze the campaign settings at its first
+// email; a scheduled one reads them when it starts.
 func (r *CampaignRepository) UnfinishedJobs(campaignID string) ([]UnfinishedJob, error) {
 	rows, err := r.db.Query(`SELECT id, status FROM send_jobs
 		WHERE campaign_id = ? AND status IN ('scheduled', 'running', 'paused')

@@ -74,7 +74,7 @@ func (s *Server) addCreateRecipientList(srv *sdk.Server, auth *models.MCPAuth) {
 		if err := checkField("description", l.Description); err != nil {
 			return nil, createListOut{}, err
 		}
-		if err := s.recipient.CreateList(l); err != nil {
+		if err := s.recipient.CreateListFromMCP(l); err != nil {
 			return nil, createListOut{}, s.internal("create recipient list", err)
 		}
 		s.auditEntity(ctx, auth, "recipient_list", "create", l.ID, map[string]any{"name": l.Name})
@@ -200,7 +200,7 @@ func (s *Server) addAddRecipients(srv *sdk.Server, auth *models.MCPAuth) {
 		}
 
 		if len(items) > 0 {
-			res, err := s.recipient.UpsertRecipientsWith(list.ID, items, in.UpdateExisting, repository.MaxVars)
+			res, err := s.recipient.UpsertRecipientsMarked(list.ID, items, in.UpdateExisting, repository.MaxVars, true)
 			if err != nil {
 				return nil, addRecipientsOut{}, s.internal("add recipients", err)
 			}
@@ -232,7 +232,7 @@ type importCSVOut struct {
 	Statuses        map[string]int `json:"statuses,omitempty" jsonschema:"imported rows by status (rows, not unique addresses); every row is active unless apply_statuses is set"`
 	Variables       []string       `json:"variables,omitempty" jsonschema:"file columns saved as recipient variables (the first 100)"`
 	VarsTruncated   bool           `json:"variables_truncated,omitempty"`
-	Errors          []string       `json:"errors,omitempty" jsonschema:"skipped rows by row number; never an address"`
+	Errors          []string       `json:"errors,omitempty" jsonschema:"skipped rows by line number in the file; never an address"`
 	ErrorsTruncated bool           `json:"errors_truncated,omitempty"`
 	Partial         bool           `json:"partial,omitempty" jsonschema:"the import stopped half way because of the error below: rows before it are saved, the rest are not"`
 	Error           string         `json:"error,omitempty"`
@@ -251,7 +251,7 @@ func (s *Server) addImportRecipientsCSV(srv *sdk.Server, auth *models.MCPAuth) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name: "import_recipients_csv",
 		Description: "Import recipients into a list from CSV text, in the format of the panel's CSV import. " + csvFormat +
-			"Unlike the panel, every row is checked like in add_recipients (valid address, name up to 200 characters, variables); bad rows are skipped and reported by row number, without the address. " +
+			"Unlike the panel, every row is checked like in add_recipients (valid address, name up to 200 characters, variables); bad rows are skipped and reported by line number of the file, without the address. " +
 			"At most 10000 rows. Existing addresses are updated (variables merged); an address that unsubscribed, bounced, complained or was blocked stays so. " +
 			"By default the status column is ignored and new addresses are active; with apply_statuses=true it behaves like the panel and can mark new addresses as unsubscribed, bounced, complained or blocked. " +
 			"imported and statuses count rows, not unique addresses: list_total and list_active are the truth. " +
@@ -269,7 +269,7 @@ func (s *Server) addImportRecipientsCSV(srv *sdk.Server, auth *models.MCPAuth) {
 			return nil, importCSVOut{}, err
 		}
 		res, err := s.recipient.ImportCSVWith(list.ID, strings.NewReader(in.CSV), repository.ImportOptions{
-			Strict: true, MaxRows: maxCSVRows, MaxVarColumns: repository.MaxVars, ApplyStatuses: in.ApplyStatuses,
+			Strict: true, MaxRows: maxCSVRows, MaxVarColumns: repository.MaxVars, ApplyStatuses: in.ApplyStatuses, MarkMCP: true,
 		})
 		var out importCSVOut
 		if err != nil {

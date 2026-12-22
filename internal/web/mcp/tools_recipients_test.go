@@ -334,8 +334,8 @@ func TestImportCSVStrictRows(t *testing.T) {
 				t.Errorf("address %q in the output: %s", bad, joined)
 			}
 		}
-		if !strings.HasPrefix(out.Errors[0], "row 1: ") || !strings.HasPrefix(out.Errors[4], "row 5: ") {
-			t.Errorf("rows are not numbered: %v", out.Errors)
+		if !strings.HasPrefix(out.Errors[0], "line 2: ") || !strings.HasPrefix(out.Errors[1], "line 3: ") || !strings.HasPrefix(out.Errors[4], "line 7: ") {
+			t.Errorf("lines are not numbered: %v", out.Errors)
 		}
 	}
 	var n int
@@ -482,5 +482,64 @@ func TestAddRecipientsNullStatusAndVariableRules(t *testing.T) {
 	out = addRecips(t, cs, list, true, map[string]any{"email": "v@example.com", "variables": more})
 	if out.Updated != 0 || out.TooManyVars != 1 {
 		t.Errorf("merge cap: %+v", out)
+	}
+}
+
+// Every MCP tool that creates or changes a list marks it with the data, and
+// the guard refuses a pilot to it until a person reviews it again.
+func TestMCPToolsMarkListAndGuardRefuses(t *testing.T) {
+	d, srv := setup(t)
+	cs := connect(t, srv.URL, issue(t, d, models.MCPPermRecip, models.MCPPermRead).Token)
+	rr := repository.NewRecipientRepository(d)
+	refused := func(id string) bool {
+		t.Helper()
+		if _, err := d.Exec(`INSERT INTO campaigns (id, name, from_email) VALUES (?, 'c', 'a@example.com') ON CONFLICT DO NOTHING`, "camp"); err != nil {
+			t.Fatal(err)
+		}
+		job := &models.SendJob{CampaignID: "camp", RecipientListID: id, DryRun: true, DryRunLimit: 5, MCPUserID: "u", Servers: "[]"}
+		err := repository.NewJobRepository(d).LaunchJob(job, nil, 0, &repository.LaunchGuard{ListNotFromMCP: true})
+		ref, ok := err.(*repository.LaunchRefused)
+		if err != nil && !ok {
+			t.Fatal(err)
+		}
+		return ok && ref.Reason == repository.LaunchListFromMCP
+	}
+	review := func(id string) {
+		t.Helper()
+		l, _ := rr.GetListByID(id)
+		if err := rr.MarkReviewed(id, "p@example.org", repository.ReviewToken(l)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// the audit insert is not what marks the list: drop the journal
+	if _, err := d.Exec(`CREATE TRIGGER no_audit BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'busy'); END`); err != nil {
+		t.Fatal(err)
+	}
+	marked := func(id string) bool {
+		var n int
+		d.QueryRow(`SELECT COUNT(*) FROM recipient_lists WHERE id = ? AND mcp_changed_at IS NOT NULL`, id).Scan(&n)
+		return n == 1
+	}
+
+	id := newList(t, cs, "L")
+	if !marked(id) || !refused(id) {
+		t.Fatal("create_recipient_list does not mark the list")
+	}
+	review(id)
+	if refused(id) {
+		t.Fatal("refused after the review")
+	}
+	addRecips(t, cs, id, false, rec("a@example.org"))
+	if !refused(id) {
+		t.Fatal("add_recipients does not block the pilot")
+	}
+	review(id)
+	importCSV(t, cs, map[string]any{"list_id": id, "csv": "email\nb@example.org\n"})
+	if !refused(id) {
+		t.Fatal("import_recipients_csv does not block the pilot")
+	}
+	out := call(t, cs, "list_recipient_lists", nil)
+	if !strings.Contains(out, `"pilot_allowed":false`) {
+		t.Errorf("pilot_allowed: %s", out)
 	}
 }

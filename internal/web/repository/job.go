@@ -258,6 +258,19 @@ func (r *JobRepository) RetryFailedItems(jobID string) (int64, error) {
 	); err != nil {
 		return 0, fmt.Errorf("failed to drop unused frozen templates: %w", err)
 	}
+	// Likewise the frozen campaign settings: while nothing of the job reached
+	// the MTA, the retry takes the fixed sender, variables and subjects. A job
+	// that has delivered mail keeps them.
+	if _, err := tx.Exec(`
+		DELETE FROM job_campaign_settings
+		WHERE job_id = ? AND NOT EXISTS (
+			SELECT 1 FROM send_job_items i
+			WHERE i.job_id = job_campaign_settings.job_id
+				AND (i.status IN (?, ?) OR COALESCE(i.sendry_msg_id, '') != ''))`,
+		jobID, models.JobItemStatusQueued, models.JobItemStatusSent,
+	); err != nil {
+		return 0, fmt.Errorf("failed to drop unused frozen campaign settings: %w", err)
+	}
 	res, err := tx.Exec(`
 		UPDATE send_job_items SET status = ?, error = NULL, sendry_msg_id = NULL, queued_at = NULL, sent_at = NULL
 		WHERE job_id = ? AND status = ?`,
@@ -360,6 +373,11 @@ func (r *JobRepository) RescheduleJob(id, listID, segment, servers, strategy str
 	if err := insertItems(tx, items); err != nil {
 		return err
 	}
+	if status == "running" {
+		if err := freezeJobSettings(tx, id); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
@@ -377,16 +395,27 @@ func (r *JobRepository) SetScheduledTrackOpens(campaignID string, trackOpens boo
 // StartDueJob starts a scheduled job whose time has come; false when it is
 // not due (rescheduled meanwhile) or no longer scheduled (cancelled).
 func (r *JobRepository) StartDueJob(id string) (bool, error) {
+	tx, err := r.db.Begin() // takes the write lock (_txlock=immediate)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
 	now := time.Now()
-	res, err := r.db.Exec(`
+	res, err := tx.Exec(`
 		UPDATE send_jobs SET status = 'running', started_at = COALESCE(started_at, ?), updated_at = ?
 		WHERE id = ? AND status = 'scheduled' AND scheduled_at <= datetime('now')`,
 		now, now, id)
 	if err != nil {
 		return false, err
 	}
-	n, _ := res.RowsAffected()
-	return n > 0, nil
+	if n, _ := res.RowsAffected(); n == 0 {
+		return false, nil
+	}
+	// the campaign settings are frozen the moment the job starts
+	if err := freezeJobSettings(tx, id); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }
 
 // ListItems returns job items with filtering.

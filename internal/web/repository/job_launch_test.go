@@ -83,7 +83,7 @@ func TestLaunchJobGuardReasons(t *testing.T) {
 	if r := reason(&LaunchGuard{MCPPilotsPerUser: 2, MCPPilotWindow: time.Hour}); r != 0 {
 		t.Errorf("under the quota: %d", r)
 	}
-	if _, err := jobs.db.Exec(`INSERT INTO audit_log (user_id, user_email, action, entity_type, entity_id, details) VALUES ('u1', 'x', 'recipients_add', 'recipient_list', 'l1', '{"source":"mcp"}')`); err != nil {
+	if _, err := jobs.db.Exec(`UPDATE recipient_lists SET mcp_changed_at = CURRENT_TIMESTAMP WHERE id = 'l1'`); err != nil {
 		t.Fatal(err)
 	}
 	if r := reason(&LaunchGuard{ListNotFromMCP: true}); r != LaunchListFromMCP {
