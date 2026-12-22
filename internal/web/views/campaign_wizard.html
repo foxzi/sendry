@@ -9,7 +9,7 @@
 
 {{if eq .RunStatus "running"}}<div class="alert alert-warning" id="w2-run-warning"><span data-i18n="w2.run_in_progress_running">This campaign has a launch in progress (status: running). Changes to the sender, subject, variables, Reply-To, tracking and UTM settings will not affect it, only future launches.</span></div>
 {{else if eq .RunStatus "paused"}}<div class="alert alert-warning" id="w2-run-warning"><span data-i18n="w2.run_in_progress_paused">This campaign has a launch in progress (status: paused). Changes to the sender, subject, variables, Reply-To, tracking and UTM settings will not affect it, only future launches.</span></div>{{end}}
-{{if .HasScheduled}}<p class="text-muted" id="w2-scheduled-note" data-i18n="w2.run_scheduled_note">A scheduled launch has not started yet: it will use the sender, Reply-To, variables and tracking saved here. Changes to the subject or the template do not reach it: reschedule the launch to apply them.</p>{{end}}
+{{if .HasScheduled}}<p class="text-muted" id="w2-scheduled-note" data-i18n="w2.run_scheduled_note">A scheduled launch has not started yet: one made in the panel will use the sender, Reply-To, variables and tracking saved here (one approved through MCP keeps the settings it was approved with). Changes to the subject or the template do not reach it: reschedule the launch to apply them.</p>{{end}}
 
 {{if .NoPublicURL}}{{template "no_public_url" .}}{{end}}
 

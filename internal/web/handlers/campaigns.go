@@ -2,9 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
-	"fmt"
-	"math"
-	"math/rand/v2"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -236,7 +234,6 @@ type abParams struct {
 const (
 	defaultABPercent = 50
 	defaultABHours   = 5
-	maxABWaitDays    = 30
 )
 
 // parseJobParams reads and validates the send settings of a parsed form:
@@ -311,32 +308,10 @@ func parseJobParams(r *http.Request) (jobParams, *statusError) {
 // metric must be tracked, the test part and the wait must be in range. It is
 // called only when the test is on and the launch is not a pilot.
 func (h *Handlers) checkABTest(c *models.Campaign, variants []models.CampaignVariant, ab abParams) *statusError {
-	if len(variants) < 2 {
-		return &statusError{http.StatusBadRequest, "An A/B test needs at least two versions of the email"}
-	}
-	if ab.Percent < models.ABTestPercentMin || ab.Percent > models.ABTestPercentMax {
-		return &statusError{http.StatusBadRequest, fmt.Sprintf("The test part must be between %d%% and %d%%", models.ABTestPercentMin, models.ABTestPercentMax)}
-	}
-	origin := h.hasPublicOrigin()
-	switch ab.Metric {
-	case models.ABMetricOpens:
-		if !c.TrackOpens || !origin {
-			return &statusError{http.StatusBadRequest, "Opens are not tracked for this campaign: the winner cannot be picked by opens"}
-		}
-	case models.ABMetricClicks:
-		if !c.TrackClicks || !origin {
-			return &statusError{http.StatusBadRequest, "Clicks are not tracked for this campaign: the winner cannot be picked by clicks"}
-		}
-	default:
-		return &statusError{http.StatusBadRequest, "Choose how the winner is picked: by opens or by clicks"}
-	}
-	if !ab.Manual {
-		if ab.Days < 0 || ab.Days > maxABWaitDays || ab.Hours < 0 || ab.Hours > 23 {
-			return &statusError{http.StatusBadRequest, "Invalid wait before the winner is sent"}
-		}
-		if ab.Days == 0 && ab.Hours == 0 {
-			return &statusError{http.StatusBadRequest, "Wait at least an hour before the winner is sent"}
-		}
+	if err := repository.CheckABTest(c, len(variants), repository.ABInput{
+		Percent: ab.Percent, Metric: ab.Metric, Manual: ab.Manual, Days: ab.Days, Hours: ab.Hours,
+	}, h.hasPublicOrigin()); err != nil {
+		return &statusError{http.StatusBadRequest, err.Message}
 	}
 	return nil
 }
@@ -347,11 +322,9 @@ func abTest(p jobParams, variants []models.CampaignVariant) models.ABTest {
 	if !p.AB.On || p.DryRun || len(variants) < 2 {
 		return models.ABTest{}
 	}
-	t := models.ABTest{TestPercent: p.AB.Percent, Metric: p.AB.Metric, Manual: p.AB.Manual}
-	if !t.Manual {
-		t.WaitMinutes = (p.AB.Days*24 + p.AB.Hours) * 60
-	}
-	return t
+	return repository.NewABTest(repository.ABInput{
+		Percent: p.AB.Percent, Metric: p.AB.Metric, Manual: p.AB.Manual, Days: p.AB.Days, Hours: p.AB.Hours,
+	})
 }
 
 // startJob creates the send job of a campaign with an item per recipient of
@@ -402,52 +375,34 @@ func (h *Handlers) startJob(r *http.Request, c *models.Campaign, variants []mode
 // versions, evenly whatever their weights; the rest are held items of the
 // final part, without a variant until the winner is picked.
 func (h *Handlers) buildJobItems(variants []models.CampaignVariant, p jobParams, ab models.ABTest) ([]models.SendJobItem, int, int, *statusError) {
-	// Get recipients: active ones up to the dry-run limit (all without it)
-	recipients, unsubscribed, err := h.jobRecipients(p.RecipientListID, p.Segment, p.DryRunLimit)
-	if err != nil {
-		h.logger.Error("failed to get recipients", "error", err)
-		return nil, 0, 0, &statusError{http.StatusInternalServerError, "Failed to get recipients"}
-	}
-	if len(recipients) == 0 {
+	plan, err := h.recipients.PlanLaunch(repository.LaunchPlanSpec{
+		ListID: p.RecipientListID, Segment: p.Segment, Limit: p.DryRunLimit,
+		Variants: variants, Servers: p.Servers, Strategy: p.Strategy,
+		Weights: h.cfg.Sendry.MultiSend.Weights, AB: ab,
+	})
+	var abErr *repository.ABTestError
+	switch {
+	case errors.Is(err, repository.ErrNoActiveRecipients):
 		// Nobody to send to: an empty run would only show up as "completed"
 		if p.Segment != nil {
 			return nil, 0, 0, &statusError{http.StatusBadRequest, "No active recipients of the list match the segment"}
 		}
 		return nil, 0, 0, &statusError{http.StatusBadRequest, "The recipient list has no active recipients"}
+	case errors.As(err, &abErr):
+		return nil, 0, 0, &statusError{http.StatusBadRequest, abErr.Message}
+	case err != nil:
+		h.logger.Error("failed to get recipients", "error", err)
+		return nil, 0, 0, &statusError{http.StatusInternalServerError, "Failed to get recipients"}
 	}
-
-	var inTest []bool // nil: everybody is in the test part
-	if ab.Enabled() {
-		var perr *statusError
-		if inTest, perr = abTestPart(len(recipients), len(variants), ab.TestPercent); perr != nil {
-			return nil, 0, 0, perr
-		}
-	}
-
-	// versions are split evenly, with or without a test (a test compares them
-	// on equal groups, and each gets at least one recipient)
-	items := repository.BuildJobItems(recipients, unsubscribed, repository.JobItemPlan{
-		Variants:    variants,
-		Servers:     p.Servers,
-		NextServer:  h.serverPicker(p.Strategy, p.Servers),
-		NextVariant: smoothWeightedPicker(make([]int, len(variants))),
-		InTest:      inTest,
-	})
-	return items, len(recipients), len(unsubscribed), nil
+	return plan.Items, plan.Recipients, plan.Unsubscribed, nil
 }
 
-// abTestPart picks the recipients of the test part of an A/B test at random:
-// percent of n, at least one per version, and at least one left for the
-// final part. Too few recipients for that is a 400.
+// abTestPart picks the recipients of the test part of an A/B test at random
+// (repository.ABTestPart); too few recipients for it is a 400.
 func abTestPart(n, versions, percent int) ([]bool, *statusError) {
-	if n < versions+1 {
-		return nil, &statusError{http.StatusBadRequest, fmt.Sprintf("Too few recipients for an A/B test: at least %d are needed", versions+1)}
-	}
-	size := int(math.Round(float64(n) * float64(percent) / 100))
-	size = min(max(size, versions), n-1)
-	inTest := make([]bool, n)
-	for _, i := range rand.Perm(n)[:size] {
-		inTest[i] = true
+	inTest, err := repository.ABTestPart(n, versions, percent)
+	if err != nil {
+		return nil, &statusError{http.StatusBadRequest, err.Error()}
 	}
 	return inTest, nil
 }
@@ -489,63 +444,20 @@ func (h *Handlers) jobRecipients(listID string, seg *models.Segment, limit int) 
 
 // Server distribution strategies of the campaign send form
 const (
-	jobStrategyRoundRobin = "round-robin"
-	jobStrategyRandom     = "random"
-	jobStrategyWeighted   = "weighted"
+	jobStrategyRoundRobin = repository.StrategyRoundRobin
+	jobStrategyRandom     = repository.StrategyRandom
+	jobStrategyWeighted   = repository.StrategyWeighted
 )
 
 // serverPicker returns a function that yields server indexes for the job
 // items: plain rotation, uniformly random, or in proportion to the
 // sendry.multi_send.weights of the config.
 func (h *Handlers) serverPicker(strategy string, servers []string) func() int {
-	switch strategy {
-	case jobStrategyRandom:
-		return func() int { return rand.IntN(len(servers)) }
-	case jobStrategyWeighted:
-		weights := make([]int, len(servers))
-		for i, name := range servers {
-			weights[i] = h.cfg.Sendry.MultiSend.Weights[name]
-		}
-		return smoothWeightedPicker(weights)
-	default:
-		return smoothWeightedPicker(make([]int, len(servers)))
-	}
+	return repository.ServerPicker(strategy, servers, h.cfg.Sendry.MultiSend.Weights)
 }
 
-// smoothWeightedPicker returns a function that yields indexes in proportion
-// to the weights, deterministically (smooth weighted round-robin):
-// weights 3:1 give 0,0,1,0, 0,0,1,0, ...; equal weights give plain rotation.
-// An index with weight <= 0 is never picked, unless no weight is positive,
-// then all are rotated equally.
-func smoothWeightedPicker(in []int) func() int {
-	weights := make([]int, len(in))
-	total := 0
-	for i, w := range in {
-		if w > 0 {
-			weights[i] = w
-			total += w
-		}
-	}
-	if total == 0 {
-		for i := range weights {
-			weights[i] = 1
-		}
-		total = len(weights)
-	}
-
-	current := make([]int, len(weights))
-	return func() int {
-		best := 0
-		for i, w := range weights {
-			current[i] += w
-			if current[i] > current[best] {
-				best = i
-			}
-		}
-		current[best] -= total
-		return best
-	}
-}
+// smoothWeightedPicker is repository.SmoothWeightedPicker.
+func smoothWeightedPicker(in []int) func() int { return repository.SmoothWeightedPicker(in) }
 
 // parseScheduledAt parses the datetime-local value of the send form, entered
 // in the browser's time zone: the IANA name tz, or else offset, the minutes

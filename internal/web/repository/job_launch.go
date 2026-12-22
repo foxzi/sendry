@@ -140,6 +140,27 @@ type LaunchGuard struct {
 // guard rules, if any, are checked first inside the same transaction; a
 // refusal is a *LaunchRefused and nothing is stored.
 func (r *JobRepository) LaunchJob(job *models.SendJob, items []models.SendJobItem, skippedUnsubscribed int, g *LaunchGuard) error {
+	return r.LaunchJobFrozen(job, items, skippedUnsubscribed, g, nil)
+}
+
+// FrozenTemplate is a template source to freeze for a version of a launch.
+type FrozenTemplate struct {
+	Snapshot *models.JobVariantSnapshot // JobID is set by the launch
+	Source   *models.JobVariantTemplate
+}
+
+// LaunchFreeze says what a launch freezes when it is stored, scheduled ones
+// too: the campaign settings and the template sources the person approved, so
+// an edit before the first email does not change the mail. Both are
+// write-once, so the worker and the start of a scheduled job keep them; a
+// reschedule in the panel drops them.
+type LaunchFreeze struct {
+	Templates []FrozenTemplate
+}
+
+// LaunchJobFrozen is LaunchJob that also freezes, in the same transaction, the
+// campaign settings and the given template sources (freeze may be nil).
+func (r *JobRepository) LaunchJobFrozen(job *models.SendJob, items []models.SendJobItem, skippedUnsubscribed int, g *LaunchGuard, freeze *LaunchFreeze) error {
 	tx, err := r.db.Begin() // takes the write lock (_txlock=immediate)
 	if err != nil {
 		return err
@@ -177,6 +198,17 @@ func (r *JobRepository) LaunchJob(job *models.SendJob, items []models.SendJobIte
 		// the campaign settings are frozen the moment the job starts
 		if err := freezeJobSettings(tx, job.ID); err != nil {
 			return err
+		}
+	}
+	if freeze != nil {
+		if err := freezeJobSettings(tx, job.ID); err != nil { // write-once
+			return err
+		}
+		for _, t := range freeze.Templates {
+			t.Snapshot.JobID = job.ID
+			if err := freezeVariantTemplate(tx, t.Snapshot, t.Source, true); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()

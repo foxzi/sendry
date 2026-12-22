@@ -365,7 +365,7 @@ func (s *Server) addLaunchPilot(srv *sdk.Server, auth *models.MCPAuth) {
 			"Limits: the list must be one prepared in the panel by a person: a list that was ever created or changed through MCP (create_recipient_list, add_recipients, import_recipients_csv, by any token) is refused. " +
 			"It starts at once (no scheduling). One launch per campaign at a time (refused while another launch of the campaign is scheduled, running or paused). " +
 			"A list that had a pilot, from the panel or MCP, within the last hour is refused. At most 3 pilots an hour per user, across all of the user's tokens. " +
-			"A full launch is not possible through MCP: that is done in the panel. Pilot statistics show in get_job. " +
+			"A full launch is a separate step: preview_launch and launch_campaign of the launch group (the person must agree to it), or the panel. Pilot statistics show in get_job. " +
 			"Side effect: the panel's full-launch form pre-fills the recipient list from the latest pilot.",
 		Annotations: &sdk.ToolAnnotations{Title: "Launch pilot", DestructiveHint: ptr(false), OpenWorldHint: ptr(true)},
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in launchPilotIn) (*sdk.CallToolResult, launchPilotOut, error) {

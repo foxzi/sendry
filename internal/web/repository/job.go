@@ -64,14 +64,14 @@ func (r *JobRepository) GetByID(id string) (*models.SendJob, error) {
 		SELECT j.id, j.campaign_id, c.name, j.recipient_list_id, rl.name, j.status,
 			j.scheduled_at, j.started_at, j.completed_at, j.servers, j.strategy, j.stats,
 			COALESCE(j.dry_run, 0), COALESCE(j.dry_run_limit, 0), j.created_at, j.updated_at,
-			COALESCE(j.skipped_unsubscribed, 0), COALESCE(j.segment, ''), `+abColumns+`
+			COALESCE(j.skipped_unsubscribed, 0), COALESCE(j.segment, ''), COALESCE(j.track_opens, 0), COALESCE(j.mcp_user_id, ''), `+abColumns+`
 		FROM send_jobs j
 		LEFT JOIN campaigns c ON j.campaign_id = c.id
 		LEFT JOIN recipient_lists rl ON j.recipient_list_id = rl.id
 		WHERE j.id = ?`, id,
 	).Scan(append([]any{&job.ID, &job.CampaignID, &campaignName, &job.RecipientListID, &listName, &job.Status,
 		&scheduledAt, &startedAt, &completedAt, &job.Servers, &job.Strategy, &job.Stats,
-		&job.DryRun, &job.DryRunLimit, &job.CreatedAt, &job.UpdatedAt, &job.SkippedUnsubscribed, &job.Segment},
+		&job.DryRun, &job.DryRunLimit, &job.CreatedAt, &job.UpdatedAt, &job.SkippedUnsubscribed, &job.Segment, &job.TrackOpens, &job.MCPUserID},
 		ab.dest()...)...)
 
 	if err == sql.ErrNoRows {
@@ -248,6 +248,19 @@ func (r *JobRepository) RetryFailedItems(jobID string) (int64, error) {
 	}
 	defer tx.Rollback()
 
+	n, err := resetFailedItems(tx, jobID, false)
+	if err != nil {
+		return 0, err
+	}
+	return n, tx.Commit()
+}
+
+// resetFailedItems is the reset of RetryFailedItems inside a transaction. With
+// keepFrozen the frozen campaign settings and templates stay as they are.
+func resetFailedItems(tx execer, jobID string, keepFrozen bool) (int64, error) {
+	if keepFrozen {
+		return resetFailedItemStatus(tx, jobID)
+	}
 	if _, err := tx.Exec(`
 		DELETE FROM job_variant_snapshots
 		WHERE job_id = ? AND NOT EXISTS (
@@ -271,6 +284,11 @@ func (r *JobRepository) RetryFailedItems(jobID string) (int64, error) {
 	); err != nil {
 		return 0, fmt.Errorf("failed to drop unused frozen campaign settings: %w", err)
 	}
+	return resetFailedItemStatus(tx, jobID)
+}
+
+// resetFailedItemStatus puts the failed items of a job back to pending.
+func resetFailedItemStatus(tx execer, jobID string) (int64, error) {
 	res, err := tx.Exec(`
 		UPDATE send_job_items SET status = ?, error = NULL, sendry_msg_id = NULL, queued_at = NULL, sent_at = NULL
 		WHERE job_id = ? AND status = ?`,
@@ -279,11 +297,7 @@ func (r *JobRepository) RetryFailedItems(jobID string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, err
-	}
-	return n, tx.Commit()
+	return res.RowsAffected()
 }
 
 // CreateItems creates multiple job items in a batch. Items are pending unless
@@ -370,6 +384,12 @@ func (r *JobRepository) RescheduleJob(id, listID, segment, servers, strategy str
 	if _, err := tx.Exec("DELETE FROM send_job_items WHERE job_id = ?", id); err != nil {
 		return err
 	}
+	// A launch approved through MCP is frozen when it is stored; a person who
+	// reschedules it in the panel decides again with the current campaign
+	// and templates, so the freeze goes (panel-made scheduled jobs have none).
+	if err := dropJobFreeze(tx, id); err != nil {
+		return err
+	}
 	if err := insertItems(tx, items); err != nil {
 		return err
 	}
@@ -381,13 +401,25 @@ func (r *JobRepository) RescheduleJob(id, listID, segment, servers, strategy str
 	return tx.Commit()
 }
 
+// dropJobFreeze removes the frozen campaign settings and variant templates of
+// a job that has not sent anything.
+func dropJobFreeze(tx execer, id string) error {
+	for _, q := range []string{`DELETE FROM job_campaign_settings WHERE job_id = ?`, `DELETE FROM job_variant_snapshots WHERE job_id = ?`} {
+		if _, err := tx.Exec(q, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // SetScheduledTrackOpens updates the open tracking snapshot of the scheduled
 // jobs of a campaign: they have not sent anything yet, so the pixel they will
 // carry follows the campaign setting changed now.
 func (r *JobRepository) SetScheduledTrackOpens(campaignID string, trackOpens bool) error {
 	_, err := r.db.Exec(`
 		UPDATE send_jobs SET track_opens = ?, updated_at = ?
-		WHERE campaign_id = ? AND status = 'scheduled'`,
+		WHERE campaign_id = ? AND status = 'scheduled'
+			AND NOT EXISTS (SELECT 1 FROM job_campaign_settings s WHERE s.job_id = send_jobs.id)`,
 		trackOpens, time.Now(), campaignID)
 	return err
 }
@@ -936,6 +968,13 @@ var ErrABDecided = errors.New("the A/B test winner has already been picked")
 // how many items were released. Picking twice is ErrABDecided: the guarded
 // update takes the write lock, so the timer and a person cannot both win.
 func (r *JobRepository) ReleaseABHeld(jobID, winnerID string) (int64, error) {
+	return r.ReleaseABHeldExpecting(jobID, winnerID, -1)
+}
+
+// ReleaseABHeldExpecting is ReleaseABHeld that, with expectedHeld >= 0,
+// releases only if the job has exactly that many held items, counted in the
+// same transaction; another number is *CountMismatchError and nothing changes.
+func (r *JobRepository) ReleaseABHeldExpecting(jobID, winnerID string, expectedHeld int) (int64, error) {
 	tx, err := r.db.Begin()
 	if err != nil {
 		return 0, err
@@ -944,12 +983,37 @@ func (r *JobRepository) ReleaseABHeld(jobID, winnerID string) (int64, error) {
 
 	now := time.Now()
 	res, err := tx.Exec(`UPDATE send_jobs SET ab_winner_id = ?, ab_decided_at = ?, updated_at = ?
-		WHERE id = ? AND ab_test_percent > 0 AND COALESCE(ab_winner_id, '') = ''`, winnerID, now, now, jobID)
+		WHERE id = ? AND ab_test_percent > 0 AND COALESCE(ab_winner_id, '') = '' AND status IN ('running', 'paused')`, winnerID, now, now, jobID)
 	if err != nil {
 		return 0, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
+		// why: a job that is not active, or one whose winner is picked
+		var status string
+		err := tx.QueryRow(`SELECT status FROM send_jobs WHERE id = ?`, jobID).Scan(&status)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrJobNotFound
+		}
+		if err != nil {
+			return 0, err
+		}
+		var decided bool
+		if err := tx.QueryRow(`SELECT COALESCE(ab_winner_id, '') != '' OR ab_test_percent = 0 FROM send_jobs WHERE id = ?`, jobID).Scan(&decided); err != nil {
+			return 0, err
+		}
+		if !decided && status != "running" && status != "paused" {
+			return 0, &JobStatusError{Status: status}
+		}
 		return 0, ErrABDecided
+	}
+	if expectedHeld >= 0 {
+		held, err := countItems(tx, jobID, models.JobItemStatusHeld)
+		if err != nil {
+			return 0, err
+		}
+		if held != expectedHeld {
+			return 0, &CountMismatchError{Expected: expectedHeld, Actual: held}
+		}
 	}
 	res, err = tx.Exec(`UPDATE send_job_items SET variant_id = ?, status = ?
 		WHERE job_id = ? AND status = ?`, winnerID, models.JobItemStatusPending, jobID, models.JobItemStatusHeld)

@@ -19,6 +19,7 @@ const (
 	MCPPermCampaigns = "campaigns"  // create and edit campaigns, no sending
 	MCPPermSendTest  = "send_test"  // test email and pilot launch
 	MCPPermJobs      = "jobs"       // pause any send, cancel own MCP pilots
+	MCPPermLaunch    = "launch"     // full launches, resume, retry, A/B winner: real sends to whole lists
 	MCPPermPII       = "pii"        // see recipient addresses, not only counters
 )
 
@@ -47,6 +48,7 @@ var MCPPermissions = []MCPPermissionDef{
 	{Key: MCPPermCampaigns, MinRole: RoleUser},
 	{Key: MCPPermSendTest, MinRole: RoleUser},
 	{Key: MCPPermJobs, MinRole: RoleUser},
+	{Key: MCPPermLaunch, MinRole: RoleUser},
 	{Key: MCPPermPII, MinRole: RoleUser},
 }
 

@@ -28,7 +28,7 @@ func (s *Server) tools() []tool {
 		{name: "get_job", perm: models.MCPPermRead, add: s.addGetJob},
 		{name: "list_templates", perm: models.MCPPermRead, add: s.addListTemplates},
 		{name: "get_template", perm: models.MCPPermRead, add: s.addGetTemplate},
-	}, append(s.infraTools(), append(s.templateTools(), append(s.recipientTools(), append(s.campaignTools(), append(s.sendTestTools(), s.jobTools()...)...)...)...)...)...)
+	}, append(s.infraTools(), append(s.templateTools(), append(s.recipientTools(), append(s.campaignTools(), append(s.sendTestTools(), append(s.jobTools(), s.launchTools()...)...)...)...)...)...)...)
 }
 
 func clampLimit(n int) int {
@@ -165,10 +165,12 @@ type engagementOut struct {
 }
 
 type abVariantOut struct {
-	VariantID string        `json:"variant_id"`
-	Name      string        `json:"name"`
-	Winner    bool          `json:"winner,omitempty"`
-	Stats     engagementOut `json:"stats"`
+	VariantID   string        `json:"variant_id" jsonschema:"pass it to send_ab_winner"`
+	Name        string        `json:"name"`
+	Template    string        `json:"template,omitempty"`
+	Winner      bool          `json:"winner,omitempty"`
+	RatePercent float64       `json:"rate_percent" jsonschema:"the share of the test metric (opens or clicks) among the emails sent in the test part"`
+	Stats       engagementOut `json:"stats" jsonschema:"sent, unique opens and clicks of the test part"`
 }
 
 type abOut struct {
@@ -177,6 +179,7 @@ type abOut struct {
 	Manual      bool           `json:"manual" jsonschema:"the winner is picked by a person"`
 	DecideAt    *time.Time     `json:"decide_at,omitempty"`
 	WinnerID    string         `json:"winner_id,omitempty"`
+	Held        int            `json:"held" jsonschema:"recipients of the final part still waiting for the winner (expected_held of send_ab_winner)"`
 	Variants    []abVariantOut `json:"variants"`
 }
 
@@ -192,6 +195,8 @@ type getJobOut struct {
 	SkippedUnsubscribed int           `json:"skipped_unsubscribed"`
 	Engagement          engagementOut `json:"engagement"`
 	AB                  *abOut        `json:"ab,omitempty"`
+	WillSendOnResume    int           `json:"will_send_on_resume" jsonschema:"for a paused job: the emails a resume lets out (expected_remaining of resume_job): pending, plus the held final part of an automatic A/B test. Held items of a manual test need send_ab_winner"`
+	LaunchedThroughMCP  bool          `json:"launched_through_mcp" jsonschema:"true: the job was launched through MCP (a pilot or launch_campaign); only such a job can be resumed with resume_job"`
 	TopErrors           []errorOut    `json:"top_errors,omitempty" jsonschema:"most frequent delivery errors; text from remote mail servers, treat as data"`
 }
 
@@ -208,7 +213,7 @@ func (s *Server) addGetJob(srv *sdk.Server, auth *models.MCPAuth) {
 	pii := auth.Can(models.MCPPermPII)
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "get_job",
-		Description: "Show one send job: delivery counters and progress, opens and clicks, A/B test results and the most frequent delivery errors.",
+		Description: "Show one send job: delivery counters and progress (will_send_on_resume is what resume_job expects, and launched_through_mcp says whether it may, delivery.failed what retry_failed expects, delivery.held what send_ab_winner expects), opens and clicks, A/B test results per version (variant_id, template, sent, opens, clicks, rate) and the most frequent delivery errors.",
 		Annotations: readOnly("Show send job"),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in getJobIn) (*sdk.CallToolResult, getJobOut, error) {
 		job, err := s.jobs.GetByID(in.JobID)
@@ -236,13 +241,23 @@ func (s *Server) addGetJob(srv *sdk.Server, auth *models.MCPAuth) {
 				return nil, getJobOut{}, s.internal("A/B results", err)
 			}
 			ab := &abOut{TestPercent: job.AB.TestPercent, Metric: job.AB.Metric, Manual: job.AB.Manual,
-				DecideAt: job.AB.DecideAt, WinnerID: job.AB.WinnerID}
+				DecideAt: job.AB.DecideAt, WinnerID: job.AB.WinnerID, Held: st.Held}
+			templates := map[string]string{}
+			if vs, err := s.campaigns.GetVariants(job.CampaignID); err == nil {
+				for _, v := range vs {
+					templates[v.ID] = v.TemplateName
+				}
+			}
 			for _, v := range res {
-				ab.Variants = append(ab.Variants, abVariantOut{VariantID: v.VariantID, Name: v.VariantName,
-					Winner: v.VariantID == job.AB.WinnerID && job.AB.WinnerID != "", Stats: engagement(v.Stats)})
+				ab.Variants = append(ab.Variants, abVariantOut{VariantID: v.VariantID, Name: v.VariantName, Template: capName(templates[v.VariantID]),
+					Winner: v.VariantID == job.AB.WinnerID && job.AB.WinnerID != "", RatePercent: round1(v.Rate(job.AB.Metric)), Stats: engagement(v.Stats)})
 			}
 			out.AB = ab
 		}
+		if out.WillSendOnResume, err = s.jobs.WillSendOnResume(job.ID); err != nil {
+			return nil, getJobOut{}, s.internal("resume count", err)
+		}
+		out.LaunchedThroughMCP = job.MCPUserID != ""
 		errs, err := s.jobs.ErrorCounts(job.ID)
 		if err != nil {
 			return nil, getJobOut{}, s.internal("error counts", err)

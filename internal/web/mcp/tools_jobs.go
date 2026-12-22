@@ -76,7 +76,7 @@ func (s *Server) addPauseJob(srv *sdk.Server, auth *models.MCPAuth) {
 		Name: "pause_job",
 		Description: "Pause a RUNNING send job (any job, a pilot or a full launch, started from the panel or MCP): the worker starts no new emails of it, " +
 			"emails already handed to the MTA are not recalled and the few being sent at that very moment still go out. Only a running job can be paused; a scheduled, finished or already paused one is refused. " +
-			"There is no resume tool: a person resumes the job in the panel, so use this when something looks wrong. " +
+			"A person resumes the job in the panel (or you with resume_job, when the token has the launch group and the job was launched through MCP), so use this when something looks wrong. " +
 			"To drop a job for good use cancel_job (limited to your own pilots).",
 		Annotations: writeTool("Pause job", false),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in jobControlIn) (*sdk.CallToolResult, jobControlOut, error) {
@@ -85,7 +85,7 @@ func (s *Server) addPauseJob(srv *sdk.Server, auth *models.MCPAuth) {
 		if err != nil {
 			return nil, jobControlOut{}, err
 		}
-		out.Note = "The job is paused: no new emails are started (those being sent at this moment may still go out). A person resumes or cancels it in the panel."
+		out.Note = "The job is paused: no new emails are started (those being sent at this moment may still go out). A person resumes or cancels it in the panel; a job launched through MCP can be resumed with resume_job (launch group) after the person's explicit yes."
 		return nil, out, nil
 	})
 }

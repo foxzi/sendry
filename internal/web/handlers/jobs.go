@@ -288,36 +288,22 @@ func (h *Handlers) JobCancel(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) JobRetry(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	job, err := h.jobs.GetByID(id)
-	if err != nil || job == nil {
-		h.error(w, r, http.StatusNotFound, "Job not found")
-		return
-	}
-
-	if job.Status != "completed" && job.Status != "failed" {
-		h.error(w, r, http.StatusBadRequest, "Can only retry completed or failed jobs")
-		return
-	}
-
-	n, err := h.jobs.RetryFailedItems(id)
+	n, err := h.jobs.RetryJob(id, -1, false)
 	if err != nil {
-		h.logger.Error("failed to reset failed items", "job_id", id, "error", err)
-		h.error(w, r, http.StatusInternalServerError, "Failed to retry job")
+		var se *repository.JobStatusError
+		switch {
+		case errors.Is(err, repository.ErrJobNotFound):
+			h.error(w, r, http.StatusNotFound, "Job not found")
+		case errors.As(err, &se):
+			h.error(w, r, http.StatusBadRequest, "Can only retry completed or failed jobs")
+		default:
+			h.logger.Error("failed to retry job", "job_id", id, "error", err)
+			h.error(w, r, http.StatusInternalServerError, "Failed to retry job")
+		}
 		return
 	}
 	if n == 0 {
 		http.Redirect(w, r, "/jobs/"+id, http.StatusSeeOther)
-		return
-	}
-
-	if _, err := h.jobs.RestartJob(id); err != nil {
-		var se *repository.JobStatusError
-		if errors.As(err, &se) {
-			h.error(w, r, http.StatusBadRequest, "Can only retry completed or failed jobs")
-			return
-		}
-		h.logger.Error("failed to retry job", "error", err)
-		h.error(w, r, http.StatusInternalServerError, "Failed to retry job")
 		return
 	}
 
