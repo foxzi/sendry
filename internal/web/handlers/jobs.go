@@ -2,10 +2,12 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 
 	"github.com/foxzi/sendry/internal/web/models"
+	"github.com/foxzi/sendry/internal/web/repository"
 	"github.com/foxzi/sendry/internal/web/stats"
 )
 
@@ -104,6 +106,12 @@ func (h *Handlers) JobView(w http.ResponseWriter, r *http.Request) {
 	campaign, err := h.campaigns.GetByID(job.CampaignID)
 	if err != nil {
 		h.logger.Error("failed to load job campaign", "error", err)
+	}
+	// a launch reports what it was sent with, not the campaign as edited since
+	if frozen, err := h.jobs.GetCampaignSettings(job.ID); err != nil {
+		h.logger.Error("failed to load frozen campaign settings", "job_id", job.ID, "error", err)
+	} else if frozen != nil {
+		campaign = frozen.Campaign()
 	}
 
 	// Parse servers from JSON
@@ -219,20 +227,17 @@ func (h *Handlers) JobItems(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) JobPause(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	job, err := h.jobs.GetByID(id)
-	if err != nil || job == nil {
-		h.error(w, r, http.StatusNotFound, "Job not found")
-		return
-	}
-
-	if job.Status != "running" {
-		h.error(w, r, http.StatusBadRequest, "Can only pause running jobs")
-		return
-	}
-
-	if err := h.jobs.UpdateStatus(id, "paused"); err != nil {
-		h.logger.Error("failed to pause job", "error", err)
-		h.error(w, r, http.StatusInternalServerError, "Failed to pause job")
+	if _, err := h.jobs.PauseJob(id); err != nil {
+		var se *repository.JobStatusError
+		switch {
+		case errors.Is(err, repository.ErrJobNotFound):
+			h.error(w, r, http.StatusNotFound, "Job not found")
+		case errors.As(err, &se):
+			h.error(w, r, http.StatusBadRequest, "Can only pause running jobs")
+		default:
+			h.logger.Error("failed to pause job", "error", err)
+			h.error(w, r, http.StatusInternalServerError, "Failed to pause job")
+		}
 		return
 	}
 
@@ -242,20 +247,17 @@ func (h *Handlers) JobPause(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) JobResume(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	job, err := h.jobs.GetByID(id)
-	if err != nil || job == nil {
-		h.error(w, r, http.StatusNotFound, "Job not found")
-		return
-	}
-
-	if job.Status != "paused" {
-		h.error(w, r, http.StatusBadRequest, "Can only resume paused jobs")
-		return
-	}
-
-	if err := h.jobs.UpdateStatus(id, "running"); err != nil {
-		h.logger.Error("failed to resume job", "error", err)
-		h.error(w, r, http.StatusInternalServerError, "Failed to resume job")
+	if _, err := h.jobs.ResumeJob(id); err != nil {
+		var se *repository.JobStatusError
+		switch {
+		case errors.Is(err, repository.ErrJobNotFound):
+			h.error(w, r, http.StatusNotFound, "Job not found")
+		case errors.As(err, &se):
+			h.error(w, r, http.StatusBadRequest, "Can only resume paused jobs")
+		default:
+			h.logger.Error("failed to resume job", "error", err)
+			h.error(w, r, http.StatusInternalServerError, "Failed to resume job")
+		}
 		return
 	}
 
@@ -265,20 +267,17 @@ func (h *Handlers) JobResume(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) JobCancel(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	job, err := h.jobs.GetByID(id)
-	if err != nil || job == nil {
-		h.error(w, r, http.StatusNotFound, "Job not found")
-		return
-	}
-
-	if job.Status != "running" && job.Status != "paused" && job.Status != "scheduled" {
-		h.error(w, r, http.StatusBadRequest, "Cannot cancel job in status: "+job.Status)
-		return
-	}
-
-	if err := h.jobs.UpdateStatus(id, "cancelled"); err != nil {
-		h.logger.Error("failed to cancel job", "error", err)
-		h.error(w, r, http.StatusInternalServerError, "Failed to cancel job")
+	if _, err := h.jobs.CancelJob(id); err != nil {
+		var se *repository.JobStatusError
+		switch {
+		case errors.Is(err, repository.ErrJobNotFound):
+			h.error(w, r, http.StatusNotFound, "Job not found")
+		case errors.As(err, &se):
+			h.error(w, r, http.StatusBadRequest, "Cannot cancel job in status: "+se.Status)
+		default:
+			h.logger.Error("failed to cancel job", "error", err)
+			h.error(w, r, http.StatusInternalServerError, "Failed to cancel job")
+		}
 		return
 	}
 
@@ -289,31 +288,22 @@ func (h *Handlers) JobCancel(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) JobRetry(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	job, err := h.jobs.GetByID(id)
-	if err != nil || job == nil {
-		h.error(w, r, http.StatusNotFound, "Job not found")
-		return
-	}
-
-	if job.Status != "completed" && job.Status != "failed" {
-		h.error(w, r, http.StatusBadRequest, "Can only retry completed or failed jobs")
-		return
-	}
-
-	n, err := h.jobs.RetryFailedItems(id)
+	n, err := h.jobs.RetryJob(id, -1, false)
 	if err != nil {
-		h.logger.Error("failed to reset failed items", "job_id", id, "error", err)
-		h.error(w, r, http.StatusInternalServerError, "Failed to retry job")
+		var se *repository.JobStatusError
+		switch {
+		case errors.Is(err, repository.ErrJobNotFound):
+			h.error(w, r, http.StatusNotFound, "Job not found")
+		case errors.As(err, &se):
+			h.error(w, r, http.StatusBadRequest, "Can only retry completed or failed jobs")
+		default:
+			h.logger.Error("failed to retry job", "job_id", id, "error", err)
+			h.error(w, r, http.StatusInternalServerError, "Failed to retry job")
+		}
 		return
 	}
 	if n == 0 {
 		http.Redirect(w, r, "/jobs/"+id, http.StatusSeeOther)
-		return
-	}
-
-	if err := h.jobs.UpdateStatus(id, "running"); err != nil {
-		h.logger.Error("failed to retry job", "error", err)
-		h.error(w, r, http.StatusInternalServerError, "Failed to retry job")
 		return
 	}
 

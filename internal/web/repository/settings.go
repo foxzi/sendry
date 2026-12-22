@@ -2,6 +2,7 @@ package repository
 
 import (
 	"database/sql"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -187,8 +188,18 @@ func (r *SettingsRepository) SetTrustedProxies(proxies tracking.TrustedProxies) 
 // unauthenticated actions (e.g. failed login). details is optional free-form text.
 // The request is used only to extract the client IP address.
 func (r *SettingsRepository) LogAction(req *http.Request, userID, userEmail, action, entityType, entityID, details string) {
-	ip := r.proxies.ClientIP(req)
-	_ = r.AddAuditLog(&models.AuditLogEntry{
+	r.LogActionIP(r.ClientIP(req), userID, userEmail, action, entityType, entityID, details)
+}
+
+// ClientIP is the client address of a request as the audit log records it.
+func (r *SettingsRepository) ClientIP(req *http.Request) string {
+	return r.proxies.ClientIP(req)
+}
+
+// LogActionIP is LogAction with the client address given explicitly, for
+// callers that no longer hold the request (the MCP tools).
+func (r *SettingsRepository) LogActionIP(ip, userID, userEmail, action, entityType, entityID, details string) {
+	if err := r.AddAuditLog(&models.AuditLogEntry{
 		UserID:     userID,
 		UserEmail:  userEmail,
 		Action:     action,
@@ -196,7 +207,9 @@ func (r *SettingsRepository) LogAction(req *http.Request, userID, userEmail, act
 		EntityID:   entityID,
 		Details:    details,
 		IPAddress:  ip,
-	})
+	}); err != nil {
+		slog.Error("audit log write failed", "action", action, "entity_type", entityType, "entity_id", entityID, "error", err)
+	}
 }
 
 // AddAuditLog adds an audit log entry
@@ -210,58 +223,64 @@ func (r *SettingsRepository) AddAuditLog(entry *models.AuditLogEntry) error {
 	return err
 }
 
-// ListAuditLog returns audit log entries
-func (r *SettingsRepository) ListAuditLog(filter models.AuditLogFilter) ([]models.AuditLogEntry, int, error) {
-	// Count total
-	countQuery := "SELECT COUNT(*) FROM audit_log WHERE 1=1"
-	args := []any{}
-
+// auditWhere builds the WHERE conditions of an audit log filter.
+func auditWhere(filter models.AuditLogFilter) (string, []any) {
+	where := " WHERE 1=1"
+	var args []any
 	if filter.UserID != "" {
-		countQuery += " AND user_id = ?"
+		where += " AND user_id = ?"
 		args = append(args, filter.UserID)
 	}
+	if filter.UserEmail != "" {
+		where += " AND lower(user_email) = lower(?)"
+		args = append(args, filter.UserEmail)
+	}
 	if filter.Action != "" {
-		countQuery += " AND action = ?"
+		where += " AND action = ?"
 		args = append(args, filter.Action)
 	}
 	if filter.EntityType != "" {
-		countQuery += " AND entity_type = ?"
+		where += " AND entity_type = ?"
 		args = append(args, filter.EntityType)
 	}
+	if filter.EntityID != "" {
+		where += " AND entity_id = ?"
+		args = append(args, filter.EntityID)
+	}
+	if filter.Since != nil {
+		where += " AND datetime(created_at) >= datetime(?)"
+		args = append(args, filter.Since.UTC())
+	}
+	if filter.Until != nil {
+		where += " AND datetime(created_at) < datetime(?)"
+		args = append(args, filter.Until.UTC())
+	}
+	return where, args
+}
+
+// ListAuditLog returns audit log entries, newest first, and the total that match the filter
+func (r *SettingsRepository) ListAuditLog(filter models.AuditLogFilter) ([]models.AuditLogEntry, int, error) {
+	where, args := auditWhere(filter)
 
 	var total int
-	if err := r.db.QueryRow(countQuery, args...).Scan(&total); err != nil {
+	if err := r.db.QueryRow("SELECT COUNT(*) FROM audit_log"+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
-	// Get entries
 	query := `
 		SELECT id, COALESCE(user_id, '') as user_id, COALESCE(user_email, '') as user_email,
 			action, COALESCE(entity_type, '') as entity_type, COALESCE(entity_id, '') as entity_id,
 			COALESCE(details, '') as details, COALESCE(ip_address, '') as ip_address, created_at
-		FROM audit_log WHERE 1=1`
-
-	args = []any{}
-	if filter.UserID != "" {
-		query += " AND user_id = ?"
-		args = append(args, filter.UserID)
-	}
-	if filter.Action != "" {
-		query += " AND action = ?"
-		args = append(args, filter.Action)
-	}
-	if filter.EntityType != "" {
-		query += " AND entity_type = ?"
-		args = append(args, filter.EntityType)
-	}
-
-	query += " ORDER BY created_at DESC"
+		FROM audit_log` + where + " ORDER BY created_at DESC, id DESC"
 
 	if filter.Limit > 0 {
 		query += " LIMIT ?"
 		args = append(args, filter.Limit)
 	}
 	if filter.Offset > 0 {
+		if filter.Limit <= 0 {
+			query += " LIMIT -1"
+		}
 		query += " OFFSET ?"
 		args = append(args, filter.Offset)
 	}
@@ -281,7 +300,7 @@ func (r *SettingsRepository) ListAuditLog(filter models.AuditLogFilter) ([]model
 		entries = append(entries, e)
 	}
 
-	return entries, total, nil
+	return entries, total, rows.Err()
 }
 
 // GetSetting returns a setting value

@@ -1,7 +1,6 @@
 package template
 
 import (
-	"bytes"
 	"fmt"
 	htmltpl "html/template"
 	"regexp"
@@ -139,7 +138,7 @@ func RenderHTML(name, src string, data map[string]any) (string, error) {
 		return "", fmt.Errorf("parse %s: %w", name, err)
 	}
 	data = ensureNestedKeys(src, data)
-	var buf bytes.Buffer
+	var buf limitedBuffer
 	if err := t.Execute(&buf, data); err != nil {
 		return "", fmt.Errorf("execute %s: %w", name, err)
 	}
@@ -266,7 +265,7 @@ func RenderText(name, src string, data map[string]any) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("parse %s: %w", name, err)
 	}
-	var buf bytes.Buffer
+	var buf limitedBuffer
 	if err := t.Execute(&buf, data); err != nil {
 		return "", fmt.Errorf("execute %s: %w", name, err)
 	}

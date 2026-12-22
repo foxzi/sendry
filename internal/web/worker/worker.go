@@ -352,7 +352,21 @@ func (w *Worker) startScheduledJobs() {
 	}
 }
 
+// jobRunning re-reads the status of a job: the one the worker holds can be
+// stale after a pause or cancel. On an error it says no, nothing is sent.
+func (w *Worker) jobRunning(id string) bool {
+	st, err := w.jobs.JobStatus(id)
+	if err != nil {
+		w.logger.Error("failed to read job status", "job_id", id, "error", err)
+		return false
+	}
+	return st == "running"
+}
+
 func (w *Worker) processJob(job *models.SendJob) {
+	if !w.jobRunning(job.ID) {
+		return
+	}
 	// Get pending items
 	items, err := w.jobs.GetPendingItems(job.ID, w.batchSize)
 	if err != nil {
@@ -379,7 +393,11 @@ func (w *Worker) processJob(job *models.SendJob) {
 			if stats.Failed > 0 && stats.Sent == 0 {
 				status = "failed"
 			}
-			if err := w.jobs.UpdateStatus(job.ID, status); err != nil {
+			// guarded: a job paused or cancelled since it was read stays so
+			var se *repository.JobStatusError
+			if err := w.jobs.FinishJob(job.ID, status); errors.As(err, &se) {
+				w.logger.Info("job not finished, it is no longer running", "job_id", job.ID, "status", se.Status)
+			} else if err != nil {
 				w.logger.Error("failed to update job status", "job_id", job.ID, "error", err)
 			} else {
 				w.logger.Info("job completed", "job_id", job.ID, "status", status, "sent", stats.Sent, "failed", stats.Failed)
@@ -402,13 +420,6 @@ func (w *Worker) processJob(job *models.SendJob) {
 		}
 	}
 
-	// Get campaign data for email sending
-	campaign, err := w.campaigns.GetByID(job.CampaignID)
-	if err != nil || campaign == nil {
-		w.logger.Error("failed to get campaign", "job_id", job.ID, "campaign_id", job.CampaignID, "error", err)
-		return
-	}
-
 	// Get variants for this campaign
 	variants, err := w.campaigns.GetVariants(job.CampaignID)
 	if err != nil {
@@ -416,16 +427,41 @@ func (w *Worker) processJob(job *models.SendJob) {
 		return
 	}
 
+	// The campaign settings are frozen for the job when it is set running (the
+	// launch, the start of a scheduled job, a restart). A job without them
+	// (running at upgrade time, or a retry dropped them) freezes here, on its
+	// next batch: editing the campaign mid-run changes only future launches
+	settings, err := w.jobs.GetCampaignSettings(job.ID)
+	if err != nil {
+		w.logger.Error("failed to load frozen campaign settings", "job_id", job.ID, "error", err)
+		return
+	}
+	if settings == nil {
+		settings, err = w.jobs.FreezeJobSettings(job.ID)
+		if err != nil || settings == nil {
+			w.logger.Error("failed to freeze campaign settings, job items stay pending", "job_id", job.ID, "error", err)
+			return
+		}
+	}
+	campaign := settings.Campaign()
+
 	variantMap := make(map[string]*models.CampaignVariant)
 	for i := range variants {
+		// a variant added after the freeze keeps its own subject override
+		if so, ok := settings.SubjectOverrides[variants[i].ID]; ok {
+			variants[i].SubjectOverride = so
+		}
 		variantMap[variants[i].ID] = &variants[i]
 	}
 
-	// Get global variables
-	globalVars, err := w.settings.GetGlobalVariablesMap()
-	if err != nil {
-		w.logger.Error("failed to get global variables", "job_id", job.ID, "error", err)
-		globalVars = make(map[string]string)
+	// Global variables as the job froze them (a snapshot without them reads the live ones)
+	globalVars := settings.GlobalVariables
+	if globalVars == nil {
+		globalVars, err = w.settings.GetGlobalVariablesMap()
+		if err != nil {
+			w.logger.Error("failed to get global variables", "job_id", job.ID, "error", err)
+			globalVars = make(map[string]string)
+		}
 	}
 
 	// Parse campaign variables
@@ -468,6 +504,12 @@ func (w *Worker) processJob(job *models.SendJob) {
 		}
 
 		sem <- struct{}{}
+		// a pause or cancel stops the items not yet started; the remaining
+		// ones stay pending
+		if !w.jobRunning(job.ID) {
+			<-sem
+			break
+		}
 		wg.Add(1)
 
 		go func(item models.SendJobItem) {

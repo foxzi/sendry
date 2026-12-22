@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/foxzi/sendry/internal/web/middleware"
@@ -207,6 +208,9 @@ func (h *Handlers) UserDelete(w http.ResponseWriter, r *http.Request) {
 		targetEmail = target.Email
 	}
 
+	// The user's MCP tokens go with the row (ON DELETE CASCADE); count all of them (any status) for the audit note.
+	mcpTokens, _ := h.mcpTokens.CountAll(id)
+
 	if err := h.settings.DeleteUser(id); err != nil {
 		h.error(w, r, http.StatusInternalServerError, "Failed to delete user")
 		return
@@ -214,8 +218,8 @@ func (h *Handlers) UserDelete(w http.ResponseWriter, r *http.Request) {
 
 	actorID := middleware.GetUserID(r)
 	actorEmail := middleware.GetUserEmail(r)
-	h.settings.LogAction(r, actorID, actorEmail, "delete", "user", id,
-		`{"email":"`+targetEmail+`"}`)
+	details, _ := json.Marshal(map[string]any{"email": targetEmail, "mcp_tokens_removed": mcpTokens})
+	h.settings.LogAction(r, actorID, actorEmail, "delete", "user", id, string(details))
 
 	http.Redirect(w, r, "/settings/users", http.StatusSeeOther)
 }

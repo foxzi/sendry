@@ -2,6 +2,9 @@
 I18n.register({
     en: {
         'w2.back_list': 'All campaigns',
+        'w2.run_in_progress_running': 'This campaign has a launch in progress (status: running). Changes to the sender, subject, variables, Reply-To, tracking and UTM settings will not affect it, only future launches.',
+        'w2.run_in_progress_paused': 'This campaign has a launch in progress (status: paused). Changes to the sender, subject, variables, Reply-To, tracking and UTM settings will not affect it, only future launches.',
+        'w2.run_scheduled_note': 'A scheduled launch has not started yet: one made in the panel will use the sender, Reply-To, variables and tracking saved here (one approved through MCP keeps the settings it was approved with). Changes to the subject or the template do not reach it: reschedule the launch to apply them.',
         'w2.new_title': 'New campaign',
         'w2.steps_aria': 'Campaign steps',
         'w2.step_of': 'Step {n} of {total}',
@@ -139,6 +142,9 @@ I18n.register({
     },
     ru: {
         'w2.back_list': 'Все рассылки',
+        'w2.run_in_progress_running': 'У этой кампании есть рассылка в процессе (статус: выполняется). Изменения отправителя, темы, переменных, Reply-To, отслеживания и UTM-меток на неё не повлияют, только на будущие рассылки.',
+        'w2.run_in_progress_paused': 'У этой кампании есть рассылка в процессе (статус: приостановлена). Изменения отправителя, темы, переменных, Reply-To, отслеживания и UTM-меток на неё не повлияют, только на будущие рассылки.',
+        'w2.run_scheduled_note': 'Запланированная рассылка ещё не началась: запущенная из панели возьмёт отправителя, Reply-To, переменные и отслеживание, сохранённые здесь (одобренная через MCP сохраняет настройки, с которыми её одобрили). Изменения темы или шаблона на неё не повлияют: чтобы применить их, перепланируйте рассылку.',
         'w2.new_title': 'Новая рассылка',
         'w2.steps_aria': 'Шаги рассылки',
         'w2.step_of': 'Шаг {n} из {total}',

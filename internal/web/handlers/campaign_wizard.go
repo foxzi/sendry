@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -42,7 +41,7 @@ type VarPair struct {
 
 // variantOnWeight is the weight of an active version; any weight > 0 means
 // "on", all versions are equal.
-const variantOnWeight = 1
+const variantOnWeight = repository.VariantOnWeight
 
 // CampaignContent is what the content row of the campaign page shows: the
 // active variants (weight > 0), the first is A and the second is B.
@@ -170,12 +169,7 @@ func (h *Handlers) campaignFlowData(r *http.Request, mode string, c *models.Camp
 }
 
 // wizardVariant is a variant of the wizard form
-type wizardVariant struct {
-	name       string
-	templateID string
-	subject    string
-	weight     int
-}
+type wizardVariant = repository.VariantSpec
 
 // wizardVariants reads and validates the variants of the wizard form: A, and B
 // with ab_enabled. The subject override is set only when the subject differs
@@ -184,28 +178,25 @@ func (h *Handlers) wizardVariants(r *http.Request) ([]wizardVariant, *statusErro
 	abEnabled := r.FormValue("ab_enabled") != ""
 	// versions have no shares: the weight only says the version is on, how
 	// they are split is decided at the launch
-	forms := []wizardVariant{{name: "A", templateID: r.FormValue("template_id"), subject: r.FormValue("subject"), weight: variantOnWeight}}
+	forms := []wizardVariant{{Name: "A", TemplateID: r.FormValue("template_id"), Subject: r.FormValue("subject"), Weight: variantOnWeight}}
 	if abEnabled {
-		forms = append(forms, wizardVariant{name: "B", templateID: r.FormValue("template_id_b"), subject: r.FormValue("subject_b"), weight: variantOnWeight})
+		forms = append(forms, wizardVariant{Name: "B", TemplateID: r.FormValue("template_id_b"), Subject: r.FormValue("subject_b"), Weight: variantOnWeight})
 	}
 
 	for i := range forms {
 		v := &forms[i]
-		if v.templateID == "" {
-			return nil, &statusError{http.StatusBadRequest, "Template is required for variant " + v.name}
+		if v.TemplateID == "" {
+			return nil, &statusError{http.StatusBadRequest, "Template is required for variant " + v.Name}
 		}
-		t, err := h.templates.GetByID(v.templateID)
+		t, err := h.templates.GetByID(v.TemplateID)
 		if err != nil {
 			h.logger.Error("failed to get template", "error", err)
 			return nil, &statusError{http.StatusInternalServerError, "Failed to load template"}
 		}
 		if t == nil {
-			return nil, &statusError{http.StatusBadRequest, "Template not found for variant " + v.name}
+			return nil, &statusError{http.StatusBadRequest, "Template not found for variant " + v.Name}
 		}
-		v.subject = strings.TrimSpace(v.subject)
-		if v.subject == t.Subject {
-			v.subject = ""
-		}
+		v.Subject = repository.VariantSubjectOverride(v.Subject, t.Subject)
 	}
 	return forms, nil
 }
@@ -226,18 +217,11 @@ func campaignVarsMap(raw string) (map[string]any, error) {
 // wizard: sample data, global variables, then the campaign variables on top;
 // the unsubscribe link is "#".
 func (h *Handlers) wizardRenderData(src string, campaignVars map[string]any) map[string]any {
-	data := buildSampleData(src)
 	globalVars, err := h.settings.GetGlobalVariablesMap()
 	if err != nil {
 		h.logger.Error("failed to get global variables", "error", err)
 	}
-	for k, v := range globalVars {
-		data[k] = v
-	}
-	for k, v := range campaignVars {
-		data[k] = v
-	}
-	data["unsubscribe_url"] = "#"
+	data := emailtpl.CampaignTestData(src, globalVars, campaignVars)
 	return data
 }
 
@@ -517,14 +501,8 @@ func (h *Handlers) saveFromSection(r *http.Request, c *models.Campaign) *statusE
 
 // validateSender checks the From and Reply-To (optional) addresses of a campaign
 func validateSender(from, replyTo string) *statusError {
-	if from == "" {
-		return &statusError{http.StatusBadRequest, "From Email is required"}
-	}
-	if !strings.Contains(from, "@") {
-		return &statusError{http.StatusBadRequest, "From Email is not an email address"}
-	}
-	if replyTo != "" && !strings.Contains(replyTo, "@") {
-		return &statusError{http.StatusBadRequest, "Reply-To is not an email address"}
+	if err := repository.ValidateCampaignSender(from, replyTo); err != nil {
+		return &statusError{http.StatusBadRequest, err.Error()}
 	}
 	return nil
 }
@@ -549,104 +527,11 @@ func (h *Handlers) saveContentSection(r *http.Request, c *models.Campaign) *stat
 		return serr
 	}
 	err := h.campaigns.InTx(func(repo *repository.CampaignRepository) error {
-		return replaceVariants(repo, c.ID, forms)
+		return repo.ReplaceVariants(c.ID, forms)
 	})
 	if err != nil {
 		h.logger.Error("failed to save variants", "campaign_id", c.ID, "error", err)
 		return &statusError{http.StatusInternalServerError, "Failed to save variants"}
-	}
-	return nil
-}
-
-// replaceVariants makes forms the active variants of a campaign. Variants
-// jobs have used are never changed or deleted (items point to them): they are
-// switched off with weight 0 and a new one takes their place.
-func replaceVariants(repo *repository.CampaignRepository, campaignID string, forms []wizardVariant) error {
-	existing, err := repo.GetVariants(campaignID)
-	if err != nil {
-		return fmt.Errorf("get variants: %w", err)
-	}
-	active := activeVariants(existing)
-
-	// retire takes a variant out of the sending: deletes it, or switches it
-	// off if jobs used it
-	retire := func(v models.CampaignVariant) error {
-		used, err := repo.VariantInUse(v.ID)
-		if err != nil {
-			return fmt.Errorf("check variant: %w", err)
-		}
-		if !used {
-			err = repo.DeleteVariant(v.ID)
-			if !errors.Is(err, repository.ErrInUse) {
-				return err
-			}
-		}
-		v.Weight = 0
-		return repo.UpdateVariant(&v)
-	}
-
-	// A new variant is created after the existing ones, so once A is replaced
-	// by a new one B has to be replaced too to stay the second
-	forceNew := false
-	for i, f := range forms {
-		var old *models.CampaignVariant
-		if i < len(active) {
-			old = &active[i]
-		}
-		switch {
-		case old != nil && !forceNew && old.TemplateID == f.templateID && old.SubjectOverride == f.subject:
-			if old.Weight != f.weight {
-				old.Weight = f.weight
-				if err := repo.UpdateVariant(old); err != nil {
-					return fmt.Errorf("update variant: %w", err)
-				}
-			}
-			continue
-		case old != nil && !forceNew:
-			used, err := repo.VariantInUse(old.ID)
-			if err != nil {
-				return fmt.Errorf("check variant: %w", err)
-			}
-			if !used {
-				old.Name, old.TemplateID, old.SubjectOverride, old.Weight = f.name, f.templateID, f.subject, f.weight
-				if err := repo.UpdateVariant(old); err != nil {
-					return fmt.Errorf("update variant: %w", err)
-				}
-				continue
-			}
-			forceNew = true
-			fallthrough
-		case old != nil:
-			if err := retire(*old); err != nil {
-				return fmt.Errorf("retire variant: %w", err)
-			}
-		}
-		v := &models.CampaignVariant{
-			CampaignID:      campaignID,
-			Name:            f.name,
-			TemplateID:      f.templateID,
-			SubjectOverride: f.subject,
-			Weight:          f.weight,
-		}
-		forceNew = true
-		if err := repo.AddVariant(v); err != nil {
-			return fmt.Errorf("add variant: %w", err)
-		}
-	}
-
-	// B removed, and active variants beyond A and B are switched off
-	for i := len(forms); i < len(active); i++ {
-		v := active[i]
-		if i == 1 {
-			if err := retire(v); err != nil {
-				return fmt.Errorf("retire variant: %w", err)
-			}
-			continue
-		}
-		v.Weight = 0
-		if err := repo.UpdateVariant(&v); err != nil {
-			return fmt.Errorf("switch off variant: %w", err)
-		}
 	}
 	return nil
 }

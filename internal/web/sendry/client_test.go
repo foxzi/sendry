@@ -16,6 +16,24 @@ func setupTestServer(t *testing.T, handler http.HandlerFunc) *Client {
 	return NewClient(server.URL, "test-key")
 }
 
+func TestClient_MessageIDIsPathEscaped(t *testing.T) {
+	var got []string
+	client := setupTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Method+" "+r.URL.EscapedPath())
+		w.Write([]byte(`{}`))
+	})
+	ctx := context.Background()
+	id := "a/b c?x#y"
+	client.DeleteFromQueue(ctx, id)
+	client.RetryDLQ(ctx, id)
+	client.DeleteFromDLQ(ctx, id)
+	esc := "a%2Fb%20c%3Fx%23y"
+	want := []string{"DELETE /api/v1/queue/" + esc, "POST /api/v1/dlq/" + esc + "/retry", "DELETE /api/v1/dlq/" + esc}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
 func TestClient_GetQueue(t *testing.T) {
 	client := setupTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/queue" {

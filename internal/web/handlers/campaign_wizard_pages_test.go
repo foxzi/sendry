@@ -149,3 +149,56 @@ func TestNavSectionCampaignWizard(t *testing.T) {
 		t.Error("the Campaigns menu item is not active")
 	}
 }
+
+func TestCampaignPageWarnsAboutLaunchInProgress(t *testing.T) {
+	h, d := newCampaignTestHandlers(t, "https://panel.example.com")
+	const warning = `id="w2-run-warning"`
+	const scheduledNote = `id="w2-scheduled-note"`
+
+	page := func() string {
+		rec := getCampaign(t, h, "/campaigns/c1", "c1", h.CampaignView)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+		}
+		return rec.Body.String()
+	}
+	if body := page(); strings.Contains(body, warning) || strings.Contains(body, scheduledNote) {
+		t.Error("a notice without any launch")
+	}
+	if rec := getCampaign(t, h, "/campaigns/new", "", h.CampaignNew); strings.Contains(rec.Body.String(), warning) {
+		t.Error("a notice on the new campaign page")
+	}
+
+	if _, err := d.Exec(`INSERT INTO send_jobs (id, campaign_id, recipient_list_id, status, servers, strategy, stats) VALUES ('j1', 'c1', 'l1', 'completed', '[]', 'round-robin', '{}')`); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(page(), warning) {
+		t.Error("a notice for a finished launch")
+	}
+
+	for _, status := range []string{"running", "paused"} {
+		if _, err := d.Exec(`UPDATE send_jobs SET status = ? WHERE id = 'j1'`, status); err != nil {
+			t.Fatal(err)
+		}
+		body := page()
+		if !strings.Contains(body, warning) || !strings.Contains(body, "launch in progress (status: "+status+")") ||
+			!strings.Contains(body, `data-i18n="w2.run_in_progress_`+status+`"`) {
+			t.Errorf("%s: no warning", status)
+		}
+	}
+
+	if _, err := d.Exec(`UPDATE send_jobs SET status = 'scheduled', scheduled_at = '2030-01-01'`); err != nil {
+		t.Fatal(err)
+	}
+	if body := page(); strings.Contains(body, warning) || !strings.Contains(body, scheduledNote) {
+		t.Error("scheduled launch: want only the note")
+	}
+
+	// a launch in progress and a scheduled one together: both notices
+	if _, err := d.Exec(`INSERT INTO send_jobs (id, campaign_id, recipient_list_id, status, servers, strategy, stats) VALUES ('j2', 'c1', 'l1', 'running', '[]', 'round-robin', '{}')`); err != nil {
+		t.Fatal(err)
+	}
+	if body := page(); !strings.Contains(body, warning) || !strings.Contains(body, scheduledNote) || !strings.Contains(body, "launch in progress (status: running)") {
+		t.Error("running and scheduled together: want both notices")
+	}
+}

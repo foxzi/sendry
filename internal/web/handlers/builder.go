@@ -211,21 +211,7 @@ func finalSectionsHTML(sections []models.TemplateSection, t *models.Template, pu
 }
 
 func makeAbsoluteURLs(html, publicURL, publicUploadURL string) string {
-	if publicURL == "" && publicUploadURL == "" {
-		return html
-	}
-	uploadsBase := strings.TrimRight(publicUploadURL, "/")
-	if uploadsBase == "" {
-		uploadsBase = strings.TrimRight(publicURL, "/")
-	}
-	if uploadsBase != "" {
-		html = strings.ReplaceAll(html, `src="/uploads/`, `src="`+uploadsBase+`/uploads/`)
-	}
-	staticBase := strings.TrimRight(publicURL, "/")
-	if staticBase != "" {
-		html = strings.ReplaceAll(html, `src="/static/`, `src="`+staticBase+`/static/`)
-	}
-	return html
+	return emailtpl.AbsoluteURLs(html, publicURL, publicUploadURL)
 }
 
 func stripHTMLTags(s string) string {

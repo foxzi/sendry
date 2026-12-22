@@ -2,12 +2,33 @@ package repository
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/google/uuid"
+	"github.com/mattn/go-sqlite3"
 )
+
+// ErrTemplateNameTaken is returned by Create and Update when another template
+// already has the name.
+var ErrTemplateNameTaken = errors.New("template name already taken")
+
+// ErrTemplateConflict is returned by UpdatePlain when the template is no
+// longer the plain-HTML version that was read: it was saved by someone else
+// meanwhile or turned into a builder template.
+var ErrTemplateConflict = errors.New("template changed since it was read")
+
+// nameTaken maps a unique violation of the template name to ErrTemplateNameTaken.
+func nameTaken(err error) error {
+	var se sqlite3.Error
+	if errors.As(err, &se) && se.ExtendedCode == sqlite3.ErrConstraintUnique && strings.Contains(se.Error(), "templates.name") {
+		return fmt.Errorf("%w: %v", ErrTemplateNameTaken, err)
+	}
+	return err
+}
 
 type TemplateRepository struct {
 	db *sql.DB
@@ -35,12 +56,12 @@ func (r *TemplateRepository) Create(t *models.Template, createdBy string) error 
 
 	// Insert template
 	_, err = tx.Exec(`
-		INSERT INTO templates (id, name, description, subject, preheader, html, text, variables, folder, current_version, use_blocks, container_radius, container_transparent, container_width, container_padding_v, container_padding_h, page_background, container_radius_top, container_radius_bottom, sections, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.ID, t.Name, t.Description, t.Subject, t.Preheader, t.HTML, t.Text, t.Variables, t.Folder, t.CurrentVersion, t.UseBlocks, t.ContainerRadius, t.ContainerTransparent, t.ContainerWidth, t.ContainerPaddingV, t.ContainerPaddingH, t.PageBackground, t.ContainerRadiusTop, t.ContainerRadiusBottom, t.Sections, t.CreatedAt, t.UpdatedAt,
+		INSERT INTO templates (id, name, description, subject, preheader, html, text, variables, folder, current_version, use_blocks, container_radius, container_transparent, container_width, container_padding_v, container_padding_h, page_background, container_radius_top, container_radius_bottom, sections, created_at, updated_at, mcp_created_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.ID, t.Name, t.Description, t.Subject, t.Preheader, t.HTML, t.Text, t.Variables, t.Folder, t.CurrentVersion, t.UseBlocks, t.ContainerRadius, t.ContainerTransparent, t.ContainerWidth, t.ContainerPaddingV, t.ContainerPaddingH, t.PageBackground, t.ContainerRadiusTop, t.ContainerRadiusBottom, t.Sections, t.CreatedAt, t.UpdatedAt, t.MCPCreatedBy,
 	)
 	if err != nil {
-		return fmt.Errorf("failed to create template: %w", err)
+		return fmt.Errorf("failed to create template: %w", nameTaken(err))
 	}
 
 	// Insert first version
@@ -83,6 +104,7 @@ func (r *TemplateRepository) Copy(id, suffix, createdBy string) (*models.Templat
 		return nil, err
 	}
 	cp := *src
+	cp.MCPCreatedBy = "" // a copy is made by a person in the panel
 	base := src.Name + suffix
 	cp.Name = base
 	for n := 2; ; n++ {
@@ -214,7 +236,7 @@ func (r *TemplateRepository) Update(t *models.Template, changeNote, updatedBy st
 		t.Name, t.Description, t.Subject, t.Preheader, t.HTML, t.Text, t.Variables, t.Folder, t.CurrentVersion, t.UseBlocks, t.ContainerRadius, t.ContainerTransparent, t.ContainerWidth, t.ContainerPaddingV, t.ContainerPaddingH, t.PageBackground, t.ContainerRadiusTop, t.ContainerRadiusBottom, t.Sections, t.UpdatedAt, t.ID,
 	)
 	if err != nil {
-		return fmt.Errorf("failed to update template: %w", err)
+		return fmt.Errorf("failed to update template: %w", nameTaken(err))
 	}
 
 	// Insert new version
@@ -228,6 +250,50 @@ func (r *TemplateRepository) Update(t *models.Template, changeNote, updatedBy st
 	}
 
 	return tx.Commit()
+}
+
+// UpdatePlain saves the content columns of a plain-HTML template and a new
+// version, in one transaction, only if the stored row still is version
+// t.CurrentVersion and has no builder data (use_blocks, sections, block links).
+// Builder columns are never written, so a concurrent builder save cannot be
+// reverted. Returns ErrTemplateConflict when the guard does not match.
+func (r *TemplateRepository) UpdatePlain(t *models.Template, changeNote, updatedBy string) error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	guard := t.CurrentVersion
+	newVersion := guard + 1
+	now := time.Now()
+	res, err := tx.Exec(`
+		UPDATE templates SET name = ?, description = ?, subject = ?, preheader = ?, html = ?, text = ?, folder = ?, current_version = ?, updated_at = ?
+		WHERE id = ? AND current_version = ? AND use_blocks = 0 AND COALESCE(sections, '') IN ('', '[]', 'null')
+		AND NOT EXISTS (SELECT 1 FROM template_block_refs WHERE template_id = templates.id)`,
+		t.Name, t.Description, t.Subject, t.Preheader, t.HTML, t.Text, t.Folder, newVersion, now, t.ID, guard,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to update template: %w", nameTaken(err))
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrTemplateConflict
+	}
+	_, err = tx.Exec(`
+		INSERT INTO template_versions (template_id, version, subject, preheader, html, text, variables, change_note, created_by, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.ID, newVersion, t.Subject, t.Preheader, t.HTML, t.Text, t.Variables, changeNote, updatedBy, now,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to create template version: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	t.CurrentVersion, t.UpdatedAt = newVersion, now
+	return nil
 }
 
 // Delete deletes a template

@@ -25,6 +25,10 @@ type Template struct {
 	Sections              string    `json:"sections"`        // JSON []TemplateSection; the template's own copy of its blocks
 	CreatedAt             time.Time `json:"created_at"`
 	UpdatedAt             time.Time `json:"updated_at"`
+
+	// MCPCreatedBy is the user whose MCP token created the template ("" for
+	// the panel). Only written on create; the queries do not read it.
+	MCPCreatedBy string `json:"-"`
 }
 
 // TemplateSection is a part of a builder template. It is a copy of a library

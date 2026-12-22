@@ -127,7 +127,9 @@ func (db *DB) Migrate() error {
 		migrationEmailEvents,
 		migrationUnsubscribes,
 		migrationJobVariantSnapshots,
+		migrationJobCampaignSettings,
 		migrationDNSBLChecks,
+		migrationMCPTokens,
 	}
 
 	for _, m := range migrations {
@@ -173,6 +175,8 @@ func (db *DB) Migrate() error {
 		"ALTER TABLE campaigns ADD COLUMN track_clicks INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE campaigns ADD COLUMN add_utm INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE send_jobs ADD COLUMN skipped_unsubscribed INTEGER NOT NULL DEFAULT 0",
+		// The user whose MCP token launched the job; '' for launches from the panel
+		"ALTER TABLE send_jobs ADD COLUMN mcp_user_id TEXT NOT NULL DEFAULT ''",
 		// Whether the campaign tracked opens when the job was created; NULL
 		// for older jobs (statistics then use the campaign setting)
 		"ALTER TABLE send_jobs ADD COLUMN track_opens INTEGER",
@@ -203,11 +207,55 @@ func (db *DB) Migrate() error {
 		"ALTER TABLE send_jobs ADD COLUMN ab_winner_id TEXT",
 		"ALTER TABLE send_jobs ADD COLUMN ab_decided_at TIMESTAMP",
 		"ALTER TABLE send_job_items ADD COLUMN ab_final INTEGER NOT NULL DEFAULT 0",
+		// A person's review of a list changed through MCP: MCP pilots to the list
+		// are refused until it is newer than the last MCP change
+		"ALTER TABLE recipient_lists ADD COLUMN reviewed_at TIMESTAMP",
+		"ALTER TABLE recipient_lists ADD COLUMN reviewed_by TEXT NOT NULL DEFAULT ''",
 		// Templates are rendered by the panel; uploading them to MTA servers is gone
 		"DROP TABLE IF EXISTS template_deployments",
 	}
 	for _, m := range alterMigrations {
 		db.Exec(m) // Ignore errors (column may already exist)
+	}
+
+	// When MCP last changed a recipient list (a pilot to it needs a person's
+	// review after that). Lists that MCP changed before the column existed
+	// take the time of the latest such audit entry, once, when the column is
+	// added.
+	if _, err := db.Exec("ALTER TABLE recipient_lists ADD COLUMN mcp_changed_at TIMESTAMP"); err == nil {
+		if _, err := db.Exec(`UPDATE recipient_lists SET mcp_changed_at = (
+				SELECT created_at FROM audit_log
+				WHERE entity_type = 'recipient_list' AND entity_id = recipient_lists.id
+				AND json_extract(CASE WHEN json_valid(details) THEN details ELSE '{}' END, '$.source') = 'mcp'
+				ORDER BY id DESC LIMIT 1)`); err != nil {
+			return fmt.Errorf("backfill mcp_changed_at: %w", err)
+		}
+	}
+
+	// Who created an object through MCP (user id; '' for objects made in the
+	// panel). Only objects made through MCP by the same user may be deleted
+	// through MCP. Objects that MCP created before the column existed take
+	// the user of their MCP create audit entry (token_id marks MCP rows), once,
+	// when the column is added. The column and its backfill are one
+	// transaction, so a failed backfill is retried at the next start.
+	for _, m := range []struct{ table, entity string }{
+		{"templates", "template"}, {"recipient_lists", "recipient_list"}, {"campaigns", "campaign"},
+	} {
+		if err := db.addMCPCreatedBy(m.table, m.entity); err != nil {
+			return fmt.Errorf("%s.mcp_created_by: %w", m.table, err)
+		}
+	}
+	// Change counters: change_seq grows by trigger on every write to a campaign
+	// or a recipient list (and its recipients or versions) from any path;
+	// mcp_seen_seq is set by the MCP tools to change_seq at the end of their own
+	// write. The two differ when something other than MCP changed the object
+	// after MCP last did, which stops a deletion through MCP.
+	for _, table := range []string{"campaigns", "recipient_lists"} {
+		for _, col := range []string{"change_seq", "mcp_seen_seq"} {
+			if _, err := db.Exec("ALTER TABLE " + table + " ADD COLUMN " + col + " INTEGER NOT NULL DEFAULT 0"); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+				return fmt.Errorf("%s.%s: %w", table, col, err)
+			}
+		}
 	}
 
 	// Indexes added after the tables were created, and ones no query uses
@@ -250,9 +298,64 @@ func (db *DB) Migrate() error {
 	if _, err := db.Exec("DELETE FROM settings WHERE key IN ('tracking.opens_default', 'tracking.clicks_default')"); err != nil {
 		return fmt.Errorf("delete tracking defaults: %w", err)
 	}
+	if _, err := db.Exec(backfillJobCampaignSettings); err != nil {
+		return fmt.Errorf("backfill job campaign settings: %w", err)
+	}
+	// after the one-off recipient normalization above, which must not count as a change
+	if _, err := db.Exec(changeSeqTriggers); err != nil {
+		return fmt.Errorf("change triggers: %w", err)
+	}
 
 	return nil
 }
+
+// addMCPCreatedBy adds table.mcp_created_by and fills it from the audit log in
+// one transaction; a table that has the column is left alone.
+func (db *DB) addMCPCreatedBy(table, entity string) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("ALTER TABLE " + table + " ADD COLUMN mcp_created_by TEXT NOT NULL DEFAULT ''"); err != nil {
+		if strings.Contains(err.Error(), "duplicate column") {
+			return nil
+		}
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE `+table+` SET mcp_created_by = COALESCE((
+			SELECT user_id FROM audit_log
+			WHERE entity_type = ? AND entity_id = `+table+`.id AND action = 'create'
+			AND json_extract(CASE WHEN json_valid(details) THEN details ELSE '{}' END, '$.source') = 'mcp'
+			AND json_extract(CASE WHEN json_valid(details) THEN details ELSE '{}' END, '$.token_id') IS NOT NULL
+			ORDER BY id LIMIT 1), '')`, entity); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// changeSeqTriggers bump change_seq of a campaign or a recipient list on any
+// write that changes what it is made of. Counter columns (total_count,
+// active_count, updated_at) and the MCP marks are not in the column lists, so
+// they do not count. The WHEN guards keep a trigger from firing itself.
+const changeSeqTriggers = `
+CREATE TRIGGER IF NOT EXISTS trg_campaigns_change AFTER UPDATE OF name, description, from_email, from_name, reply_to, variables, tags, track_opens, track_clicks, add_utm ON campaigns
+BEGIN UPDATE campaigns SET change_seq = change_seq + 1 WHERE id = NEW.id; END;
+CREATE TRIGGER IF NOT EXISTS trg_variants_ins AFTER INSERT ON campaign_variants
+BEGIN UPDATE campaigns SET change_seq = change_seq + 1 WHERE id = NEW.campaign_id; END;
+CREATE TRIGGER IF NOT EXISTS trg_variants_upd AFTER UPDATE ON campaign_variants
+BEGIN UPDATE campaigns SET change_seq = change_seq + 1 WHERE id = NEW.campaign_id; END;
+CREATE TRIGGER IF NOT EXISTS trg_variants_del AFTER DELETE ON campaign_variants
+BEGIN UPDATE campaigns SET change_seq = change_seq + 1 WHERE id = OLD.campaign_id; END;
+CREATE TRIGGER IF NOT EXISTS trg_lists_change AFTER UPDATE OF name, description ON recipient_lists
+BEGIN UPDATE recipient_lists SET change_seq = change_seq + 1 WHERE id = NEW.id; END;
+CREATE TRIGGER IF NOT EXISTS trg_recipients_ins AFTER INSERT ON recipients
+BEGIN UPDATE recipient_lists SET change_seq = change_seq + 1 WHERE id = NEW.list_id; END;
+CREATE TRIGGER IF NOT EXISTS trg_recipients_upd AFTER UPDATE ON recipients
+BEGIN UPDATE recipient_lists SET change_seq = change_seq + 1 WHERE id = NEW.list_id; END;
+CREATE TRIGGER IF NOT EXISTS trg_recipients_del AFTER DELETE ON recipients
+BEGIN UPDATE recipient_lists SET change_seq = change_seq + 1 WHERE id = OLD.list_id; END;
+`
 
 // normalizeRecipientEmails lower-cases recipient emails once and adds the
 // unique index on (list_id, lower(email)), so the same address in different
@@ -850,6 +953,39 @@ CREATE TABLE IF NOT EXISTS dnsbl_checks (
 );
 `
 
+// job_campaign_settings freezes the campaign settings a job sends with (sender,
+// reply-to, variables, tracking flags, variant subject overrides, global
+// variables) as JSON, when the job is set running. Written once; Migrate adds
+// a row to running and paused jobs that have none.
+const migrationJobCampaignSettings = `
+CREATE TABLE IF NOT EXISTS job_campaign_settings (
+    job_id TEXT PRIMARY KEY REFERENCES send_jobs(id) ON DELETE CASCADE,
+    settings TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+`
+
+// backfillJobCampaignSettings freezes, from the current campaign, the running
+// and paused jobs that started before settings were frozen.
+const backfillJobCampaignSettings = `
+INSERT OR IGNORE INTO job_campaign_settings (job_id, settings, created_at)
+SELECT j.id, json_object(
+    'campaign_id', c.id, 'name', c.name, 'from_email', COALESCE(c.from_email, ''), 'from_name', COALESCE(c.from_name, ''),
+    'reply_to', COALESCE(c.reply_to, ''), 'variables', COALESCE(c.variables, ''),
+    'track_opens', json(CASE WHEN COALESCE(c.track_opens, 0) != 0 THEN 'true' ELSE 'false' END),
+    'track_clicks', json(CASE WHEN COALESCE(c.track_clicks, 0) != 0 THEN 'true' ELSE 'false' END),
+    'add_utm', json(CASE WHEN COALESCE(c.add_utm, 0) != 0 THEN 'true' ELSE 'false' END),
+    'subject_overrides', json((SELECT COALESCE(json_group_object(v.id, COALESCE(v.subject_override, '')), json_object())
+                          FROM campaign_variants v WHERE v.campaign_id = c.id)),
+    'global_variables', json(json_set(
+        (SELECT COALESCE(json_group_object(g.key, g.value), json_object()) FROM global_variables g),
+        '$.current_year', COALESCE((SELECT value FROM global_variables WHERE key = 'current_year'), strftime('%Y', 'now'))
+    ))
+), CURRENT_TIMESTAMP
+FROM send_jobs j JOIN campaigns c ON c.id = j.campaign_id
+WHERE j.status IN ('running', 'paused')
+`
+
 const migrationJobVariantSnapshots = `
 CREATE TABLE IF NOT EXISTS job_variant_snapshots (
     job_id TEXT NOT NULL REFERENCES send_jobs(id) ON DELETE CASCADE,
@@ -865,4 +1001,21 @@ CREATE TABLE IF NOT EXISTS job_variant_snapshots (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (job_id, variant_id)
 );
+`
+
+// Personal tokens of users for the MCP server: only the SHA-256 of a token is stored.
+const migrationMCPTokens = `
+CREATE TABLE IF NOT EXISTS mcp_tokens (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    token_hash TEXT UNIQUE NOT NULL,
+    token_prefix TEXT NOT NULL,
+    permissions TEXT NOT NULL DEFAULT '["read"]',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMP, -- NULL: the token never expires
+    last_used_at TIMESTAMP,
+    revoked_at TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_mcp_tokens_user ON mcp_tokens(user_id);
 `

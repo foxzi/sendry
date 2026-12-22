@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"github.com/foxzi/sendry/internal/buildinfo"
 	"log/slog"
 	"net/http"
 	"time"
@@ -11,11 +12,11 @@ import (
 	"github.com/foxzi/sendry/internal/web/config"
 	"github.com/foxzi/sendry/internal/web/db"
 	"github.com/foxzi/sendry/internal/web/handlers"
+	"github.com/foxzi/sendry/internal/web/mcp"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/repository"
 	"github.com/foxzi/sendry/internal/web/static"
-	"github.com/foxzi/sendry/internal/web/tracking"
 	"github.com/foxzi/sendry/internal/web/views"
 	"github.com/foxzi/sendry/internal/web/worker"
 )
@@ -142,6 +143,9 @@ func (s *Server) setupRoutes() http.Handler {
 	apiAuth := middleware.APIAuth(apiKeysRepo, s.logger)
 	mux.Handle("/api/", apiAuth(apiMux))
 
+	// MCP endpoint for AI assistants (personal MCP token auth, see internal/web/mcp)
+	mux.Handle(mcp.Path, mcp.New(s.db.DB, s.logger, buildinfo.Version).WithSendry(h.Sendry()).WithTrustedProxies(h.TrustedProxies()).WithPublicURL(s.cfg.Server.PublicURL).WithPublicUploadURL(s.cfg.Server.PublicUploadURL).WithMultiSendWeights(s.cfg.Sendry.MultiSend.Weights).Handler())
+
 	// Protected routes
 	protected := http.NewServeMux()
 
@@ -202,6 +206,7 @@ func (s *Server) setupRoutes() http.Handler {
 	protected.HandleFunc("POST /recipients", h.RecipientListCreate)
 	protected.HandleFunc("GET /recipients/{id}", h.RecipientListView)
 	protected.HandleFunc("GET /recipients/{id}/edit", h.RecipientListEdit)
+	protected.HandleFunc("POST /recipients/{id}/review", h.RecipientListReview)
 	protected.HandleFunc("PUT /recipients/{id}", h.RecipientListUpdate)
 	protected.HandleFunc("DELETE /recipients/{id}", h.RecipientListDelete)
 	protected.HandleFunc("GET /recipients/{id}/import", h.RecipientImportPage)
@@ -300,6 +305,11 @@ func (s *Server) setupRoutes() http.Handler {
 	// Internal endpoints
 	protected.HandleFunc("GET /nav-stats", h.NavStats)
 
+	// Personal MCP tokens: every role, each user sees only their own
+	protected.HandleFunc("GET /account/mcp-tokens", h.MCPTokensList)
+	protected.HandleFunc("POST /account/mcp-tokens", h.MCPTokenCreate)
+	protected.HandleFunc("POST /account/mcp-tokens/{id}/revoke", h.MCPTokenRevoke)
+
 	// Monitoring
 	protected.HandleFunc("GET /monitoring", h.Monitoring)
 	protected.HandleFunc("GET /monitoring/api/stats", h.MonitoringAPIStats)
@@ -323,8 +333,11 @@ func (s *Server) setupRoutes() http.Handler {
 	protected.HandleFunc("POST /settings/api-keys/{id}/edit", adminOnly(http.HandlerFunc(h.APIKeyEdit)).ServeHTTP)
 	protected.HandleFunc("POST /settings/api-keys/{id}/toggle", adminOnly(http.HandlerFunc(h.APIKeyToggle)).ServeHTTP)
 	protected.HandleFunc("DELETE /settings/api-keys/{id}", adminOnly(http.HandlerFunc(h.APIKeyDelete)).ServeHTTP)
+	protected.HandleFunc("GET /settings/mcp-tokens", adminOnly(http.HandlerFunc(h.MCPTokensAdmin)).ServeHTTP)
+	protected.HandleFunc("POST /settings/mcp-tokens/{id}/revoke", adminOnly(http.HandlerFunc(h.MCPTokenRevokeAdmin)).ServeHTTP)
 	protected.HandleFunc("GET /settings/test-email", adminOnly(http.HandlerFunc(h.SettingsTestEmail)).ServeHTTP)
 	protected.HandleFunc("POST /settings/test-email", adminOnly(http.HandlerFunc(h.SettingsTestEmail)).ServeHTTP)
+	protected.HandleFunc("POST /settings/test-email/preview", adminOnly(http.HandlerFunc(h.SettingsTestEmailPreview)).ServeHTTP)
 
 	// DKIM (per server)
 	protected.HandleFunc("GET /servers/{server}/dkim", h.DKIMList)
@@ -354,11 +367,7 @@ func (s *Server) setupRoutes() http.Handler {
 	// Apply IP filter if configured. Public tracking paths (/t/, /u/) are
 	// reached by email readers from anywhere, so they bypass the filter.
 	if len(s.cfg.Server.AllowedIPs) > 0 {
-		proxies, err := tracking.ParseTrustedProxies(s.cfg.Server.TrustedProxies)
-		if err != nil {
-			s.logger.Error("invalid server.trusted_proxies, client IP headers are ignored", "error", err)
-		}
-		filtered := middleware.IPFilter(s.cfg.Server.AllowedIPs, proxies, s.logger)(handler)
+		filtered := middleware.IPFilter(s.cfg.Server.AllowedIPs, h.TrustedProxies(), s.logger)(handler)
 		open := handler
 		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if middleware.IsPublicTrackingPath(r.URL.Path) {

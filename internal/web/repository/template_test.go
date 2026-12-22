@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/foxzi/sendry/internal/web/models"
@@ -350,5 +351,54 @@ func TestTemplateRepository_Copy(t *testing.T) {
 
 	if c, err := repo.Copy("nope", " (copy)", ""); c != nil || err != nil {
 		t.Errorf("missing template: %v %v", c, err)
+	}
+}
+
+func TestUpdatePlainGuardsAgainstConcurrentChange(t *testing.T) {
+	db := setupTestDB(t)
+	repo := NewTemplateRepository(db)
+	tpl := &models.Template{Name: "T", Subject: "s", HTML: "<p>a</p>"}
+	if err := repo.Create(tpl, "u"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Read, then a builder save lands before the write.
+	stale, _ := repo.GetByID(tpl.ID)
+	builder, _ := repo.GetByID(tpl.ID)
+	builder.UseBlocks, builder.Sections, builder.HTML = true, `[{"name":"a","html":"<p>b</p>"}]`, "<p>b</p>"
+	if err := repo.Update(builder, "builder", "u"); err != nil {
+		t.Fatal(err)
+	}
+	stale.HTML = "<p>stale</p>"
+	if err := repo.UpdatePlain(stale, "mcp", "u"); !errors.Is(err, ErrTemplateConflict) {
+		t.Fatalf("want conflict, got %v", err)
+	}
+	got, _ := repo.GetByID(tpl.ID)
+	if !got.UseBlocks || got.Sections == "" || got.HTML != "<p>b</p>" || got.CurrentVersion != 2 {
+		t.Errorf("builder save was reverted: %+v", got)
+	}
+	if vs, _ := repo.GetVersions(tpl.ID); len(vs) != 2 {
+		t.Errorf("versions: %d", len(vs))
+	}
+
+	// Plain template: succeeds once, then the stale copy conflicts.
+	p := &models.Template{Name: "P", Subject: "s", HTML: "<p>a</p>"}
+	if err := repo.Create(p, "u"); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := repo.GetByID(p.ID)
+	b, _ := repo.GetByID(p.ID)
+	a.HTML = "<p>1</p>"
+	if err := repo.UpdatePlain(a, "n", "u"); err != nil || a.CurrentVersion != 2 {
+		t.Fatalf("first: %v %d", err, a.CurrentVersion)
+	}
+	b.HTML = "<p>2</p>"
+	if err := repo.UpdatePlain(b, "n", "u"); !errors.Is(err, ErrTemplateConflict) {
+		t.Fatalf("second: %v", err)
+	}
+	// Taking another template's name is reported as such.
+	a.Name = "T"
+	if err := repo.UpdatePlain(a, "n", "u"); !errors.Is(err, ErrTemplateNameTaken) {
+		t.Fatalf("name: %v", err)
 	}
 }

@@ -13,6 +13,21 @@
     </div>
 </div>
 
+{{if .ReviewStale}}
+<div class="alert alert-danger" id="list-review-stale" data-i18n="cmp.list_review_stale">The list was changed through MCP after you opened the page; review it again.</div>
+{{end}}
+{{if .NeedsReview}}
+<div class="alert alert-warning" style="display:flex; gap: 1rem; align-items: center; justify-content: space-between; flex-wrap: wrap;" id="list-review">
+    <span data-i18n="cmp.list_review_needed">This list was created or changed through MCP (AI assistant). MCP pilots to it are blocked until a person reviews the recipients.</span>
+    <form method="post" action="/recipients/{{.List.ID}}/review">
+        <input type="hidden" name="token" value="{{.ReviewToken}}">
+        <button type="submit" class="btn btn-primary" data-i18n="cmp.list_review_btn">Mark as reviewed</button>
+    </form>
+</div>
+{{else if .List.ReviewedAt}}
+<p class="text-muted" id="list-reviewed"><span data-i18n="cmp.list_reviewed_by">Reviewed by</span> {{.List.ReviewedBy}}, {{.List.ReviewedAt.Format "2006-01-02 15:04"}} UTC</p>
+{{end}}
+
 <div class="stats-grid" style="margin-bottom: 1.5rem">
     <div class="stat-card">
         <div class="stat-value">{{.List.TotalCount}}</div>

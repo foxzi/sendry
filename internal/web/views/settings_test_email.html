@@ -6,65 +6,271 @@
     </div>
 </div>
 
-{{if .Success}}
-<div class="alert alert-success">
-    {{.Success}}
+{{if .SentID}}
+<div class="alert alert-success" role="status">
+    <span data-i18n="tte.queued_on">Queued on</span> <strong>{{.SentServer}}</strong>,
+    <span data-i18n="tte.message_id">message ID</span> <code>{{.SentID}}</code>.
+    <a href="/sends?kind=test" data-i18n="tte.open_sends">Open send history</a>
 </div>
+{{end}}
+
+{{if .Replayed}}
+<div class="alert alert-warning" role="alert" data-i18n="tte.replayed">The form is out of date or was already submitted; nothing was sent. Press Send again.</div>
 {{end}}
 
 {{if .Error}}
-<div class="alert alert-danger">
-    {{.Error}}
-</div>
+<div class="alert alert-error" role="alert">{{.Error}}</div>
 {{end}}
 
-<div class="card">
-    <div class="card-header">
-        <h3 data-i18n="send_test_email">Send Test Email</h3>
-    </div>
-    <div class="card-body">
-        <form method="post" action="/settings/test-email">
-            <div class="form-group">
-                <label for="server" data-i18n="mta_server">MTA Server</label>
-                <select id="server" name="server" class="input" required>
-                    <option value="" data-i18n="admin.select_server">-- Select Server --</option>
-                    {{range .Servers}}
-                    <option value="{{.Name}}">{{.Name}} ({{.Env}})</option>
-                    {{end}}
-                </select>
+<form method="post" action="/settings/test-email" id="te-form" class="te-layout">
+    <input type="hidden" name="send_token" value="{{.SendToken}}">
+    <div class="te-main">
+        <div class="card">
+            <div class="card-header"><h2 data-i18n="tte.delivery">Delivery</h2></div>
+            <div class="card-body">
+                <div class="form-group">
+                    <label for="server" data-i18n="mta_server">MTA Server</label>
+                    <select id="server" name="server" class="input" required>
+                        <option value="" data-i18n="admin.select_server">-- Select Server --</option>
+                        {{range .Servers}}
+                        <option value="{{.Name}}"{{if eq $.Form.Server .Name}} selected{{end}}>{{.Name}} ({{.Env}})</option>
+                        {{end}}
+                    </select>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="from" data-i18n="from">From</label>
+                        <input type="email" id="from" name="from" class="input" required placeholder="sender@example.com" value="{{.Form.From}}">
+                    </div>
+                    <div class="form-group">
+                        <label for="to" data-i18n="to">To</label>
+                        <input type="email" id="to" name="to" class="input" required placeholder="recipient@example.com" value="{{.Form.To}}">
+                    </div>
+                </div>
             </div>
+        </div>
 
-            <div class="form-group">
-                <label for="from" data-i18n="from">From</label>
-                <input type="email" id="from" name="from" class="input" required placeholder="sender@example.com">
+        <div class="card">
+            <div class="card-header">
+                <h2 data-i18n="tte.content">Content</h2>
+                <div class="te-switch" role="radiogroup" aria-label="Content source" data-i18n-aria="tte.content_source">
+                    <label class="te-switch-opt">
+                        <input type="radio" name="source" value="template"{{if ne .Form.Source "html"}} checked{{end}}>
+                        <span data-i18n="tte.template">Template</span>
+                    </label>
+                    <label class="te-switch-opt">
+                        <input type="radio" name="source" value="html"{{if eq .Form.Source "html"}} checked{{end}}>
+                        <span data-i18n="tte.src_html">Own HTML</span>
+                    </label>
+                </div>
             </div>
+            <div class="card-body">
+                <div data-pane="template">
+                    <div class="form-group">
+                        <label for="template" data-i18n="tte.template">Template</label>
+                        <select id="template" name="template" class="input">
+                            <option value="" data-i18n="tte.choose_template">Choose a template...</option>
+                            {{range .Templates}}
+                            <option value="{{.ID}}"{{if eq $.Form.Template .ID}} selected{{end}}>{{if .Folder}}{{.Folder}} / {{end}}{{.Name}}</option>
+                            {{end}}
+                        </select>
+                        {{if not .Templates}}<span class="form-help" data-i18n="tte.no_templates">There are no templates yet. Create one or use your own HTML.</span>{{end}}
+                    </div>
+                    <div class="form-group">
+                        <div class="te-label-row">
+                            <label for="variables" data-i18n="tte.variables">Variables (JSON)</label>
+                            <button type="button" class="btn btn-sm btn-secondary" id="te-reset-vars" data-i18n="tte.reset_vars">Fill automatically</button>
+                        </div>
+                        <textarea id="variables" name="variables" rows="8" class="input te-mono" spellcheck="false">{{.Form.Variables}}</textarea>
+                        <span class="form-help" data-i18n="tte.variables_help">Values for the template's variables. Global variables are added automatically.</span>
+                    </div>
+                </div>
 
-            <div class="form-group">
-                <label for="to" data-i18n="to">To</label>
-                <input type="email" id="to" name="to" class="input" required placeholder="recipient@example.com">
+                <div class="form-group">
+                    <label for="subject"><span data-i18n="subject">Subject</span> <span class="text-muted te-opt" data-pane="template" data-i18n="tte.optional">(optional)</span></label>
+                    <input type="text" id="subject" name="subject" class="input" value="{{.Form.Subject}}">
+                    <span class="form-help" data-pane="template" data-i18n="tte.subject_help">Leave empty to use the template subject with the [TEST] prefix.</span>
+                </div>
+
+                <div data-pane="html">
+                    <div class="form-group">
+                        <label for="html" data-i18n="tte.html_body">HTML body</label>
+                        <textarea id="html" name="html" rows="12" class="input te-mono" spellcheck="false" placeholder="<p>Hello!</p>">{{.Form.Html}}</textarea>
+                    </div>
+                    <div class="form-group">
+                        <label for="text"><span data-i18n="tte.text_body">Plain-text version</span> <span class="text-muted te-opt" data-i18n="tte.optional">(optional)</span></label>
+                        <textarea id="text" name="text" rows="4" class="input" data-i18n-placeholder="infra.this_is_a_test_email_from_sendry_web" placeholder="This is a test email from Sendry Web.">{{.Form.Text}}</textarea>
+                    </div>
+                </div>
             </div>
-
-            <div class="form-group">
-                <label for="subject" data-i18n="subject">Subject</label>
-                <input type="text" id="subject" name="subject" class="input" required data-i18n-placeholder="sub.test_email" placeholder="Test email">
-            </div>
-
-            <div class="form-group">
-                <label for="body" data-i18n="body">Body</label>
-                <textarea id="body" name="body" class="input" rows="6" required data-i18n-placeholder="infra.this_is_a_test_email_from_sendry_web" placeholder="This is a test email from Sendry Web."></textarea>
-            </div>
-
-            <div class="form-group">
-                <label>
-                    <input type="checkbox" name="html" value="1">
-                    <span data-i18n="send_as_html">Send as HTML</span>
-                </label>
-            </div>
-
-            <div class="form-actions">
+            <div class="card-footer">
                 <button type="submit" class="btn btn-primary" data-i18n="send_test_email">Send Test Email</button>
             </div>
-        </form>
+        </div>
     </div>
-</div>
+
+    <aside class="te-aside">
+        <div class="card te-preview">
+            <div class="card-header">
+                <h2 data-i18n="tte.preview">Preview</h2>
+                <button type="button" class="btn btn-sm btn-secondary" id="te-refresh" data-pane="template" data-i18n="tte.refresh">Refresh</button>
+            </div>
+            <div class="te-preview-subject">
+                <span class="text-muted" data-i18n="subject">Subject</span>
+                <strong id="te-pv-subject">&mdash;</strong>
+            </div>
+            <div id="te-pv-error" class="te-pv-error" role="alert" hidden></div>
+            <p class="te-pv-empty text-muted" id="te-pv-empty" data-i18n="tte.empty_preview">Choose a template or enter HTML</p>
+            <iframe id="te-pv-frame" sandbox="" title="Preview" class="te-pv-frame te-off"></iframe>
+        </div>
+    </aside>
+</form>
+
+<style>
+.te-layout [hidden] { display: none !important; }
+.te-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.te-main { display: flex; flex-direction: column; gap: 1.5rem; min-width: 0; }
+.te-main .card, .te-aside .card { margin-bottom: 0; }
+.te-aside { position: sticky; top: 1rem; min-width: 0; }
+.te-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8125rem; }
+.te-label-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.te-opt { font-weight: normal; }
+.te-switch { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.te-switch-opt { margin: 0; cursor: pointer; font-weight: 500; font-size: 0.875rem; }
+.te-switch-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.te-switch-opt span { display: block; padding: 0.4rem 0.9rem; color: var(--text-muted); background: var(--bg-card); }
+.te-switch-opt input:checked + span { background: var(--primary); color: #fff; }
+.te-switch-opt input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: -2px; }
+.te-preview-subject { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.75rem 1.5rem; border-bottom: 1px solid var(--border); font-size: 0.875rem; }
+.te-pv-error { margin: 0.75rem 1.5rem 0; padding: 0.6rem 0.75rem; border-radius: var(--radius); background: rgba(239, 68, 68, 0.1); color: var(--error); font-size: 0.8125rem; word-break: break-word; }
+.te-pv-frame { display: block; width: 100%; height: 560px; border: 0; background: #fff; }
+.te-pv-frame.te-off { display: none; }
+.te-pv-empty { display: flex; align-items: center; justify-content: center; height: 560px; margin: 0; padding: 1rem; text-align: center; }
+.te-pv-empty.te-off { display: none; }
+@media (max-width: 960px) {
+    .te-layout { grid-template-columns: minmax(0, 1fr); }
+    .te-aside { position: static; }
+}
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    var PV_WIDTH = 640, PV_HEIGHT = 560;
+    var form = document.getElementById('te-form');
+    // one click, one email: lock the button once the form goes out
+    form.addEventListener('submit', function(e) {
+        setTimeout(function() {
+            if (e.defaultPrevented) return;
+            var b = form.querySelector('button[type=submit]');
+            if (b) b.disabled = true;
+        }, 0);
+    });
+    window.addEventListener('pageshow', function(e) {
+        if (!e.persisted) return;
+        var b = form.querySelector('button[type=submit]');
+        if (b) b.disabled = false;
+    });
+    var tpl = document.getElementById('template');
+    var vars = document.getElementById('variables');
+    var subject = document.getElementById('subject');
+    var htmlTa = document.getElementById('html');
+    var pvSubject = document.getElementById('te-pv-subject');
+    var pvHTML = '';        // the email shown in the preview, before scaling
+    var pvFrame = document.getElementById('te-pv-frame');
+    var pvEmpty = document.getElementById('te-pv-empty');
+    var pvError = document.getElementById('te-pv-error');
+    var tplSubject = '';   // subject of the chosen template, rendered with the variables
+    var seq = 0, htmlTimer = null;
+
+    function t(key, fallback) { return window.I18n ? I18n.t(key) : fallback; }
+    function source() { return form.querySelector('input[name=source]:checked').value; }
+
+    // The email is laid out at PV_WIDTH: a narrower column zooms it out
+    // inside the document, so the iframe itself stays a plain block
+    function paintFrame() {
+        pvFrame.classList.toggle('te-off', !pvHTML);
+        pvEmpty.classList.toggle('te-off', !!pvHTML);
+        if (!pvHTML) { pvFrame.srcdoc = ''; return; }
+        var zoom = Math.min(1, pvFrame.clientWidth / PV_WIDTH) || 1;
+        pvFrame.srcdoc = zoom < 1 ? '<style>html{zoom:' + zoom.toFixed(3) + '}</style>' + pvHTML : pvHTML;
+    }
+    var lastWidth = 0;
+    if (window.ResizeObserver) new ResizeObserver(function() {
+        if (pvFrame.clientWidth && pvFrame.clientWidth !== lastWidth) { lastWidth = pvFrame.clientWidth; if (pvHTML) paintFrame(); }
+    }).observe(pvFrame);
+
+    // What will actually be sent as the subject
+    function shownSubject() {
+        var own = subject.value.trim();
+        if (source() === 'html') return own;
+        if (own) return own;
+        return tplSubject ? '[TEST] ' + tplSubject : '';
+    }
+    function showSubject() { pvSubject.textContent = shownSubject() || '\u2014'; }
+
+    function setPlaceholder() {
+        if (source() === 'html') subject.placeholder = t('sub.test_email', 'Test email');
+        else subject.placeholder = tplSubject || t('tte.subject_ph_template', 'Taken from the template');
+    }
+
+    function setPreview(html, err) {
+        pvHTML = html || '';
+        paintFrame();
+        pvError.hidden = !err;
+        pvError.textContent = err || '';
+        showSubject();
+        setPlaceholder();
+    }
+
+    function loadTemplate(fillVars) {
+        var my = ++seq;
+        if (!tpl.value) { tplSubject = ''; if (fillVars) vars.value = ''; setPreview('', ''); return; }
+        var body = new URLSearchParams();
+        body.set('template', tpl.value);
+        if (!fillVars) body.set('variables', vars.value);
+        fetch('/settings/test-email/preview', {
+            method: 'POST', credentials: 'same-origin', body: body
+        }).then(function(r) {
+            var ct = r.headers.get('Content-Type') || '';
+            if (!r.ok || ct.indexOf('application/json') !== 0) {
+                throw new Error(t('tte.preview_failed', 'Could not load the preview. Your session may have expired: reload the page.'));
+            }
+            return r.json();
+        }).then(function(j) {
+            if (my !== seq) return;
+            // The same variables are used by the preview and by the send
+            if (j.variables !== undefined) vars.value = j.variables;
+            tplSubject = j.subject || '';
+            setPreview(j.html, j.error);
+        }).catch(function(e) { if (my === seq) setPreview('', e.message); });
+    }
+
+    function applySource() {
+        var isTpl = source() === 'template';
+        form.querySelectorAll('[data-pane]').forEach(function(el) {
+            el.hidden = el.getAttribute('data-pane') !== (isTpl ? 'template' : 'html');
+        });
+        tpl.required = isTpl;
+        htmlTa.required = !isTpl;
+        subject.required = !isTpl;
+        if (isTpl) { loadTemplate(false); }
+        else { setPreview(htmlTa.value, ''); }
+    }
+
+    form.querySelectorAll('input[name=source]').forEach(function(r) { r.addEventListener('change', applySource); });
+    tpl.addEventListener('change', function() { loadTemplate(true); });
+    document.getElementById('te-refresh').addEventListener('click', function() { loadTemplate(false); });
+    document.getElementById('te-reset-vars').addEventListener('click', function() { loadTemplate(true); });
+    subject.addEventListener('input', showSubject);
+    htmlTa.addEventListener('input', function() {
+        clearTimeout(htmlTimer);
+        htmlTimer = setTimeout(function() { if (source() === 'html') setPreview(htmlTa.value, pvError.textContent); }, 300);
+    });
+    // A language switch re-translates the page: redo what the script set itself
+    document.querySelectorAll('.lang-btn').forEach(function(b) {
+        b.addEventListener('click', function() { setTimeout(setPlaceholder, 0); });
+    });
+    applySource();
+});
+</script>
 {{end}}

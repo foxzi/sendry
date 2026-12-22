@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/mail"
 	"strconv"
 	"strings"
 	"time"
@@ -15,9 +14,8 @@ import (
 )
 
 const (
-	apiMaxRecipientsPerRequest = 1000
+	apiMaxRecipientsPerRequest = repository.MaxRecipientsPerCall
 	apiMaxRecipientsBody       = 5 << 20 // 5 MiB
-	apiMaxEmailLen             = 254
 )
 
 type apiRecipientIn struct {
@@ -34,26 +32,6 @@ type apiAddRecipientsRequest struct {
 type apiInvalidRecipient struct {
 	Email string `json:"email"`
 	Error string `json:"error"`
-}
-
-// validateAPIEmail checks an already normalised address: a bare addr-spec
-// with a domain, no display name, no spaces.
-func validateAPIEmail(email string) string {
-	if email == "" {
-		return "email is empty"
-	}
-	if len(email) > apiMaxEmailLen {
-		return "email is too long"
-	}
-	addr, err := mail.ParseAddress(email)
-	if err != nil || addr.Address != email || addr.Name != "" {
-		return "invalid email address"
-	}
-	at := strings.LastIndexByte(email, '@')
-	if at < 1 || !strings.Contains(email[at+1:], ".") {
-		return "invalid email address"
-	}
-	return ""
 }
 
 // APIListLists handles GET /api/v1/lists
@@ -127,7 +105,7 @@ func (h *Handlers) APIAddRecipients(w http.ResponseWriter, r *http.Request) {
 	byEmail := map[string]repository.RecipientUpsert{}
 	for _, in := range req.Recipients {
 		email := repository.NormalizeEmail(in.Email)
-		if msg := validateAPIEmail(email); msg != "" {
+		if msg := repository.ValidateEmail(email); msg != "" {
 			invalid = append(invalid, apiInvalidRecipient{Email: in.Email, Error: msg})
 			continue
 		}

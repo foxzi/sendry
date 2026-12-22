@@ -23,6 +23,16 @@ func NewJobRepository(db *sql.DB) *JobRepository {
 
 // Create creates a new send job
 func (r *JobRepository) Create(job *models.SendJob) error {
+	return insertJob(r.db, job)
+}
+
+// execer is what a statement runs on: the database or a transaction.
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+func insertJob(db execer, job *models.SendJob) error {
 	job.ID = uuid.New().String()
 	if job.Status == "" {
 		job.Status = "draft"
@@ -30,12 +40,12 @@ func (r *JobRepository) Create(job *models.SendJob) error {
 	job.CreatedAt = time.Now()
 	job.UpdatedAt = job.CreatedAt
 
-	_, err := r.db.Exec(`
+	_, err := db.Exec(`
 		INSERT INTO send_jobs (id, campaign_id, recipient_list_id, status, scheduled_at, servers, strategy, stats, dry_run, dry_run_limit, track_opens, segment,
-			ab_test_percent, ab_metric, ab_manual, ab_wait_minutes, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			ab_test_percent, ab_metric, ab_manual, ab_wait_minutes, mcp_user_id, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		job.ID, job.CampaignID, job.RecipientListID, job.Status, job.ScheduledAt, job.Servers, job.Strategy, job.Stats, job.DryRun, job.DryRunLimit, job.TrackOpens, job.Segment,
-		job.AB.TestPercent, job.AB.Metric, job.AB.Manual, job.AB.WaitMinutes, job.CreatedAt, job.UpdatedAt,
+		job.AB.TestPercent, job.AB.Metric, job.AB.Manual, job.AB.WaitMinutes, job.MCPUserID, job.CreatedAt, job.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create job: %w", err)
@@ -54,14 +64,14 @@ func (r *JobRepository) GetByID(id string) (*models.SendJob, error) {
 		SELECT j.id, j.campaign_id, c.name, j.recipient_list_id, rl.name, j.status,
 			j.scheduled_at, j.started_at, j.completed_at, j.servers, j.strategy, j.stats,
 			COALESCE(j.dry_run, 0), COALESCE(j.dry_run_limit, 0), j.created_at, j.updated_at,
-			COALESCE(j.skipped_unsubscribed, 0), COALESCE(j.segment, ''), `+abColumns+`
+			COALESCE(j.skipped_unsubscribed, 0), COALESCE(j.segment, ''), COALESCE(j.track_opens, 0), COALESCE(j.mcp_user_id, ''), `+abColumns+`
 		FROM send_jobs j
 		LEFT JOIN campaigns c ON j.campaign_id = c.id
 		LEFT JOIN recipient_lists rl ON j.recipient_list_id = rl.id
 		WHERE j.id = ?`, id,
 	).Scan(append([]any{&job.ID, &job.CampaignID, &campaignName, &job.RecipientListID, &listName, &job.Status,
 		&scheduledAt, &startedAt, &completedAt, &job.Servers, &job.Strategy, &job.Stats,
-		&job.DryRun, &job.DryRunLimit, &job.CreatedAt, &job.UpdatedAt, &job.SkippedUnsubscribed, &job.Segment},
+		&job.DryRun, &job.DryRunLimit, &job.CreatedAt, &job.UpdatedAt, &job.SkippedUnsubscribed, &job.Segment, &job.TrackOpens, &job.MCPUserID},
 		ab.dest()...)...)
 
 	if err == sql.ErrNoRows {
@@ -89,6 +99,13 @@ func (r *JobRepository) GetByID(id string) (*models.SendJob, error) {
 	job.AB = ab.test()
 
 	return job, nil
+}
+
+// CountByCampaign returns how many jobs the campaign was launched as.
+func (r *JobRepository) CountByCampaign(campaignID string) (int, error) {
+	var n int
+	err := r.db.QueryRow("SELECT COUNT(*) FROM send_jobs WHERE campaign_id = ?", campaignID).Scan(&n)
+	return n, err
 }
 
 // List returns jobs with optional filtering
@@ -189,6 +206,10 @@ func (r *JobRepository) List(filter models.JobListFilter) ([]models.SendJob, int
 
 // UpdateStatus updates job status
 func (r *JobRepository) UpdateStatus(id, status string) error {
+	return setJobStatus(r.db, id, status)
+}
+
+func setJobStatus(db execer, id, status string) error {
 	now := time.Now()
 	var startedAt, completedAt *time.Time
 
@@ -199,7 +220,7 @@ func (r *JobRepository) UpdateStatus(id, status string) error {
 		completedAt = &now
 	}
 
-	_, err := r.db.Exec(`
+	_, err := db.Exec(`
 		UPDATE send_jobs SET status = ?, started_at = COALESCE(started_at, ?), completed_at = ?, updated_at = ?
 		WHERE id = ?`,
 		status, startedAt, completedAt, now, id,
@@ -227,6 +248,19 @@ func (r *JobRepository) RetryFailedItems(jobID string) (int64, error) {
 	}
 	defer tx.Rollback()
 
+	n, err := resetFailedItems(tx, jobID, false)
+	if err != nil {
+		return 0, err
+	}
+	return n, tx.Commit()
+}
+
+// resetFailedItems is the reset of RetryFailedItems inside a transaction. With
+// keepFrozen the frozen campaign settings and templates stay as they are.
+func resetFailedItems(tx execer, jobID string, keepFrozen bool) (int64, error) {
+	if keepFrozen {
+		return resetFailedItemStatus(tx, jobID)
+	}
 	if _, err := tx.Exec(`
 		DELETE FROM job_variant_snapshots
 		WHERE job_id = ? AND NOT EXISTS (
@@ -237,6 +271,24 @@ func (r *JobRepository) RetryFailedItems(jobID string) (int64, error) {
 	); err != nil {
 		return 0, fmt.Errorf("failed to drop unused frozen templates: %w", err)
 	}
+	// Likewise the frozen campaign settings: while nothing of the job reached
+	// the MTA, the retry takes the fixed sender, variables and subjects. A job
+	// that has delivered mail keeps them.
+	if _, err := tx.Exec(`
+		DELETE FROM job_campaign_settings
+		WHERE job_id = ? AND NOT EXISTS (
+			SELECT 1 FROM send_job_items i
+			WHERE i.job_id = job_campaign_settings.job_id
+				AND (i.status IN (?, ?) OR COALESCE(i.sendry_msg_id, '') != ''))`,
+		jobID, models.JobItemStatusQueued, models.JobItemStatusSent,
+	); err != nil {
+		return 0, fmt.Errorf("failed to drop unused frozen campaign settings: %w", err)
+	}
+	return resetFailedItemStatus(tx, jobID)
+}
+
+// resetFailedItemStatus puts the failed items of a job back to pending.
+func resetFailedItemStatus(tx execer, jobID string) (int64, error) {
 	res, err := tx.Exec(`
 		UPDATE send_job_items SET status = ?, error = NULL, sendry_msg_id = NULL, queued_at = NULL, sent_at = NULL
 		WHERE job_id = ? AND status = ?`,
@@ -245,11 +297,7 @@ func (r *JobRepository) RetryFailedItems(jobID string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, err
-	}
-	return n, tx.Commit()
+	return res.RowsAffected()
 }
 
 // CreateItems creates multiple job items in a batch. Items are pending unless
@@ -336,10 +384,32 @@ func (r *JobRepository) RescheduleJob(id, listID, segment, servers, strategy str
 	if _, err := tx.Exec("DELETE FROM send_job_items WHERE job_id = ?", id); err != nil {
 		return err
 	}
+	// A launch approved through MCP is frozen when it is stored; a person who
+	// reschedules it in the panel decides again with the current campaign
+	// and templates, so the freeze goes (panel-made scheduled jobs have none).
+	if err := dropJobFreeze(tx, id); err != nil {
+		return err
+	}
 	if err := insertItems(tx, items); err != nil {
 		return err
 	}
+	if status == "running" {
+		if err := freezeJobSettings(tx, id); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
+}
+
+// dropJobFreeze removes the frozen campaign settings and variant templates of
+// a job that has not sent anything.
+func dropJobFreeze(tx execer, id string) error {
+	for _, q := range []string{`DELETE FROM job_campaign_settings WHERE job_id = ?`, `DELETE FROM job_variant_snapshots WHERE job_id = ?`} {
+		if _, err := tx.Exec(q, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SetScheduledTrackOpens updates the open tracking snapshot of the scheduled
@@ -348,7 +418,8 @@ func (r *JobRepository) RescheduleJob(id, listID, segment, servers, strategy str
 func (r *JobRepository) SetScheduledTrackOpens(campaignID string, trackOpens bool) error {
 	_, err := r.db.Exec(`
 		UPDATE send_jobs SET track_opens = ?, updated_at = ?
-		WHERE campaign_id = ? AND status = 'scheduled'`,
+		WHERE campaign_id = ? AND status = 'scheduled'
+			AND NOT EXISTS (SELECT 1 FROM job_campaign_settings s WHERE s.job_id = send_jobs.id)`,
 		trackOpens, time.Now(), campaignID)
 	return err
 }
@@ -356,16 +427,27 @@ func (r *JobRepository) SetScheduledTrackOpens(campaignID string, trackOpens boo
 // StartDueJob starts a scheduled job whose time has come; false when it is
 // not due (rescheduled meanwhile) or no longer scheduled (cancelled).
 func (r *JobRepository) StartDueJob(id string) (bool, error) {
+	tx, err := r.db.Begin() // takes the write lock (_txlock=immediate)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
 	now := time.Now()
-	res, err := r.db.Exec(`
+	res, err := tx.Exec(`
 		UPDATE send_jobs SET status = 'running', started_at = COALESCE(started_at, ?), updated_at = ?
 		WHERE id = ? AND status = 'scheduled' AND scheduled_at <= datetime('now')`,
 		now, now, id)
 	if err != nil {
 		return false, err
 	}
-	n, _ := res.RowsAffected()
-	return n > 0, nil
+	if n, _ := res.RowsAffected(); n == 0 {
+		return false, nil
+	}
+	// the campaign settings are frozen the moment the job starts
+	if err := freezeJobSettings(tx, id); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }
 
 // ListItems returns job items with filtering.
@@ -886,6 +968,13 @@ var ErrABDecided = errors.New("the A/B test winner has already been picked")
 // how many items were released. Picking twice is ErrABDecided: the guarded
 // update takes the write lock, so the timer and a person cannot both win.
 func (r *JobRepository) ReleaseABHeld(jobID, winnerID string) (int64, error) {
+	return r.ReleaseABHeldExpecting(jobID, winnerID, -1)
+}
+
+// ReleaseABHeldExpecting is ReleaseABHeld that, with expectedHeld >= 0,
+// releases only if the job has exactly that many held items, counted in the
+// same transaction; another number is *CountMismatchError and nothing changes.
+func (r *JobRepository) ReleaseABHeldExpecting(jobID, winnerID string, expectedHeld int) (int64, error) {
 	tx, err := r.db.Begin()
 	if err != nil {
 		return 0, err
@@ -894,12 +983,37 @@ func (r *JobRepository) ReleaseABHeld(jobID, winnerID string) (int64, error) {
 
 	now := time.Now()
 	res, err := tx.Exec(`UPDATE send_jobs SET ab_winner_id = ?, ab_decided_at = ?, updated_at = ?
-		WHERE id = ? AND ab_test_percent > 0 AND COALESCE(ab_winner_id, '') = ''`, winnerID, now, now, jobID)
+		WHERE id = ? AND ab_test_percent > 0 AND COALESCE(ab_winner_id, '') = '' AND status IN ('running', 'paused')`, winnerID, now, now, jobID)
 	if err != nil {
 		return 0, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
+		// why: a job that is not active, or one whose winner is picked
+		var status string
+		err := tx.QueryRow(`SELECT status FROM send_jobs WHERE id = ?`, jobID).Scan(&status)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrJobNotFound
+		}
+		if err != nil {
+			return 0, err
+		}
+		var decided bool
+		if err := tx.QueryRow(`SELECT COALESCE(ab_winner_id, '') != '' OR ab_test_percent = 0 FROM send_jobs WHERE id = ?`, jobID).Scan(&decided); err != nil {
+			return 0, err
+		}
+		if !decided && status != "running" && status != "paused" {
+			return 0, &JobStatusError{Status: status}
+		}
 		return 0, ErrABDecided
+	}
+	if expectedHeld >= 0 {
+		held, err := countItems(tx, jobID, models.JobItemStatusHeld)
+		if err != nil {
+			return 0, err
+		}
+		if held != expectedHeld {
+			return 0, &CountMismatchError{Expected: expectedHeld, Actual: held}
+		}
 	}
 	res, err = tx.Exec(`UPDATE send_job_items SET variant_id = ?, status = ?
 		WHERE job_id = ? AND status = ?`, winnerID, models.JobItemStatusPending, jobID, models.JobItemStatusHeld)

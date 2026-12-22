@@ -17,6 +17,10 @@ type Campaign struct {
 	AddUTM      bool      `json:"add_utm"` // append utm_* and sc/sr/sl to tracked links
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+
+	// MCPCreatedBy is the user whose MCP token created the campaign ("" for
+	// the panel). Only written on create; the queries do not read it.
+	MCPCreatedBy string `json:"-"`
 }
 
 // CampaignVariant represents a template variant for A/B testing

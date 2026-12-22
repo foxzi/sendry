@@ -3,10 +3,8 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -81,7 +79,7 @@ func (h *Handlers) TemplateView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	skeleton, _ := json.MarshalIndent(buildSampleData(t.HTML+" "+t.Subject+" "+t.Preheader), "", "  ")
+	skeleton, _ := json.MarshalIndent(emailtpl.BuildSampleData(t.HTML+" "+t.Subject+" "+t.Preheader), "", "  ")
 	data := map[string]any{
 		"Title":          t.Name,
 		"Active":         "templates",
@@ -396,7 +394,7 @@ func (h *Handlers) TemplateImport(w http.ResponseWriter, r *http.Request) {
 
 	h.logger.Info("template imported", "id", t.ID, "name", t.Name, "user", user["Email"].(string))
 	h.settings.LogAction(r, middleware.GetUserID(r), user["Email"].(string),
-		"create", "template", t.ID, `{"name":"`+t.Name+`","source":"import"}`)
+		"create", "template", t.ID, auditJSON(map[string]any{"name": t.Name, "source": "import"}))
 	http.Redirect(w, r, "/templates/"+t.ID, http.StatusSeeOther)
 }
 
@@ -423,7 +421,7 @@ func (h *Handlers) TemplateTestPage(w http.ResponseWriter, r *http.Request) {
 		h.logger.Error("list user smtp", "error", err)
 	}
 
-	sampleJSON, _ := json.MarshalIndent(buildSampleData(t.HTML+" "+t.Subject+" "+t.Preheader), "", "  ")
+	sampleJSON := templateSampleJSON(t)
 
 	data := map[string]any{
 		"Title":      "Send Test Email - " + t.Name,
@@ -432,7 +430,7 @@ func (h *Handlers) TemplateTestPage(w http.ResponseWriter, r *http.Request) {
 		"Template":   t,
 		"Servers":    servers,
 		"UserSMTP":   userSMTP,
-		"SampleJSON": string(sampleJSON),
+		"SampleJSON": sampleJSON,
 	}
 
 	h.render(w, "template_test", data)
@@ -487,24 +485,11 @@ func (h *Handlers) TemplateTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	globalVars, err := h.settings.GetGlobalVariablesMap()
-	if err != nil {
-		h.logger.Error("failed to get global variables", "error", err)
-	}
-	data := make(map[string]any, len(globalVars)+len(sampleData))
-	for k, v := range globalVars {
-		data[k] = v
-	}
-	for k, v := range sampleData {
-		data[k] = v
-	}
-
-	subject, html, text, err := renderTestEmail(t, data)
+	subject, html, text, err := h.renderTemplateEmail(t, sampleData)
 	if err != nil {
 		h.error(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
-	html = makeAbsoluteURLs(html, h.cfg.Server.PublicURL, h.cfg.Server.PublicUploadURL)
 
 	req := &sendry.SendRequest{
 		From:    from,
@@ -547,7 +532,7 @@ func (h *Handlers) testSendViaSMTP(w http.ResponseWriter, r *http.Request, t *mo
 		return
 	}
 
-	subject, html, _, err := renderTestEmail(t, sampleData)
+	subject, html, _, err := emailtpl.RenderParts(t.Subject, t.Preheader, t.HTML, t.Text, sampleData)
 	if err != nil {
 		h.error(w, r, http.StatusBadRequest, err.Error())
 		return
@@ -590,259 +575,6 @@ func (h *Handlers) testSendViaSMTP(w http.ResponseWriter, r *http.Request, t *mo
 	http.Redirect(w, r, "/templates/"+t.ID+"?test_sent=1", http.StatusSeeOther)
 }
 
-func renderTestEmail(t *models.Template, data map[string]any) (subject, html, text string, err error) {
-	if subject, err = emailtpl.RenderText("subject", t.Subject, data); err != nil {
-		return "", "", "", fmt.Errorf("render subject: %w", err)
-	}
-	if html, err = emailtpl.RenderHTML("body", t.HTML, data); err != nil {
-		return "", "", "", fmt.Errorf("render HTML: %w", err)
-	}
-	preheader, err := emailtpl.RenderText("preheader", t.Preheader, data)
-	if err != nil {
-		return "", "", "", fmt.Errorf("render preheader: %w", err)
-	}
-	if text, err = emailtpl.RenderText("text", t.Text, data); err != nil {
-		return "", "", "", fmt.Errorf("render text: %w", err)
-	}
-	return subject, emailtpl.InsertPreheader(html, preheader), text, nil
-}
-
-func buildSampleData(body string) map[string]any {
-	out := map[string]any{}
-	collectIntoMap(body, out)
-	return out
-}
-
-const (
-	identPat     = `[A-Za-z_][A-Za-z0-9_]*`
-	identPathPat = identPat + `(?:\.` + identPat + `)*`
-)
-
-var (
-	templateIfRE  = regexp.MustCompile(`\{\{\s*if\s+\.?(` + identPathPat + `)\s*\}\}`)
-	templateVarRE = regexp.MustCompile(`\{\{\s*\.?(` + identPathPat + `)\s*\}\}`)
-)
-
-var templateReservedKeywords = map[string]bool{
-	"end": true, "else": true, "with": true, "range": true,
-	"if": true, "block": true, "define": true, "template": true,
-}
-
-func setNestedKey(out map[string]any, path string, value any) {
-	parts := strings.Split(path, ".")
-	cur := out
-	for i, p := range parts {
-		if i == len(parts)-1 {
-			if _, exists := cur[p]; !exists {
-				cur[p] = value
-			}
-			return
-		}
-		if _, isList := cur[p].([]any); isList {
-			return
-		}
-		next, ok := cur[p].(map[string]any)
-		if !ok {
-			next = map[string]any{}
-			cur[p] = next
-		}
-		cur = next
-	}
-}
-
-func collectIntoMap(body string, out map[string]any) {
-	stripped := stripTopLevelRanges(body, out)
-	for _, m := range templateIfRE.FindAllStringSubmatch(stripped, -1) {
-		name := m[1]
-		if templateReservedKeywords[name] {
-			continue
-		}
-		setNestedKey(out, name, sampleValueFor(lastSegment(name)))
-	}
-	for _, m := range templateVarRE.FindAllStringSubmatch(stripped, -1) {
-		name := m[1]
-		if templateReservedKeywords[name] {
-			continue
-		}
-		setNestedKey(out, name, sampleValueFor(lastSegment(name)))
-	}
-}
-
-func stripTopLevelRanges(body string, out map[string]any) string {
-	var sb strings.Builder
-	i := 0
-	for i < len(body) {
-		idx := strings.Index(body[i:], "{{")
-		if idx < 0 {
-			sb.WriteString(body[i:])
-			break
-		}
-		idx += i
-		sb.WriteString(body[i:idx])
-		end := strings.Index(body[idx:], "}}")
-		if end < 0 {
-			sb.WriteString(body[idx:])
-			break
-		}
-		end += idx + 2
-		action := body[idx:end]
-		rmatch := topRangeStart.FindStringSubmatch(action)
-		if rmatch == nil {
-			sb.WriteString(action)
-			i = end
-			continue
-		}
-		elemVar := rmatch[2]
-		if elemVar == "" {
-			elemVar = rmatch[1]
-		}
-		listName := rmatch[3]
-		bodyStart := end
-		bodyEnd, blockEnd := findMatchingEnd(body, bodyStart)
-		if bodyEnd < 0 {
-			sb.WriteString(action)
-			i = end
-			continue
-		}
-		inner := body[bodyStart:bodyEnd]
-		element := map[string]any{}
-		if elemVar != "" {
-			collectIntoMap(rewriteRangeVar(inner, elemVar), element)
-			collectVarFields(inner, elemVar, element)
-		} else {
-			collectIntoMap(inner, element)
-		}
-		if len(element) == 0 && elemVar != "" && usesBareVar(inner, elemVar) {
-			setNestedKey(out, listName, []any{sampleValueFor(lastSegment(listName))})
-		} else {
-			setNestedKey(out, listName, []any{element})
-		}
-		i = blockEnd
-	}
-	return sb.String()
-}
-
-var topRangeStart = regexp.MustCompile(`^\{\{\s*range\s+(?:\$(` + identPat + `)\s*(?:,\s*\$(` + identPat + `)\s*)?:=\s*)?\.?(` + identPathPat + `)\s*\}\}$`)
-
-var (
-	templateActionRE  = regexp.MustCompile(`\{\{[\s\S]*?\}\}`)
-	templateKeywordRE = regexp.MustCompile(`^\{\{-?\s*([a-z]+)\b`)
-	templateVarDotRE  = regexp.MustCompile(`\$(` + identPat + `)\.`)
-	templateVarRefRE  = regexp.MustCompile(`\$(` + identPat + `)\.(` + identPathPat + `)`)
-	templateBareVarRE = regexp.MustCompile(`\{\{\s*\$(` + identPat + `)\s*\}\}`)
-)
-
-func rewriteRangeVar(body, name string) string {
-	var rebinds []bool
-	return templateActionRE.ReplaceAllStringFunc(body, func(action string) string {
-		out := action
-		if !slices.Contains(rebinds, true) {
-			out = templateVarDotRE.ReplaceAllStringFunc(action, func(ref string) string {
-				if ref[1:len(ref)-1] == name {
-					return "."
-				}
-				return ref
-			})
-		}
-		var kw string
-		if m := templateKeywordRE.FindStringSubmatch(action); m != nil {
-			kw = m[1]
-		}
-		switch kw {
-		case "range", "with":
-			rebinds = append(rebinds, true)
-		case "if", "block", "define":
-			rebinds = append(rebinds, false)
-		case "end":
-			if len(rebinds) > 0 {
-				rebinds = rebinds[:len(rebinds)-1]
-			}
-		}
-		return out
-	})
-}
-
-func collectVarFields(body, name string, out map[string]any) {
-	for _, action := range templateActionRE.FindAllString(body, -1) {
-		for _, m := range templateVarRefRE.FindAllStringSubmatch(action, -1) {
-			if m[1] == name {
-				setNestedKey(out, m[2], sampleValueFor(lastSegment(m[2])))
-			}
-		}
-	}
-}
-
-func usesBareVar(body, name string) bool {
-	for _, m := range templateBareVarRE.FindAllStringSubmatch(body, -1) {
-		if m[1] == name {
-			return true
-		}
-	}
-	return false
-}
-
-var (
-	blockOpenRE  = regexp.MustCompile(`\{\{\s*(range|if|with|block|define)\b[^}]*\}\}`)
-	blockCloseRE = regexp.MustCompile(`\{\{\s*end\s*\}\}`)
-)
-
-func findMatchingEnd(body string, start int) (int, int) {
-	depth := 1
-	pos := start
-	for pos < len(body) {
-		nextOpen := blockOpenRE.FindStringIndex(body[pos:])
-		nextClose := blockCloseRE.FindStringIndex(body[pos:])
-		if nextClose == nil {
-			return -1, -1
-		}
-		if nextOpen != nil && nextOpen[0] < nextClose[0] {
-			depth++
-			pos += nextOpen[1]
-			continue
-		}
-		depth--
-		if depth == 0 {
-			return pos + nextClose[0], pos + nextClose[1]
-		}
-		pos += nextClose[1]
-	}
-	return -1, -1
-}
-
-func lastSegment(path string) string {
-	if i := strings.LastIndex(path, "."); i >= 0 {
-		return path[i+1:]
-	}
-	return path
-}
-
-func sampleValueFor(name string) string {
-	low := strings.ToLower(name)
-	switch {
-	case strings.Contains(low, "email"):
-		return "user@example.com"
-	case strings.Contains(low, "url") || strings.Contains(low, "link"):
-		return "https://example.com"
-	case strings.Contains(low, "phone"):
-		return "+7 999 123-45-67"
-	case strings.Contains(low, "year"):
-		return "2026"
-	case strings.Contains(low, "date"):
-		return "2026-01-01"
-	case strings.Contains(low, "price") || strings.Contains(low, "amount") || strings.Contains(low, "total") || strings.Contains(low, "sum"):
-		return "100"
-	case strings.Contains(low, "percent"):
-		return "10%"
-	case strings.Contains(low, "quantity") || strings.Contains(low, "count"):
-		return "1"
-	case strings.Contains(low, "number") || strings.HasSuffix(low, "id"):
-		return "12345"
-	case strings.Contains(low, "name"):
-		return "Sample " + name
-	}
-	return "Sample " + name
-}
-
 var identifierRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func sanitizeIdentifier(s string) string {
@@ -851,4 +583,33 @@ func sanitizeIdentifier(s string) string {
 		return ""
 	}
 	return s
+}
+
+// templateSampleJSON is the pretty JSON of sample values for every variable
+// the template uses: the starting point of a test send.
+func templateSampleJSON(t *models.Template) string {
+	b, _ := json.MarshalIndent(emailtpl.BuildSampleData(t.HTML+" "+t.Subject+" "+t.Preheader), "", "  ")
+	return string(b)
+}
+
+// renderTemplateEmail renders a template for a test send: global variables
+// under sampleData, links made absolute. Used by the per-template test and
+// the admin "Send test email" page.
+func (h *Handlers) renderTemplateEmail(t *models.Template, sampleData map[string]any) (subject, html, text string, err error) {
+	globalVars, gerr := h.settings.GetGlobalVariablesMap()
+	if gerr != nil {
+		h.logger.Error("failed to get global variables", "error", gerr)
+	}
+	data := make(map[string]any, len(globalVars)+len(sampleData))
+	for k, v := range globalVars {
+		data[k] = v
+	}
+	for k, v := range sampleData {
+		data[k] = v
+	}
+	subject, html, text, err = emailtpl.RenderParts(t.Subject, t.Preheader, t.HTML, t.Text, data)
+	if err != nil {
+		return "", "", "", err
+	}
+	return subject, makeAbsoluteURLs(html, h.cfg.Server.PublicURL, h.cfg.Server.PublicUploadURL), text, nil
 }

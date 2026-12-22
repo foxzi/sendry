@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/mail"
+	"strings"
 	"time"
 
 	"github.com/foxzi/sendry/internal/web/models"
@@ -537,4 +539,39 @@ func FromJSON(s string) []string {
 	var arr []string
 	json.Unmarshal([]byte(s), &arr)
 	return arr
+}
+
+// SenderDomain is the lowercase domain of a From address, with or without a
+// display name; "" when it has none.
+func SenderDomain(from string) string {
+	if a, err := mail.ParseAddress(from); err == nil {
+		from = a.Address
+	}
+	parts := strings.Split(strings.TrimSpace(from), "@")
+	if len(parts) != 2 {
+		return ""
+	}
+	return strings.ToLower(parts[1])
+}
+
+// RecordTest stores a pending test send: a test email sent from the panel
+// (or through MCP) counts in the statistics like any other email from the
+// server, and the worker follows its delivery status on the MTA. The caller
+// decides what a failure to record means: the email may still go out.
+func (r *SendRepository) RecordTest(from string, to []string, subject, templateID, serverName, clientIP string) (*models.Send, error) {
+	send := &models.Send{
+		Kind:         models.SendKindTest,
+		FromAddress:  from,
+		ToAddresses:  ToJSON(to),
+		Subject:      subject,
+		TemplateID:   templateID,
+		SenderDomain: SenderDomain(from),
+		ServerName:   serverName,
+		Status:       models.SendStatusPending,
+		ClientIP:     clientIP,
+	}
+	if err := r.Create(send); err != nil {
+		return nil, err
+	}
+	return send, nil
 }

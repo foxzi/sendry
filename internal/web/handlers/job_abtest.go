@@ -88,59 +88,30 @@ func (h *Handlers) jobABView(job *models.SendJob, stats models.JobStats) *JobABV
 func (h *Handlers) JobABWinner(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	job, err := h.jobs.GetByID(id)
+	res, err := repository.PickABWinner(h.jobs, h.tracking, id, r.FormValue("variant_id"), -1)
 	if err != nil {
-		h.logger.Error("failed to get job", "error", err)
-		h.error(w, r, http.StatusInternalServerError, "Failed to load job")
-		return
-	}
-	if job == nil {
-		h.error(w, r, http.StatusNotFound, "Job not found")
-		return
-	}
-	if !job.AB.Enabled() {
-		h.error(w, r, http.StatusBadRequest, "The run has no A/B test")
-		return
-	}
-	if job.Status != "running" && job.Status != "paused" {
-		h.error(w, r, http.StatusBadRequest, "The winner can be sent only while the run is active, status: "+job.Status)
-		return
-	}
-
-	// the version must be one of the test: a variant of the campaign added
-	// later was never compared
-	variantID := r.FormValue("variant_id")
-	results, err := h.tracking.ABResults(id)
-	if err != nil {
-		h.logger.Error("failed to count A/B test results", "job_id", id, "error", err)
-		h.error(w, r, http.StatusInternalServerError, "Failed to load the A/B test")
-		return
-	}
-	var picked *models.ABVariantResult
-	for i := range results {
-		if results[i].VariantID == variantID {
-			picked = &results[i]
+		var se *repository.JobStatusError
+		switch {
+		case errors.Is(err, repository.ErrJobNotFound):
+			h.error(w, r, http.StatusNotFound, "Job not found")
+		case errors.Is(err, repository.ErrNoABTest):
+			h.error(w, r, http.StatusBadRequest, "The run has no A/B test")
+		case errors.As(err, &se):
+			h.error(w, r, http.StatusBadRequest, "The winner can be sent only while the run is active, status: "+se.Status)
+		case errors.Is(err, repository.ErrNotInABTest):
+			h.error(w, r, http.StatusBadRequest, "The version is not part of the A/B test")
+		case errors.Is(err, repository.ErrABDecided):
+			h.error(w, r, http.StatusConflict, "The winner has already been sent")
+		default:
+			h.logger.Error("failed to send the A/B test winner", "job_id", id, "error", err)
+			h.error(w, r, http.StatusInternalServerError, "Failed to send the winner")
 		}
-	}
-	if picked == nil {
-		h.error(w, r, http.StatusBadRequest, "The version is not part of the A/B test")
-		return
-	}
-
-	n, err := h.jobs.ReleaseABHeld(id, variantID)
-	if errors.Is(err, repository.ErrABDecided) {
-		h.error(w, r, http.StatusConflict, "The winner has already been sent")
-		return
-	}
-	if err != nil {
-		h.logger.Error("failed to send the A/B test winner", "job_id", id, "error", err)
-		h.error(w, r, http.StatusInternalServerError, "Failed to send the winner")
 		return
 	}
 
 	h.settings.LogAction(r, middleware.GetUserID(r), middleware.GetUserEmail(r),
-		"ab_winner", "campaign", job.CampaignID, auditJSON(map[string]any{
-			"job_id": id, "variant": picked.VariantName, "recipients": n,
+		"ab_winner", "campaign", res.Job.CampaignID, auditJSON(map[string]any{
+			"job_id": id, "variant": res.VariantName, "recipients": res.Released,
 		}))
-	http.Redirect(w, r, "/jobs/"+id+"?ab_sent="+strconv.FormatInt(n, 10), http.StatusSeeOther)
+	http.Redirect(w, r, "/jobs/"+id+"?ab_sent="+strconv.FormatInt(res.Released, 10), http.StatusSeeOther)
 }

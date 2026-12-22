@@ -31,6 +31,9 @@ type SendJob struct {
 	// Segment is the JSON of the conditions the list was narrowed with when
 	// the items were built (models.Segment); "" for the whole list
 	Segment string `json:"segment,omitempty"`
+	// MCPUserID is the user whose MCP token launched the job; "" for a launch
+	// from the panel. The MCP pilot limit counts these.
+	MCPUserID string `json:"-"`
 	// AB is the A/B test of the launch; AB.Enabled() false without one
 	AB        ABTest    `json:"ab"`
 	CreatedAt time.Time `json:"created_at"`
@@ -153,4 +156,45 @@ type JobVariantTemplate struct {
 	Preheader       string
 	HTML            string // numbered (data-sl), not rendered
 	Text            string
+}
+
+// JobCampaignSettings is what a job takes from the campaign when it sends its
+// first email and keeps for all its mail: edits of the campaign afterwards do
+// not change a launch in progress. Written once per job.
+type JobCampaignSettings struct {
+	CampaignID  string `json:"campaign_id"`
+	Name        string `json:"name"` // utm_campaign
+	FromEmail   string `json:"from_email"`
+	FromName    string `json:"from_name"`
+	ReplyTo     string `json:"reply_to"`
+	Variables   string `json:"variables"` // JSON object
+	TrackOpens  bool   `json:"track_opens"`
+	TrackClicks bool   `json:"track_clicks"`
+	AddUTM      bool   `json:"add_utm"`
+	// SubjectOverrides is the subject override of each variant, by variant id
+	SubjectOverrides map[string]string `json:"subject_overrides"`
+	// GlobalVariables are the panel's global variables (with current_year) as
+	// they were at the freeze; nil in a snapshot that did not store them
+	GlobalVariables map[string]string `json:"global_variables,omitempty"`
+}
+
+// NewJobCampaignSettings takes the settings of a campaign and its variants as they are now.
+func NewJobCampaignSettings(c *Campaign, variants []CampaignVariant) *JobCampaignSettings {
+	s := &JobCampaignSettings{
+		CampaignID: c.ID, Name: c.Name, FromEmail: c.FromEmail, FromName: c.FromName, ReplyTo: c.ReplyTo,
+		Variables: c.Variables, TrackOpens: c.TrackOpens, TrackClicks: c.TrackClicks, AddUTM: c.AddUTM,
+		SubjectOverrides: map[string]string{},
+	}
+	for _, v := range variants {
+		s.SubjectOverrides[v.ID] = v.SubjectOverride
+	}
+	return s
+}
+
+// Campaign returns the campaign as the job froze it.
+func (s *JobCampaignSettings) Campaign() *Campaign {
+	return &Campaign{
+		ID: s.CampaignID, Name: s.Name, FromEmail: s.FromEmail, FromName: s.FromName, ReplyTo: s.ReplyTo,
+		Variables: s.Variables, TrackOpens: s.TrackOpens, TrackClicks: s.TrackClicks, AddUTM: s.AddUTM,
+	}
 }
