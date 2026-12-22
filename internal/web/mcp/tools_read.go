@@ -21,14 +21,21 @@ const (
 )
 
 func (s *Server) tools() []tool {
-	return append([]tool{
+	out := []tool{
 		{name: "list_campaigns", perm: models.MCPPermRead, add: s.addListCampaigns},
 		{name: "list_jobs", perm: models.MCPPermRead, add: s.addListJobs},
 		{name: "get_campaign", perm: models.MCPPermRead, add: s.addGetCampaign},
 		{name: "get_job", perm: models.MCPPermRead, add: s.addGetJob},
 		{name: "list_templates", perm: models.MCPPermRead, add: s.addListTemplates},
 		{name: "get_template", perm: models.MCPPermRead, add: s.addGetTemplate},
-	}, append(s.infraTools(), append(s.templateTools(), append(s.recipientTools(), append(s.campaignTools(), append(s.sendTestTools(), append(s.jobTools(), s.launchTools()...)...)...)...)...)...)...)
+	}
+	for _, group := range [][]tool{
+		s.infraTools(), s.templateTools(), s.recipientTools(), s.campaignTools(), s.sendTestTools(),
+		s.jobTools(), s.launchTools(), s.deleteTools(), s.infraWriteTools(), s.adminReadTools(),
+	} {
+		out = append(out, group...)
+	}
+	return out
 }
 
 func clampLimit(n int) int {
@@ -272,7 +279,9 @@ func (s *Server) addGetJob(srv *sdk.Server, auth *models.MCPAuth) {
 	})
 }
 
-var emailRe = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
+// emailRe finds addresses to hide: letters and digits of any script (IDN, SMTPUTF8 local parts),
+// and hosts with or without a dot (user@localhost, user@mailhost).
+var emailRe = regexp.MustCompile(`[\p{L}\p{N}._%+\-]+@[\p{L}\p{N}\-]+(?:\.[\p{L}\p{N}\-]+)*`)
 
 // cleanError shortens an error from a remote server and, without the pii
 // group, hides the addresses in it.

@@ -216,7 +216,11 @@ func (r *RecipientRepository) UpsertRecipientsMarked(listID string, items []Reci
 		return nil, err
 	}
 	defer tx.Rollback()
+	var startSeq int64
 	if markMCP {
+		if startSeq, err = changeSeq(tx, "recipient_lists", listID); err != nil {
+			return nil, err
+		}
 		if err := markMCPChanged(tx, listID); err != nil {
 			return nil, err
 		}
@@ -288,6 +292,11 @@ func (r *RecipientRepository) UpsertRecipientsMarked(listID string, items []Reci
 				return nil, fmt.Errorf("failed to update a recipient: %w", err)
 			}
 			res.Updated++
+		}
+	}
+	if markMCP {
+		if err := addMCPSeen(tx, "recipient_lists", listID, startSeq); err != nil {
+			return nil, err
 		}
 	}
 	if err := tx.Commit(); err != nil {

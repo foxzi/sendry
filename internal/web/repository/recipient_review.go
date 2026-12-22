@@ -32,6 +32,23 @@ func markMCPChanged(q execer, listID string) error {
 	return err
 }
 
+// changeSeq reads the change counter of a list (bumped by triggers on every
+// write to the list or its recipients, from any path).
+func changeSeq(q execer, table, id string) (int64, error) {
+	var n int64
+	err := q.QueryRow("SELECT change_seq FROM "+table+" WHERE id = ?", id).Scan(&n)
+	return n, err
+}
+
+// addMCPSeen counts the changes made since start (a changeSeq taken at the
+// beginning of the same transaction) as MCP's own. Changes that were already
+// there before start, made by the panel or an API key, stay uncounted, so the
+// object still shows as changed outside MCP.
+func addMCPSeen(q execer, table, id string, start int64) error {
+	_, err := q.Exec("UPDATE "+table+" SET mcp_seen_seq = mcp_seen_seq + (change_seq - ?) WHERE id = ?", start, id)
+	return err
+}
+
 // mcpChangesUnreviewed reports whether the list was changed through MCP after
 // the last review of a person, or at all when it was never reviewed. The
 // times are compared in Go on the values the driver parses back, not as text.

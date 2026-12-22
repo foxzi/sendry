@@ -74,7 +74,7 @@ func (s *Server) addCreateRecipientList(srv *sdk.Server, auth *models.MCPAuth) {
 		if err := checkField("description", l.Description); err != nil {
 			return nil, createListOut{}, err
 		}
-		if err := s.recipient.CreateListFromMCP(l); err != nil {
+		if err := s.recipient.CreateListFromMCP(l, auth.User.ID); err != nil {
 			return nil, createListOut{}, s.internal("create recipient list", err)
 		}
 		s.auditEntity(ctx, auth, "recipient_list", "create", l.ID, map[string]any{"name": l.Name})

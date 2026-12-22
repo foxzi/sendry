@@ -43,6 +43,19 @@ func (r *CampaignRepository) InTx(fn func(tx *CampaignRepository) error) error {
 	return tx.Commit()
 }
 
+// ChangeSeq is the change counter of a campaign: it grows on every write to
+// its settings or template versions, from any path (triggers).
+func (r *CampaignRepository) ChangeSeq(id string) (int64, error) {
+	return changeSeq(r.db, "campaigns", id)
+}
+
+// AddMCPSeen counts the changes since start (a ChangeSeq taken at the start of
+// the same InTx) as MCP's own. A change made before start by the panel stays
+// uncounted, so the campaign still shows as changed outside MCP.
+func (r *CampaignRepository) AddMCPSeen(id string, start int64) error {
+	return addMCPSeen(r.db, "campaigns", id, start)
+}
+
 // Create creates a new campaign
 func (r *CampaignRepository) Create(c *models.Campaign) error {
 	c.ID = uuid.New().String()
@@ -50,9 +63,9 @@ func (r *CampaignRepository) Create(c *models.Campaign) error {
 	c.UpdatedAt = c.CreatedAt
 
 	_, err := r.db.Exec(`
-		INSERT INTO campaigns (id, name, description, from_email, from_name, reply_to, variables, tags, track_opens, track_clicks, add_utm, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		c.ID, c.Name, c.Description, c.FromEmail, c.FromName, c.ReplyTo, c.Variables, c.Tags, c.TrackOpens, c.TrackClicks, c.AddUTM, c.CreatedAt, c.UpdatedAt,
+		INSERT INTO campaigns (id, name, description, from_email, from_name, reply_to, variables, tags, track_opens, track_clicks, add_utm, created_at, updated_at, mcp_created_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.ID, c.Name, c.Description, c.FromEmail, c.FromName, c.ReplyTo, c.Variables, c.Tags, c.TrackOpens, c.TrackClicks, c.AddUTM, c.CreatedAt, c.UpdatedAt, c.MCPCreatedBy,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create campaign: %w", err)
@@ -272,6 +285,7 @@ func (r *CampaignRepository) Copy(id, suffix string) (*models.Campaign, error) {
 			return err
 		}
 		c := *src
+		c.MCPCreatedBy = "" // a copy is made by a person in the panel
 		c.Name = src.Name + suffix
 		if err := tx.Create(&c); err != nil {
 			return err

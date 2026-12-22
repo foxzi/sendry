@@ -27,28 +27,30 @@ func NewRecipientRepository(db *sql.DB) *RecipientRepository {
 
 // CreateList creates a new recipient list
 func (r *RecipientRepository) CreateList(list *models.RecipientList) error {
-	return r.createList(list, false)
+	return r.createList(list, "")
 }
 
 // CreateListFromMCP creates a list that is marked as made through MCP in the
 // same statement (mcp_changed_at), so it needs a person's review before a pilot.
-func (r *RecipientRepository) CreateListFromMCP(list *models.RecipientList) error {
-	return r.createList(list, true)
+// userID, the owner of the MCP token, is recorded as the creator (mcp_created_by).
+func (r *RecipientRepository) CreateListFromMCP(list *models.RecipientList, userID string) error {
+	return r.createList(list, userID)
 }
 
-func (r *RecipientRepository) createList(list *models.RecipientList, fromMCP bool) error {
+func (r *RecipientRepository) createList(list *models.RecipientList, mcpUser string) error {
 	list.ID = uuid.New().String()
 	list.CreatedAt = time.Now()
 	list.UpdatedAt = list.CreatedAt
 
 	var mcpAt any
-	if fromMCP {
+	if mcpUser != "" {
 		mcpAt = list.CreatedAt
 	}
+	list.MCPCreatedBy = mcpUser
 	_, err := r.db.Exec(`
-		INSERT INTO recipient_lists (id, name, description, source_type, total_count, active_count, created_at, updated_at, mcp_changed_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		list.ID, list.Name, list.Description, list.SourceType, list.TotalCount, list.ActiveCount, list.CreatedAt, list.UpdatedAt, mcpAt,
+		INSERT INTO recipient_lists (id, name, description, source_type, total_count, active_count, created_at, updated_at, mcp_changed_at, mcp_created_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		list.ID, list.Name, list.Description, list.SourceType, list.TotalCount, list.ActiveCount, list.CreatedAt, list.UpdatedAt, mcpAt, mcpUser,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create recipient list: %w", err)
@@ -604,6 +606,7 @@ func (r *RecipientRepository) ImportCSVWith(listID string, reader io.Reader, opt
 
 	var tx *sql.Tx
 	var stmt, unsubStmt *sql.Stmt
+	var startSeq int64
 	inBatch := 0
 	closeStmts := func() {
 		stmt.Close()
@@ -614,6 +617,13 @@ func (r *RecipientRepository) ImportCSVWith(listID string, reader io.Reader, opt
 			return nil
 		}
 		closeStmts()
+		if opts.MarkMCP {
+			if err := addMCPSeen(tx, "recipient_lists", listID, startSeq); err != nil {
+				tx.Rollback()
+				tx, stmt, unsubStmt, inBatch = nil, nil, nil, 0
+				return err
+			}
+		}
 		err := tx.Commit()
 		tx, stmt, unsubStmt, inBatch = nil, nil, nil, 0
 		return err
@@ -631,7 +641,10 @@ func (r *RecipientRepository) ImportCSVWith(listID string, reader io.Reader, opt
 			return err
 		}
 		if opts.MarkMCP {
-			if err = markMCPChanged(tx, listID); err != nil {
+			if startSeq, err = changeSeq(tx, "recipient_lists", listID); err == nil {
+				err = markMCPChanged(tx, listID)
+			}
+			if err != nil {
 				tx.Rollback()
 				tx = nil
 				return err

@@ -117,7 +117,7 @@ func TestMCPPathsMarkTheListWithTheData(t *testing.T) {
 		t.Fatalf("panel import marked the list: %v", err)
 	}
 	l := &models.RecipientList{Name: "n", SourceType: "manual"}
-	if err := rec.CreateListFromMCP(l); err != nil || !marked(l.ID) {
+	if err := rec.CreateListFromMCP(l, "u1"); err != nil || !marked(l.ID) {
 		t.Fatalf("create: %v", err)
 	}
 	l2 := &models.RecipientList{Name: "n", SourceType: "manual"}

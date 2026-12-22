@@ -253,6 +253,68 @@ func TestMigrate_BackfillsMCPChangedAt(t *testing.T) {
 	}
 }
 
+func TestMigrate_BackfillsMCPCreatedBy(t *testing.T) {
+	d, err := New(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	d.SetMaxOpenConns(1)
+	if err := d.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	// a database from before the columns
+	for _, q := range []string{
+		`ALTER TABLE templates DROP COLUMN mcp_created_by`,
+		`ALTER TABLE recipient_lists DROP COLUMN mcp_created_by`,
+		`ALTER TABLE campaigns DROP COLUMN mcp_created_by`,
+		`INSERT INTO templates (id, name, subject) VALUES ('t-mcp', 'a', 's'), ('t-panel', 'b', 's'), ('t-upd', 'c', 's')`,
+		`INSERT INTO recipient_lists (id, name, source_type) VALUES ('l-mcp', 'm', 'manual'), ('l-panel', 'p', 'manual')`,
+		`INSERT INTO campaigns (id, name, from_email) VALUES ('c-mcp', 'm', 'a@example.com'), ('c-panel', 'p', 'a@example.com')`,
+		`INSERT INTO audit_log (user_id, action, entity_type, entity_id, details) VALUES ('u1', 'create', 'template', 't-mcp', '{"source":"mcp","token_id":"tk"}')`,
+		`INSERT INTO audit_log (user_id, action, entity_type, entity_id, details) VALUES ('u2', 'create', 'template', 't-panel', '{"name":"x"}')`,
+		`INSERT INTO audit_log (user_id, action, entity_type, entity_id, details) VALUES ('u2', 'update', 'template', 't-upd', '{"source":"mcp","token_id":"tk"}')`,
+		`INSERT INTO audit_log (user_id, action, entity_type, entity_id, details) VALUES ('u1', 'create', 'recipient_list', 'l-mcp', '{"source":"mcp","token_id":"tk"}')`,
+		`INSERT INTO audit_log (user_id, action, entity_type, entity_id, details) VALUES ('u3', 'create', 'campaign', 'c-mcp', '{"source":"mcp","token_id":"tk"}')`,
+		`INSERT INTO audit_log (user_id, action, entity_type, entity_id, details) VALUES ('u3', 'create', 'campaign', 'c-panel', 'not json')`,
+		// a row that only says source=mcp, without the token an MCP row carries, does not count
+		`INSERT INTO audit_log (user_id, action, entity_type, entity_id, details) VALUES ('u9', 'create', 'recipient_list', 'l-panel', '{"source":"mcp"}')`,
+	} {
+		if _, err := d.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := d.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	owner := func(table, id string) string {
+		var u string
+		if err := d.QueryRow(`SELECT mcp_created_by FROM `+table+` WHERE id = ?`, id).Scan(&u); err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	for _, c := range []struct{ table, id, want string }{
+		{"templates", "t-mcp", "u1"}, {"templates", "t-panel", ""}, {"templates", "t-upd", ""},
+		{"recipient_lists", "l-mcp", "u1"}, {"recipient_lists", "l-panel", ""},
+		{"campaigns", "c-mcp", "u3"}, {"campaigns", "c-panel", ""},
+	} {
+		if got := owner(c.table, c.id); got != c.want {
+			t.Errorf("%s %s: mcp_created_by=%q, want %q", c.table, c.id, got, c.want)
+		}
+	}
+	// a second start changes nothing, even when the audit log changes
+	if _, err := d.Exec(`UPDATE audit_log SET user_id = 'zzz'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := owner("templates", "t-mcp"); got != "u1" {
+		t.Errorf("second start: %q", got)
+	}
+}
+
 // Running and paused jobs that started before the freeze get their settings
 // from the current campaign when the database is migrated.
 func TestMigrate_BackfillsJobCampaignSettings(t *testing.T) {

@@ -56,9 +56,9 @@ func (r *TemplateRepository) Create(t *models.Template, createdBy string) error 
 
 	// Insert template
 	_, err = tx.Exec(`
-		INSERT INTO templates (id, name, description, subject, preheader, html, text, variables, folder, current_version, use_blocks, container_radius, container_transparent, container_width, container_padding_v, container_padding_h, page_background, container_radius_top, container_radius_bottom, sections, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.ID, t.Name, t.Description, t.Subject, t.Preheader, t.HTML, t.Text, t.Variables, t.Folder, t.CurrentVersion, t.UseBlocks, t.ContainerRadius, t.ContainerTransparent, t.ContainerWidth, t.ContainerPaddingV, t.ContainerPaddingH, t.PageBackground, t.ContainerRadiusTop, t.ContainerRadiusBottom, t.Sections, t.CreatedAt, t.UpdatedAt,
+		INSERT INTO templates (id, name, description, subject, preheader, html, text, variables, folder, current_version, use_blocks, container_radius, container_transparent, container_width, container_padding_v, container_padding_h, page_background, container_radius_top, container_radius_bottom, sections, created_at, updated_at, mcp_created_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.ID, t.Name, t.Description, t.Subject, t.Preheader, t.HTML, t.Text, t.Variables, t.Folder, t.CurrentVersion, t.UseBlocks, t.ContainerRadius, t.ContainerTransparent, t.ContainerWidth, t.ContainerPaddingV, t.ContainerPaddingH, t.PageBackground, t.ContainerRadiusTop, t.ContainerRadiusBottom, t.Sections, t.CreatedAt, t.UpdatedAt, t.MCPCreatedBy,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create template: %w", nameTaken(err))
@@ -104,6 +104,7 @@ func (r *TemplateRepository) Copy(id, suffix, createdBy string) (*models.Templat
 		return nil, err
 	}
 	cp := *src
+	cp.MCPCreatedBy = "" // a copy is made by a person in the panel
 	base := src.Name + suffix
 	cp.Name = base
 	for n := 2; ; n++ {

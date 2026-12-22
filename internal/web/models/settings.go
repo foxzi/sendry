@@ -49,8 +49,12 @@ func (u *User) IsAdmin() bool {
 // AuditLogFilter for filtering audit log
 type AuditLogFilter struct {
 	UserID     string
+	UserEmail  string // exact, case-insensitive
 	Action     string
 	EntityType string
+	EntityID   string
+	Since      *time.Time // entries at or after
+	Until      *time.Time // entries before
 	Limit      int
 	Offset     int
 }

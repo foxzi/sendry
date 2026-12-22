@@ -24,6 +24,9 @@ type RecipientList struct {
 	// MCPChangedAt is when the list or its recipients were last changed
 	// through MCP (nil: never). It needs a review newer than it.
 	MCPChangedAt *time.Time `json:"mcp_changed_at,omitempty"`
+	// MCPCreatedBy is the user whose MCP token created the list ("" for the
+	// panel). Only written on create; the queries do not read it.
+	MCPCreatedBy string `json:"-"`
 
 	// UsedBy is filled by the pages with a delete button: the campaigns sent
 	// to the list, which keep it from being deleted.

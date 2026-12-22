@@ -394,7 +394,7 @@ func (h *Handlers) TemplateImport(w http.ResponseWriter, r *http.Request) {
 
 	h.logger.Info("template imported", "id", t.ID, "name", t.Name, "user", user["Email"].(string))
 	h.settings.LogAction(r, middleware.GetUserID(r), user["Email"].(string),
-		"create", "template", t.ID, `{"name":"`+t.Name+`","source":"import"}`)
+		"create", "template", t.ID, auditJSON(map[string]any{"name": t.Name, "source": "import"}))
 	http.Redirect(w, r, "/templates/"+t.ID, http.StatusSeeOther)
 }
 

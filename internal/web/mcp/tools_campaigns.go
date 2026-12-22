@@ -413,6 +413,7 @@ func (s *Server) addCreateCampaign(srv *sdk.Server, auth *models.MCPAuth) {
 		c := &models.Campaign{
 			Name: name, Description: desc, FromName: fromName,
 			FromEmail: strings.TrimSpace(in.FromEmail), ReplyTo: strings.TrimSpace(in.ReplyTo),
+			MCPCreatedBy: auth.User.ID,
 		}
 		if err := checkFromEmail(c.FromEmail); err != nil {
 			return nil, getCampaignOut{}, err
@@ -454,7 +455,7 @@ func (s *Server) addCreateCampaign(srv *sdk.Server, auth *models.MCPAuth) {
 					return err
 				}
 			}
-			return nil
+			return repo.AddMCPSeen(c.ID, 0) // a new campaign starts at change 0
 		})
 		if err != nil {
 			return nil, getCampaignOut{}, s.internal("create campaign", err)
@@ -509,6 +510,10 @@ func (s *Server) addUpdateCampaign(srv *sdk.Server, auth *models.MCPAuth) {
 			if c == nil {
 				shown, _ := capText(id, 60)
 				return userErrf("campaign %q not found", shown)
+			}
+			startSeq, err := repo.ChangeSeq(c.ID)
+			if err != nil {
+				return err
 			}
 			old := *c
 			if in.Name != nil {
@@ -605,6 +610,9 @@ func (s *Server) addUpdateCampaign(srv *sdk.Server, auth *models.MCPAuth) {
 			if err := repo.Update(c); err != nil {
 				return err
 			}
+			if err := repo.AddMCPSeen(c.ID, startSeq); err != nil {
+				return err
+			}
 			saved = c
 			return nil
 		})
@@ -677,7 +685,14 @@ func (s *Server) addSetCampaignVariants(srv *sdk.Server, auth *models.MCPAuth) {
 			return nil, getCampaignOut{}, err
 		}
 		err = s.campaigns.InTx(func(repo *repository.CampaignRepository) error {
-			return repo.ReplaceVariants(c.ID, specs)
+			start, err := repo.ChangeSeq(c.ID)
+			if err != nil {
+				return err
+			}
+			if err := repo.ReplaceVariants(c.ID, specs); err != nil {
+				return err
+			}
+			return repo.AddMCPSeen(c.ID, start)
 		})
 		if err != nil {
 			return nil, getCampaignOut{}, s.internal("set campaign variants", err)

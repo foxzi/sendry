@@ -192,6 +192,12 @@ func variableNames(parts ...string) []string {
 // auditEntity records a change made through MCP: who (user and token) and
 // from which address.
 func (s *Server) auditEntity(ctx context.Context, auth *models.MCPAuth, entityType, action, entityID string, details map[string]any) {
+	e := auditEntry(ctx, auth, entityType, action, entityID, details)
+	s.settings.LogActionIP(e.IPAddress, e.UserID, e.UserEmail, e.Action, e.EntityType, e.EntityID, e.Details)
+}
+
+// auditEntry builds an audit entry of a change made through MCP.
+func auditEntry(ctx context.Context, auth *models.MCPAuth, entityType, action, entityID string, details map[string]any) *models.AuditLogEntry {
 	details["source"] = "mcp"
 	details["token"] = auth.Token.Name
 	details["token_id"] = auth.Token.ID
@@ -200,7 +206,10 @@ func (s *Server) auditEntity(ctx context.Context, auth *models.MCPAuth, entityTy
 		raw = []byte("{}")
 	}
 	ip, _ := ctx.Value(ipKey{}).(string)
-	s.settings.LogActionIP(ip, auth.User.ID, auth.User.Email, action, entityType, entityID, string(raw))
+	return &models.AuditLogEntry{
+		IPAddress: ip, UserID: auth.User.ID, UserEmail: auth.User.Email, Action: action,
+		EntityType: entityType, EntityID: entityID, Details: string(raw),
+	}
 }
 
 // actor is the author recorded in the version history.
@@ -367,6 +376,7 @@ func (s *Server) addCreateTemplate(srv *sdk.Server, auth *models.MCPAuth) {
 		t := &models.Template{
 			Name: strings.TrimSpace(in.Name), Subject: strings.TrimSpace(in.Subject), Preheader: strings.TrimSpace(in.Preheader),
 			Description: strings.TrimSpace(in.Description), Folder: strings.TrimSpace(in.Folder), HTML: in.HTML, Text: in.Text,
+			MCPCreatedBy: auth.User.ID,
 		}
 		for _, f := range []struct{ name, val string }{{"name", t.Name}, {"subject", t.Subject}, {"preheader", t.Preheader}, {"folder", t.Folder}, {"description", t.Description}, {"html", t.HTML}} {
 			if err := checkField(f.name, f.val); err != nil {

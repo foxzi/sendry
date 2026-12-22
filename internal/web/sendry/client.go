@@ -119,7 +119,7 @@ func (c *Client) GetQueue(ctx context.Context) (*QueueResponse, error) {
 
 // DeleteFromQueue deletes a message from queue
 func (c *Client) DeleteFromQueue(ctx context.Context, id string) error {
-	return c.request(ctx, http.MethodDelete, "/api/v1/queue/"+id, nil, nil)
+	return c.request(ctx, http.MethodDelete, "/api/v1/queue/"+url.PathEscape(id), nil, nil)
 }
 
 // PurgeQueue deletes all messages from queue
@@ -148,12 +148,12 @@ func (c *Client) GetDLQ(ctx context.Context) (*DLQResponse, error) {
 
 // RetryDLQ retries a message from DLQ
 func (c *Client) RetryDLQ(ctx context.Context, id string) error {
-	return c.request(ctx, http.MethodPost, "/api/v1/dlq/"+id+"/retry", nil, nil)
+	return c.request(ctx, http.MethodPost, "/api/v1/dlq/"+url.PathEscape(id)+"/retry", nil, nil)
 }
 
 // DeleteFromDLQ deletes a message from DLQ
 func (c *Client) DeleteFromDLQ(ctx context.Context, id string) error {
-	return c.request(ctx, http.MethodDelete, "/api/v1/dlq/"+id, nil, nil)
+	return c.request(ctx, http.MethodDelete, "/api/v1/dlq/"+url.PathEscape(id), nil, nil)
 }
 
 // PurgeDLQ deletes all messages from DLQ

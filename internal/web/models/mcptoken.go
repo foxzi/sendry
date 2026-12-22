@@ -12,15 +12,18 @@ const MCPTokenPrefix = "smcp_"
 
 // MCP permission groups. A token holds a set of them; the keys are stored as strings.
 const (
-	MCPPermRead      = "read"       // view stats, domains, templates, list counters, campaigns
-	MCPPermInfra     = "infra"      // MTA queue and dead letter queue
-	MCPPermTemplates = "templates"  // edit templates
-	MCPPermRecip     = "recipients" // lists, recipients, CSV import
-	MCPPermCampaigns = "campaigns"  // create and edit campaigns, no sending
-	MCPPermSendTest  = "send_test"  // test email and pilot launch
-	MCPPermJobs      = "jobs"       // pause any send, cancel own MCP pilots
-	MCPPermLaunch    = "launch"     // full launches, resume, retry, A/B winner: real sends to whole lists
-	MCPPermPII       = "pii"        // see recipient addresses, not only counters
+	MCPPermRead       = "read"        // view stats, domains, templates, list counters, campaigns
+	MCPPermInfra      = "infra"       // MTA queue and dead letter queue
+	MCPPermTemplates  = "templates"   // edit templates
+	MCPPermRecip      = "recipients"  // lists, recipients, CSV import
+	MCPPermCampaigns  = "campaigns"   // create and edit campaigns, no sending
+	MCPPermSendTest   = "send_test"   // test email and pilot launch
+	MCPPermJobs       = "jobs"        // pause any send, cancel own MCP pilots
+	MCPPermLaunch     = "launch"      // full launches, resume, retry, A/B winner: real sends to whole lists
+	MCPPermDelete     = "delete"      // delete templates, lists and campaigns that the same user created through MCP
+	MCPPermInfraWrite = "infra_write" // retry or delete one message of the MTA queue or DLQ, never purge
+	MCPPermAdminRead  = "admin_read"  // audit log and global variables, read only (admins)
+	MCPPermPII        = "pii"         // see recipient addresses, not only counters
 )
 
 // MCPPermissionDef describes one permission group.
@@ -37,9 +40,11 @@ type MCPPermissionDef struct {
 // The panel routes (internal/web/server) put only settings, users, API keys,
 // tracking settings, global variables and the test-email page behind
 // AdminOnly; everything these groups cover (templates, audience, campaigns,
-// test sends, runs, recipient addresses) is open to the "user" role, so all
-// groups are available to both roles. Raise MinRole to RoleAdmin here when a
-// group starts covering an admin-only section. Order is display order.
+// test sends, runs, recipient addresses, deletes, queue actions) is open to
+// the "user" role, so those groups are available to both roles. admin_read
+// covers the audit log and global variables, which are admin-only sections,
+// so it needs the admin role. Raise MinRole to RoleAdmin here when a group
+// starts covering an admin-only section. Order is display order.
 var MCPPermissions = []MCPPermissionDef{
 	{Key: MCPPermRead, MinRole: RoleUser, Always: true},
 	{Key: MCPPermInfra, MinRole: RoleUser},
@@ -49,6 +54,9 @@ var MCPPermissions = []MCPPermissionDef{
 	{Key: MCPPermSendTest, MinRole: RoleUser},
 	{Key: MCPPermJobs, MinRole: RoleUser},
 	{Key: MCPPermLaunch, MinRole: RoleUser},
+	{Key: MCPPermDelete, MinRole: RoleUser},
+	{Key: MCPPermInfraWrite, MinRole: RoleUser},
+	{Key: MCPPermAdminRead, MinRole: RoleAdmin},
 	{Key: MCPPermPII, MinRole: RoleUser},
 }
 

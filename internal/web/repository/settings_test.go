@@ -235,3 +235,46 @@ func TestSettingsRepository_LogActionClientIP(t *testing.T) {
 		}
 	}
 }
+
+func TestListAuditLogFilters(t *testing.T) {
+	db := setupTestDB(t)
+	r := NewSettingsRepository(db)
+	for _, e := range []models.AuditLogEntry{
+		{UserID: "u1", UserEmail: "A@example.com", Action: "create", EntityType: "template", EntityID: "t1"},
+		{UserID: "u1", UserEmail: "A@example.com", Action: "delete", EntityType: "template", EntityID: "t2"},
+		{UserID: "u2", UserEmail: "b@example.com", Action: "create", EntityType: "campaign", EntityID: "c1"},
+	} {
+		if err := r.AddAuditLog(&e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustExec(t, db, `UPDATE audit_log SET created_at = '2020-05-01 10:00:00' WHERE entity_id = 't2'`)
+	day := func(s string) *time.Time {
+		v, _ := time.Parse("2006-01-02", s)
+		return &v
+	}
+	for name, c := range map[string]struct {
+		f    models.AuditLogFilter
+		want int
+	}{
+		"none":        {models.AuditLogFilter{}, 3},
+		"user id":     {models.AuditLogFilter{UserID: "u1"}, 2},
+		"user email":  {models.AuditLogFilter{UserEmail: "a@EXAMPLE.com"}, 2},
+		"entity":      {models.AuditLogFilter{EntityType: "template", EntityID: "t1"}, 1},
+		"action":      {models.AuditLogFilter{Action: "create"}, 2},
+		"since":       {models.AuditLogFilter{Since: day("2021-01-01")}, 2},
+		"until":       {models.AuditLogFilter{Until: day("2021-01-01")}, 1},
+		"both":        {models.AuditLogFilter{Since: day("2020-01-01"), Until: day("2020-12-31")}, 1},
+		"offset only": {models.AuditLogFilter{Offset: 2}, 1},
+	} {
+		got, total, err := r.ListAuditLog(c.f)
+		if err != nil || len(got) != c.want {
+			t.Errorf("%s: %d entries (total %d), want %d, err %v", name, len(got), total, c.want, err)
+		}
+	}
+	// the total ignores the page
+	got, total, _ := r.ListAuditLog(models.AuditLogFilter{Limit: 1})
+	if len(got) != 1 || total != 3 {
+		t.Errorf("page: %d of %d", len(got), total)
+	}
+}
