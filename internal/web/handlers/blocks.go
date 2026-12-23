@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/foxzi/sendry/internal/web/audit"
+	"github.com/foxzi/sendry/internal/web/blocks"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
 	emailtpl "github.com/foxzi/sendry/internal/web/template"
@@ -342,7 +343,7 @@ func (h *Handlers) BlockPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if wrapped, werr := ApplyWrapper(WrapBlockShell(out, b.BorderRadius, b.PaddingV, b.PaddingH, b.Background), WrapperOpts{Transparent: true}); werr == nil {
+	if wrapped, werr := blocks.ApplyWrapper(blocks.WrapShell(out, b.BorderRadius, b.PaddingV, b.PaddingH, b.Background), blocks.WrapperOpts{Transparent: true}); werr == nil {
 		out = strings.ReplaceAll(wrapped, "{{.Subject}}", "Preview")
 	}
 

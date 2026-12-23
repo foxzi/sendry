@@ -3,7 +3,6 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
-	"html"
 	"io"
 	"net/http"
 	"sort"
@@ -48,7 +47,7 @@ func (h *Handlers) BuilderPage(w http.ResponseWriter, r *http.Request) {
 			h.error(w, r, http.StatusNotFound, "Template not found")
 			return
 		}
-		sections, err := ParseSections(t.Sections)
+		sections, err := blocks.ParseSections(t.Sections)
 		if err != nil {
 			h.logger.Error("bad template sections", "template_id", id, "error", err)
 		}
@@ -92,7 +91,7 @@ func parseBuilderForm(r *http.Request) (*builderForm, error) {
 	if f.Name == "" || strings.TrimSpace(f.Subject) == "" {
 		return nil, fmt.Errorf("Name and subject are required")
 	}
-	sections, err := ParseSections(r.FormValue("sections"))
+	sections, err := blocks.ParseSections(r.FormValue("sections"))
 	if err != nil {
 		return nil, fmt.Errorf("Invalid sections: %v", err)
 	}
@@ -120,16 +119,7 @@ func (f *builderForm) apply(t *models.Template, publicURL, publicUploadURL strin
 	t.ContainerPaddingH = f.Container.PaddingH
 	t.PageBackground = f.Container.PageBG
 
-	html, err := finalSectionsHTML(f.Sections, t, publicURL, publicUploadURL)
-	if err != nil {
-		return err
-	}
-	raw, _ := json.Marshal(f.Sections)
-	t.Sections = string(raw)
-	t.UseBlocks = true
-	t.HTML = html
-	t.Text = stripHTMLTags(html)
-	return nil
+	return blocks.Build(t, f.Sections, publicURL, publicUploadURL)
 }
 
 func (h *Handlers) BuilderUpdate(w http.ResponseWriter, r *http.Request) {
@@ -200,86 +190,8 @@ func (h *Handlers) BuilderCreate(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/templates/"+t.ID, http.StatusSeeOther)
 }
 
-// finalSectionsHTML assembles the email HTML of a builder template from its
-// sections the way it is stored and sent: wrapped, validated and with upload
-// and static addresses made absolute. Saving from the builder and rebuilding
-// after a wrapper change both go through it.
-func finalSectionsHTML(sections []models.TemplateSection, t *models.Template, publicURL, publicUploadURL string) (string, error) {
-	html, err := AssembleSections(sections, wrapperOptsOf(t))
-	if err != nil {
-		return "", err
-	}
-	if err := emailtpl.ValidateHTML("builder", html); err != nil {
-		return "", fmt.Errorf("The email HTML is not a valid template: %v", err)
-	}
-	return makeAbsoluteURLs(html, publicURL, publicUploadURL), nil
-}
-
 func makeAbsoluteURLs(html, publicURL, publicUploadURL string) string {
 	return emailtpl.AbsoluteURLs(html, publicURL, publicUploadURL)
-}
-
-func stripHTMLTags(s string) string {
-	s = removeTagBlock(s, "script")
-	s = removeTagBlock(s, "style")
-
-	var b strings.Builder
-	inTag := false
-	for _, r := range s {
-		switch {
-		case r == '<':
-			inTag = true
-		case r == '>':
-			inTag = false
-		case !inTag:
-			b.WriteRune(r)
-		}
-	}
-	result := html.UnescapeString(b.String())
-	result = strings.ReplaceAll(result, " ", " ")
-
-	lines := strings.Split(result, "\n")
-	var cleaned []string
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if trimmed != "" {
-			cleaned = append(cleaned, trimmed)
-		}
-	}
-	return strings.Join(cleaned, "\n")
-}
-
-func removeTagBlock(s, tagName string) string {
-	lower := strings.ToLower(s)
-	openTag := "<" + tagName
-	closeTag := "</" + tagName
-
-	for {
-		start := strings.Index(lower, openTag)
-		if start == -1 {
-			break
-		}
-		afterOpen := start + len(openTag)
-		if afterOpen < len(lower) && lower[afterOpen] != ' ' && lower[afterOpen] != '>' && lower[afterOpen] != '\t' && lower[afterOpen] != '\n' {
-			lower = lower[:start] + strings.Repeat("x", len(openTag)) + lower[afterOpen:]
-			continue
-		}
-		end := strings.Index(lower[start:], closeTag)
-		if end == -1 {
-			s = s[:start]
-			break
-		}
-		endAbs := start + end
-		closeEnd := strings.Index(lower[endAbs:], ">")
-		if closeEnd == -1 {
-			s = s[:start]
-			break
-		}
-		cutEnd := endAbs + closeEnd + 1
-		s = s[:start] + s[cutEnd:]
-		lower = strings.ToLower(s)
-	}
-	return s
 }
 
 type containerForm struct {

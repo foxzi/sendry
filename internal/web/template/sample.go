@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -73,6 +74,14 @@ func setNestedKey(out map[string]any, path string, value any) {
 
 func collectIntoMap(body string, out map[string]any) {
 	stripped := stripTopLevelRanges(body, out)
+	conds := conditions(stripped)
+	// A value the template compares with something shows a real branch, not
+	// the one for an unknown value.
+	for _, c := range conds {
+		for _, m := range compareRE.FindAllStringSubmatch(c, -1) {
+			setNestedKey(out, m[1], literal(m[2]))
+		}
+	}
 	for _, m := range templateIfRE.FindAllStringSubmatch(stripped, -1) {
 		name := m[1]
 		if templateReservedKeywords[name] {
@@ -86,7 +95,70 @@ func collectIntoMap(body string, out map[string]any) {
 			continue
 		}
 		setNestedKey(out, name, sampleValueFor(lastSegment(name)))
+	} // Variables that only stand inside a longer condition: {{if not .A}},
+	// {{if or .B .C}}, {{else if .D}}. A negated one is false, so its branch shows.
+	for _, c := range conds {
+		c = stringLitRE.ReplaceAllString(c, `""`)
+		for _, m := range negatedRE.FindAllStringSubmatch(c, -1) {
+			setNestedKey(out, m[1], false)
+		}
+		for _, m := range condVarRE.FindAllStringSubmatch(c, -1) {
+			setNestedKey(out, m[1], sampleValueFor(lastSegment(m[1])))
+		}
 	}
+}
+
+const literalPat = `"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?\b`
+
+var (
+	conditionRE = regexp.MustCompile(`\{\{-?\s*(?:else\s+)?(?:if|with)\s+([\s\S]*?)\s*-?\}\}`)
+	compareRE   = regexp.MustCompile(`\b(?:eq|ne|lt|le|gt|ge)\s+\.(` + identPathPat + `)\s+(` + literalPat + `)`)
+	equalRE     = regexp.MustCompile(`\b(?:eq|ne)\s+(?:\$` + identPat + `)?\.(` + identPathPat + `)((?:\s+(?:` + literalPat + `))+)`)
+	literalRE   = regexp.MustCompile(literalPat)
+	stringLitRE = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
+	negatedRE   = regexp.MustCompile(`\bnot\s+\.(` + identPathPat + `)`)
+	condVarRE   = regexp.MustCompile(`(?:^|[\s(])\.(` + identPathPat + `)`)
+)
+
+// conditions returns the expressions of the {{if}} and {{with}} actions of
+// body, {{else if}} included.
+func conditions(body string) []string {
+	var out []string
+	for _, m := range conditionRE.FindAllStringSubmatch(body, -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
+// literal is the value of a string or number constant of a template.
+func literal(src string) any {
+	if s, err := strconv.Unquote(src); err == nil {
+		return s
+	}
+	if n, err := strconv.Atoi(src); err == nil {
+		return n
+	}
+	f, _ := strconv.ParseFloat(src, 64)
+	return f
+}
+
+// ComparedValues lists, by variable, the constants the parts compare it with
+// in conditions: {{if eq .State "paid"}} gives State: paid. A field of a list
+// element goes by its own name. Linear in the size of the parts.
+func ComparedValues(parts ...string) map[string][]string {
+	out := map[string][]string{}
+	for _, p := range parts {
+		for _, c := range conditions(p) {
+			for _, m := range equalRE.FindAllStringSubmatch(c, -1) {
+				for _, l := range literalRE.FindAllString(m[2], -1) {
+					if v := fmt.Sprint(literal(l)); !slices.Contains(out[m[1]], v) {
+						out[m[1]] = append(out[m[1]], v)
+					}
+				}
+			}
+		}
+	}
+	return out
 }
 
 func stripTopLevelRanges(body string, out map[string]any) string {

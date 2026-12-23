@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	emailblocks "github.com/foxzi/sendry/internal/web/blocks"
 	"github.com/foxzi/sendry/internal/web/config"
 	"github.com/foxzi/sendry/internal/web/db"
 	"github.com/foxzi/sendry/internal/web/models"
@@ -55,7 +56,7 @@ func TestMigrateBlockRefsToSections(t *testing.T) {
 		t.Fatalf("migrate: n=%d err=%v", n, err)
 	}
 	got, _ := templates.GetByID(tpl.ID)
-	sections, err := ParseSections(got.Sections)
+	sections, err := emailblocks.ParseSections(got.Sections)
 	if err != nil || len(sections) != 1 {
 		t.Fatalf("sections %q: %v", got.Sections, err)
 	}
@@ -107,7 +108,7 @@ func TestBuilderCreateFromSections(t *testing.T) {
 	if !strings.Contains(got.HTML, "{{if .Show}}") {
 		t.Errorf("condition not applied: %s", got.HTML)
 	}
-	sections, _ := ParseSections(got.Sections)
+	sections, _ := emailblocks.ParseSections(got.Sections)
 	if len(sections) != 1 || sections[0].SourceBlockID != "b1" {
 		t.Errorf("sections = %+v", sections)
 	}
@@ -168,5 +169,51 @@ func TestRebuildKeepsAbsoluteUploadURLs(t *testing.T) {
 	// The section source keeps the relative path for the builder
 	if !strings.Contains(got.Sections, `/uploads/image.png`) || strings.Contains(got.Sections, "cdn.example") {
 		t.Errorf("sections changed: %s", got.Sections)
+	}
+}
+
+// A version of a builder template is restored with its blocks, as a new version.
+func TestTemplateVersionRestore(t *testing.T) {
+	h, database := newSectionsTestHandlers(t)
+	templates := repository.NewTemplateRepository(database.DB)
+	tpl := &models.Template{Name: "t", Subject: "one", ContainerWidth: 600}
+	if err := emailblocks.Build(tpl, []models.TemplateSection{{Name: "a", HTML: "<tr><td>first</td></tr>"}}, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := templates.Create(tpl, "u"); err != nil {
+		t.Fatal(err)
+	}
+	first := *tpl
+	tpl.Subject = "two"
+	if err := emailblocks.Build(tpl, []models.TemplateSection{{Name: "a", HTML: "<tr><td>second</td></tr>"}}, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := templates.Update(tpl, "n", "u"); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/templates/"+tpl.ID+"/versions", nil)
+	req.SetPathValue("id", tpl.ID)
+	w := httptest.NewRecorder()
+	h.TemplateVersions(w, req)
+	if body := w.Body.String(); !strings.Contains(body, "/versions/1/restore") || strings.Contains(body, "/versions/2/restore") {
+		t.Errorf("restore buttons: %s", body)
+	}
+	restore := func(version string) int {
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		req.SetPathValue("id", tpl.ID)
+		req.SetPathValue("version", version)
+		w := httptest.NewRecorder()
+		h.TemplateVersionRestore(w, req)
+		return w.Code
+	}
+	if code := restore("9"); code != http.StatusNotFound {
+		t.Errorf("no such version: %d", code)
+	}
+	if code := restore("1"); code != http.StatusSeeOther {
+		t.Fatalf("restore: %d", code)
+	}
+	got, _ := templates.GetByID(tpl.ID)
+	if got.CurrentVersion != 3 || got.Subject != "one" || got.HTML != first.HTML || got.Sections != first.Sections {
+		t.Errorf("restored: v%d %q %s", got.CurrentVersion, got.Subject, got.Sections)
 	}
 }

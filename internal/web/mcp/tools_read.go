@@ -30,7 +30,7 @@ func (s *Server) tools() []tool {
 		{name: "get_template", perm: models.MCPPermRead, add: s.addGetTemplate},
 	}
 	for _, group := range [][]tool{
-		s.infraTools(), s.templateTools(), s.recipientTools(), s.campaignTools(), s.sendTestTools(),
+		s.infraTools(), s.templateTools(), s.sectionTools(), s.recipientTools(), s.campaignTools(), s.sendTestTools(),
 		s.jobTools(), s.launchTools(), s.deleteTools(), s.infraWriteTools(), s.adminReadTools(),
 	} {
 		out = append(out, group...)
@@ -319,7 +319,7 @@ type templateOut struct {
 	Description string    `json:"description,omitempty"`
 	Subject     string    `json:"subject"`
 	Folder      string    `json:"folder,omitempty"`
-	Builder     bool      `json:"built_from_blocks" jsonschema:"made in the block builder; its HTML is generated from blocks"`
+	Builder     bool      `json:"built_from_blocks" jsonschema:"made in the block builder; read and edit it by sections, with get_template_sections"`
 	Version     int       `json:"version"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
@@ -333,7 +333,7 @@ type listTemplatesOut struct {
 func (s *Server) addListTemplates(srv *sdk.Server, _ *models.MCPAuth) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "list_templates",
-		Description: "List email templates with their subjects. Variables in templates are written as {{Name}}.",
+		Description: "List email templates with their subjects. Variables in templates are written {{Name}}, a nested one with a leading dot: {{.Order.ID}}.",
 		Annotations: readOnly("List templates"),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in listTemplatesIn) (*sdk.CallToolResult, listTemplatesOut, error) {
 		list, total, err := s.templates.List(models.TemplateListFilter{Search: in.Search, Folder: in.Folder, Limit: clampLimit(in.Limit), Offset: max(in.Offset, 0)})

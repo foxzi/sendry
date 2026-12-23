@@ -38,8 +38,16 @@ const RequestTimeout = 2 * time.Minute
 const instructions = `Sendry is a self-hosted email delivery system. This server exposes its web panel:
 campaigns (sender settings and template variants), send jobs (launches of a campaign to a recipient list,
 with delivery, open and click statistics and A/B tests) and email templates (get_template shows one with its
-versions; create_template, update_template and preview_template write and check plain-HTML templates; templates
-made in the block builder are read-only here). Further tools show the MTA queue
+versions; create_template and update_template write plain-HTML templates, preview_template checks any template or draft).
+Most templates are made in the block builder (built_from_blocks): their HTML is assembled from sections, table rows in the order of the
+email. Read them with get_template_sections; edit one section with update_template_section, the list with set_template_sections; make a
+new one with create_builder_template, best by copying the sections of a template that is already sent. A section is a copy of a library
+block (list_blocks, get_block): editing it changes only that template. update_template changes the subject, preheader, name, folder and
+description of any template. restore_template_version undoes an edit.
+Rules for section HTML: change texts, href, src and alt; do not change tags, attributes and styles, do not add <style>, <script>, flex, grid or
+a layout of <div>, keep the <!--[if mso]> comments. Take image addresses from list_media or from the sample. The values of variables come from the
+site that sends the email: never invent, rename or remove a variable; a value is inserted as text, HTML in it does not work.
+To change an existing email edit its template, do not create one beside it: sites send by template ID, and a new template has a new ID. Further tools show the MTA queue
 and dead letter queue, domains and their DNS check, recipient list counters and the send history.
 create_recipient_list, add_recipients and import_recipients_csv fill recipient lists; they never bring back an
 address that unsubscribed, bounced, complained or was blocked.
@@ -47,7 +55,8 @@ get_campaign shows a campaign with its template versions; create_campaign, updat
 set_campaign_variants create and edit campaigns (sender, variables, tracking, up to two template versions A and B).
 They never send anything: a campaign is launched later, and the recipient list is chosen at the launch, not in the campaign.
 A launch that is running, paused or scheduled through MCP has its settings frozen; one scheduled in the panel reads the campaign when it
-starts, so update_campaign and update_template first refuse a change that reaches such a launch, with a warning and a confirm_code.
+starts, so the tools that change campaigns and templates first refuse a change that reaches such a launch, with a warning and a confirm_code.
+The same goes for the content of a template that a site already sends through the API: the change reaches its next emails at once.
 send_test_email sends any template from a sender address you choose (on a domain from list_domains) as a clearly marked test; it
 needs no campaign, so do not create one for a test. It goes to your own address, with the right to see recipient addresses also to
 other panel users, and with the right "test to any address" to any address the person names. launch_pilot sends a campaign for real to the first few active recipients
@@ -80,6 +89,8 @@ type Server struct {
 	campaigns *repository.CampaignRepository
 	jobs      *repository.JobRepository
 	templates *repository.TemplateRepository
+	blocks    *repository.BlockRepository
+	media     *repository.MediaRepository
 	tracking  *repository.TrackingRepository
 	sendry    *sendry.Manager // MTA servers; nil means none configured
 	domains   *repository.DomainRepository
@@ -106,6 +117,8 @@ func New(db *sql.DB, logger *slog.Logger, version string) *Server {
 		campaigns: repository.NewCampaignRepository(db),
 		jobs:      repository.NewJobRepository(db),
 		templates: repository.NewTemplateRepository(db),
+		blocks:    repository.NewBlockRepository(db),
+		media:     repository.NewMediaRepository(db),
 		tracking:  repository.NewTrackingRepository(db),
 		domains:   repository.NewDomainRepository(db),
 		dkim:      repository.NewDKIMRepository(db),

@@ -245,6 +245,10 @@ func (db *DB) Migrate() error {
 			return fmt.Errorf("%s.mcp_created_by: %w", m.table, err)
 		}
 	}
+	// Versions keep the blocks of a builder template, so it can be restored.
+	if err := db.addVersionBlocks(); err != nil {
+		return fmt.Errorf("template_versions.sections: %w", err)
+	}
 	// Change counters: change_seq grows by trigger on every write to a campaign
 	// or a recipient list (and its recipients or versions) from any path;
 	// mcp_seen_seq is set by the MCP tools to change_seq at the end of their own
@@ -307,6 +311,44 @@ func (db *DB) Migrate() error {
 	}
 
 	return nil
+}
+
+// VersionBlocksBackfill copies the blocks and container settings of builder
+// templates into the row of their current version, which has the same content.
+// A condition may be appended. The blocks of older versions are not known.
+const VersionBlocksBackfill = `
+	UPDATE template_versions SET (sections, container) = (
+		SELECT t.sections, json_object('width', t.container_width, 'radius', t.container_radius,
+			'radius_top', t.container_radius_top, 'radius_bottom', t.container_radius_bottom,
+			'padding_v', t.container_padding_v, 'padding_h', t.container_padding_h,
+			'transparent', json(CASE WHEN t.container_transparent THEN 'true' ELSE 'false' END),
+			'page_background', t.page_background)
+		FROM templates t WHERE t.id = template_versions.template_id)
+	WHERE EXISTS (SELECT 1 FROM templates t WHERE t.id = template_versions.template_id
+		AND t.current_version = template_versions.version AND t.sections NOT IN ('', '[]', 'null'))`
+
+// addVersionBlocks adds the block columns of template_versions and fills them
+// for the current versions, in one transaction; a table that has them is left
+// alone.
+func (db *DB) addVersionBlocks() error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("ALTER TABLE template_versions ADD COLUMN sections TEXT NOT NULL DEFAULT ''"); err != nil {
+		if strings.Contains(err.Error(), "duplicate column") {
+			return nil
+		}
+		return err
+	}
+	if _, err := tx.Exec("ALTER TABLE template_versions ADD COLUMN container TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(VersionBlocksBackfill); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // addMCPCreatedBy adds table.mcp_created_by and fills it from the audit log in

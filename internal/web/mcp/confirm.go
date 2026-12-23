@@ -135,6 +135,34 @@ func confirmScheduled(tool, code, what string, jobs []repository.UnfinishedJob, 
 		"Show this warning to the person, and only after their explicit yes repeat the call with confirm_code %q", scheduledList(jobs), what, want)
 }
 
+// confirmContent refuses a change of what a template looks like until the call
+// carries the code of the warning, when the next emails are sent with it: by a
+// site through the API or by a launch scheduled in the panel.
+func (s *Server) confirmContent(tool, code, what string, old, t *models.Template) error {
+	jobs, err := s.campaigns.ScheduledWithTemplate(t.ID)
+	if err != nil {
+		return s.internal("scheduled launches of a template", err)
+	}
+	live, err := s.sends.TemplateSentByAPI(t.ID)
+	if err != nil {
+		return s.internal("sends of a template", err)
+	}
+	state := []any{t.ID, old.CurrentVersion, t.Subject, t.Preheader, t.HTML, t.Text}
+	if !live {
+		return confirmScheduled(tool, code, what, jobs, state)
+	}
+	want := confirmCode(tool, "live", jobs, state)
+	if strings.TrimSpace(code) == want {
+		return nil
+	}
+	also := ""
+	if len(jobs) > 0 {
+		also = " It is also used by a launch that has not started yet: " + scheduledList(jobs) + "."
+	}
+	return userErrf("WARNING: template %q is IN USE: a site sends it through the API, and this change (%s) reaches the next emails to real people at once.%s Nothing was saved. "+
+		"Show this warning and the change to the person, and only after their explicit yes repeat the call with confirm_code %q", capName(old.Name), what, also, want)
+}
+
 // liveFields lists the changed campaign fields that a launch scheduled in the
 // panel reads when it starts. The name is one while UTM tags are on.
 func liveFields(old, c *models.Campaign) []string {

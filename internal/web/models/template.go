@@ -31,6 +31,38 @@ type Template struct {
 	MCPCreatedBy string `json:"-"`
 }
 
+// TemplateContainer is the look of the email around the sections of a builder
+// template.
+type TemplateContainer struct {
+	Width          int    `json:"width"`
+	Radius         int    `json:"radius"`
+	RadiusTop      int    `json:"radius_top"`
+	RadiusBottom   int    `json:"radius_bottom"`
+	PaddingV       int    `json:"padding_v"`
+	PaddingH       int    `json:"padding_h"`
+	Transparent    bool   `json:"transparent"`
+	PageBackground string `json:"page_background"`
+}
+
+// Container returns the container settings of the template.
+func (t *Template) Container() TemplateContainer {
+	return TemplateContainer{
+		Width: t.ContainerWidth, Radius: t.ContainerRadius, RadiusTop: t.ContainerRadiusTop, RadiusBottom: t.ContainerRadiusBottom,
+		PaddingV: t.ContainerPaddingV, PaddingH: t.ContainerPaddingH, Transparent: t.ContainerTransparent, PageBackground: t.PageBackground,
+	}
+}
+
+// SetContainer replaces the container settings of the template.
+func (t *Template) SetContainer(c TemplateContainer) {
+	t.ContainerWidth, t.ContainerRadius, t.ContainerRadiusTop, t.ContainerRadiusBottom = c.Width, c.Radius, c.RadiusTop, c.RadiusBottom
+	t.ContainerPaddingV, t.ContainerPaddingH, t.ContainerTransparent, t.PageBackground = c.PaddingV, c.PaddingH, c.Transparent, c.PageBackground
+}
+
+// HasSections reports whether the template is made of builder sections.
+func (t *Template) HasSections() bool {
+	return t.Sections != "" && t.Sections != "[]" && t.Sections != "null"
+}
+
 // TemplateSection is a part of a builder template. It is a copy of a library
 // block taken when the block was added: edits of the section never touch the
 // block and edits of the block never touch the template.
@@ -72,6 +104,18 @@ type TemplateVersion struct {
 	ChangeNote string    `json:"change_note"`
 	CreatedBy  string    `json:"created_by"`
 	CreatedAt  time.Time `json:"created_at"`
+
+	// Blocks of a builder template at this version, to restore it; "" for
+	// plain HTML and for versions saved before they were kept.
+	Sections  string `json:"-"` // JSON []TemplateSection; not loaded by GetVersions
+	Container string `json:"-"` // JSON TemplateContainer; not loaded by GetVersions
+	HasBlocks bool   `json:"-"`
+}
+
+// RestorableTo reports whether t can be returned to this version: a builder
+// template needs the saved blocks.
+func (v *TemplateVersion) RestorableTo(t *Template) bool {
+	return v.Version != t.CurrentVersion && (v.HasBlocks || !t.HasSections())
 }
 
 // TemplateListFilter for filtering template list
