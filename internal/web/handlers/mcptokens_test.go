@@ -285,3 +285,22 @@ func TestMCPTokenCreate_LimitRefused(t *testing.T) {
 		t.Errorf("tokens: %d", n)
 	}
 }
+
+// Every group is offered on the form exactly once: a group without a section
+// would silently disappear from it.
+func TestMCPPermissionSectionsCoverAllGroups(t *testing.T) {
+	seen := map[string]int{}
+	for _, sec := range models.MCPPermissionSectionsForRole(models.RoleAdmin) {
+		for _, p := range sec.Permissions {
+			seen[p.Key]++
+		}
+	}
+	for _, p := range models.MCPPermissions {
+		if seen[p.Key] != 1 {
+			t.Errorf("%s is shown %d times", p.Key, seen[p.Key])
+		}
+	}
+	if got, _ := models.NormalizeMCPPermissions([]string{"send_test_any"}); !slices.Equal(got, []string{"read", "send_test", "send_test_any"}) {
+		t.Errorf("send_test_any must bring send_test: %v", got)
+	}
+}

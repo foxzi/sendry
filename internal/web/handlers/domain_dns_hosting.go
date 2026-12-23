@@ -45,6 +45,17 @@ func (p providerZone) NeedsManualFix() bool {
 	return false
 }
 
+// HasEditable tells whether some record can be edited and published, even
+// when it is up to date now.
+func (p providerZone) HasEditable() bool {
+	for _, r := range p.Plan {
+		if r.Editable() {
+			return true
+		}
+	}
+	return false
+}
+
 // HasChanges tells whether publishing would create or replace a record.
 func (p providerZone) HasChanges() bool {
 	for _, r := range p.Plan {

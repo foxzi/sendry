@@ -20,6 +20,8 @@ type Manager struct {
 	// serverInfoTTL instead of on every page with server statuses
 	infoMu sync.Mutex
 	info   map[string]cachedServerInfo
+	// infoFailed is when OutgoingIPs last got no answer from a server
+	infoFailed map[string]time.Time
 }
 
 type cachedServerInfo struct {
@@ -29,12 +31,21 @@ type cachedServerInfo struct {
 
 const serverInfoTTL = 10 * time.Minute
 
+// How long OutgoingIPs waits for the servers, and for how long it does not
+// ask again one that did not answer: pages must not hang on an offline MTA.
+const (
+	outgoingIPsTimeout = 3 * time.Second
+	serverInfoRetry    = time.Minute
+)
+
 // NewManager creates a new Sendry manager
 func NewManager(servers []config.SendryServer) *Manager {
 	m := &Manager{
 		clients: make(map[string]*Client),
 		servers: servers,
 		info:    make(map[string]cachedServerInfo),
+
+		infoFailed: make(map[string]time.Time),
 	}
 
 	for _, s := range servers {
@@ -98,29 +109,102 @@ type ServerAddress struct {
 // fillServerInfo adds the hostname and addresses of an online server,
 // from the cache when it is fresh. A failed request keeps the last answer.
 func (m *Manager) fillServerInfo(ctx context.Context, status *ServerStatus, client *Client) {
-	m.infoMu.Lock()
-	cached, ok := m.info[status.Name]
-	m.infoMu.Unlock()
-
-	info := cached.info
-	if !ok || time.Since(cached.at) > serverInfoTTL {
-		if fresh, err := client.ServerInfo(ctx); err == nil {
-			info = fresh
-			m.infoMu.Lock()
-			m.info[status.Name] = cachedServerInfo{info: fresh, at: time.Now()}
-			m.infoMu.Unlock()
-		}
-	}
+	info, _ := m.serverInfo(ctx, status.Name, client)
 	if info == nil {
 		return
 	}
 	status.Hostname = info.Hostname
+	status.Addresses = serverAddresses(info)
+}
+
+// serverInfo returns the cached answer of a server while it is fresh, else
+// asks again. On an error the last known answer is returned with it.
+func (m *Manager) serverInfo(ctx context.Context, name string, client *Client) (*ServerInfoResponse, error) {
+	m.infoMu.Lock()
+	cached, ok := m.info[name]
+	m.infoMu.Unlock()
+	if ok && time.Since(cached.at) <= serverInfoTTL {
+		return cached.info, nil
+	}
+	fresh, err := client.ServerInfo(ctx)
+	if err != nil {
+		return cached.info, err
+	}
+	m.infoMu.Lock()
+	m.info[name] = cachedServerInfo{info: fresh, at: time.Now()}
+	delete(m.infoFailed, name)
+	m.infoMu.Unlock()
+	return fresh, nil
+}
+
+func serverAddresses(info *ServerInfoResponse) []ServerAddress {
+	var addrs []ServerAddress
 	if info.IPv4 != "" {
-		status.Addresses = append(status.Addresses, ServerAddress{IP: info.IPv4, Public: isPublicIP(info.IPv4), IPv4: true})
+		addrs = append(addrs, ServerAddress{IP: info.IPv4, Public: isPublicIP(info.IPv4), IPv4: true})
 	}
 	if info.IPv6 != "" {
-		status.Addresses = append(status.Addresses, ServerAddress{IP: info.IPv6, Public: isPublicIP(info.IPv6)})
+		addrs = append(addrs, ServerAddress{IP: info.IPv6, Public: isPublicIP(info.IPv6)})
 	}
+	return addrs
+}
+
+// OutgoingIPs returns the public addresses the servers send from, in config
+// order, and the names of the servers whose address is not known: offline
+// ones, an MTA version that does not report it, a server behind NAT.
+func (m *Manager) OutgoingIPs(ctx context.Context) (ips, unknown []string) {
+	ctx, cancel := context.WithTimeout(ctx, outgoingIPsTimeout)
+	defer cancel()
+
+	infos := make([]*ServerInfoResponse, len(m.servers))
+	var wg sync.WaitGroup
+	for i, s := range m.servers {
+		client, err := m.GetClient(s.Name)
+		if err != nil {
+			continue
+		}
+		m.infoMu.Lock()
+		failed, known := m.infoFailed[s.Name], m.info[s.Name].info
+		m.infoMu.Unlock()
+		if time.Since(failed) < serverInfoRetry {
+			infos[i] = known
+			continue
+		}
+		wg.Add(1)
+		go func(i int, name string) {
+			defer wg.Done()
+			info, err := m.serverInfo(ctx, name, client)
+			infos[i] = info
+			if err != nil {
+				m.infoMu.Lock()
+				m.infoFailed[name] = time.Now()
+				m.infoMu.Unlock()
+			}
+		}(i, s.Name)
+	}
+	wg.Wait()
+
+	seen := make(map[string]bool)
+	for i, s := range m.servers {
+		found, nat := false, false
+		if infos[i] != nil {
+			for _, a := range serverAddresses(infos[i]) {
+				if !a.Public {
+					// Receivers see another IPv4; a local IPv6 is just not used.
+					nat = nat || a.IPv4
+					continue
+				}
+				found = true
+				if !seen[a.IP] {
+					seen[a.IP] = true
+					ips = append(ips, a.IP)
+				}
+			}
+		}
+		if !found || nat {
+			unknown = append(unknown, s.Name)
+		}
+	}
+	return ips, unknown
 }
 
 func isPublicIP(s string) bool {

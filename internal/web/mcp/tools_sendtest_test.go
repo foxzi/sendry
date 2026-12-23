@@ -76,7 +76,29 @@ func sendTestSetup(t *testing.T, tune func(*Server), perms ...string) (*sql.DB, 
 	if _, err := d.Exec(`INSERT INTO users (id, email, name, role, password_hash) VALUES ('u2', 'Colleague@Example.com', '', 'user', 'x')`); err != nil {
 		t.Fatal(err)
 	}
+	if err := repository.NewDomainRepository(d).Create(&models.Domain{Domain: "example.com", Mode: "production"}); err != nil {
+		t.Fatal(err)
+	}
 	return d, connect(t, srv.URL, issue(t, d, perms...).Token), mta
+}
+
+// testTemplate makes a template with a variable in every part.
+func testTemplate(t *testing.T, d *sql.DB, name string) string {
+	t.Helper()
+	tpl := &models.Template{Name: name, Subject: "Hello {{Promo}}", HTML: `<p>Code {{Promo}} for {{email}} {{unsubscribe_url}}</p><img src="/uploads/a.png">`, Text: "Code {{Promo}}"}
+	if err := repository.NewTemplateRepository(d).Create(tpl, "test"); err != nil {
+		t.Fatal(err)
+	}
+	return tpl.ID
+}
+
+// testArgs are the arguments of a test email of the template, with extra ones.
+func testArgs(tpl string, extra map[string]any) map[string]any {
+	args := map[string]any{"template_id": tpl, "from": "news@example.com"}
+	for k, v := range extra {
+		args[k] = v
+	}
+	return args
 }
 
 // testCampaign makes a campaign with versions of the given templates.
@@ -132,11 +154,13 @@ func TestToolNamesSendTestGroup(t *testing.T) {
 
 func TestSendTestEmailToOwnerByDefault(t *testing.T) {
 	d, cs, mta := sendTestSetup(t, func(s *Server) { s.WithPublicURL("https://panel.example.com") }, models.MCPPermSendTest)
-	c, _ := testCampaign(t, d, "Hello {{Promo}}")
+	tpl := testTemplate(t, d, "Promo")
 
 	var out sendTestOut
-	decode(t, call(t, cs, "send_test_email", map[string]any{"campaign_id": c.ID}), &out)
-	if out.Queued != 1 || out.Failed != 0 || out.Server != "mx1" || out.Variant != "A" || len(out.Results) != 1 ||
+	decode(t, call(t, cs, "send_test_email", testArgs(tpl, map[string]any{
+		"from_name": "News", "reply_to": "reply@example.com", "variables": map[string]any{"Promo": "SPRING10"},
+	})), &out)
+	if out.Queued != 1 || out.Failed != 0 || out.Server != "mx1" || out.TemplateID != tpl || out.Template != "Promo" || out.Version != 1 || len(out.Results) != 1 ||
 		out.Results[0].To != "u1@example.com" || out.Results[0].Status != "queued" || out.Results[0].MessageID != "msg-u1@example.com" {
 		t.Fatalf("out: %+v", out)
 	}
@@ -156,16 +180,14 @@ func TestSendTestEmailToOwnerByDefault(t *testing.T) {
 	// recorded as a test send, delivery tracked by the worker
 	sends := testSends(t, d)
 	if len(sends) != 1 || sends[0].Kind != models.SendKindTest || sends[0].Status != models.SendStatusQueued || sends[0].ServerMsgID != "msg-u1@example.com" ||
-		sends[0].SenderDomain != "example.com" || sends[0].ServerName != "mx1" || sends[0].TemplateID == "" {
+		sends[0].SenderDomain != "example.com" || sends[0].ServerName != "mx1" || sends[0].TemplateID != tpl {
 		t.Errorf("sends: %+v", sends)
 	}
-
-	// audited like the panel's test send: with the recipients (panel users)
 	var found bool
 	for _, a := range auditRows(t, d) {
 		if a.Action == "test_send" {
 			found = true
-			if a.EntityID != c.ID || !strings.Contains(a.Details, `"to":["u1@example.com"]`) || !strings.Contains(a.Details, `"source":"mcp"`) || !strings.Contains(a.Details, `"recipients":1`) {
+			if a.EntityType != "template" || a.EntityID != tpl || !strings.Contains(a.Details, `"to":["u1@example.com"]`) || !strings.Contains(a.Details, `"source":"mcp"`) || !strings.Contains(a.Details, `"recipients":1`) {
 				t.Errorf("audit: %+v", a)
 			}
 		}
@@ -175,30 +197,57 @@ func TestSendTestEmailToOwnerByDefault(t *testing.T) {
 	}
 }
 
-func TestSendTestEmailVariantAndServer(t *testing.T) {
+// The template by name, its own subject replaced, sample values for the rest.
+func TestSendTestEmailByNameWithSubject(t *testing.T) {
 	d, cs, mta := sendTestSetup(t, nil, models.MCPPermSendTest)
-	c, _ := testCampaign(t, d, "First", "Second")
-	var out sendTestOut
-	decode(t, call(t, cs, "send_test_email", map[string]any{"campaign_id": c.ID, "variant": "b", "server": "mx2"}), &out)
-	if out.Variant != "B" || out.Server != "mx2" || !strings.HasPrefix(mta.sent()[0].Subject, "[TEST] Second") {
-		t.Errorf("out: %+v %+v", out, mta.sent())
+	testTemplate(t, d, "Promo")
+	call(t, cs, "send_test_email", map[string]any{"template_name": "Promo", "from": "news@example.com", "subject": "Look: {{Promo}}", "variables": map[string]any{"Promo": "X"}})
+	call(t, cs, "send_test_email", map[string]any{"template_name": "Promo", "from": "news@example.com"})
+	reqs := mta.sent()
+	if len(reqs) != 2 || reqs[0].Subject != "[TEST] Look: X" || reqs[0].From != "news@example.com" || strings.Contains(reqs[1].Subject, "{{") {
+		t.Errorf("requests: %+v", reqs)
 	}
-	if msg := callErr(t, cs, "send_test_email", map[string]any{"campaign_id": c.ID, "variant": "C"}); !strings.Contains(msg, "no active version") {
-		t.Errorf("variant C: %s", msg)
+}
+
+func TestSendTestEmailServer(t *testing.T) {
+	d, cs, mta := sendTestSetup(t, nil, models.MCPPermSendTest)
+	tpl := testTemplate(t, d, "Promo")
+	server := func(extra map[string]any) string {
+		var out sendTestOut
+		decode(t, call(t, cs, "send_test_email", testArgs(tpl, extra)), &out)
+		return out.Server
 	}
-	if msg := callErr(t, cs, "send_test_email", map[string]any{"campaign_id": c.ID, "server": "nope"}); !strings.Contains(msg, "not found") {
+	if got := server(map[string]any{"server": "mx2"}); got != "mx2" {
+		t.Errorf("given server: %s", got)
+	}
+	// by default the server the sender domain is deployed to
+	domains := repository.NewDomainRepository(d)
+	dom, err := domains.GetByDomain("example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := domains.CreateDeployment(dom.ID, "mx1", "failed", "", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := domains.CreateDeployment(dom.ID, "mx2", "deployed", "h", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := server(nil); got != "mx2" {
+		t.Errorf("default server: %s", got)
+	}
+	if msg := callErr(t, cs, "send_test_email", testArgs(tpl, map[string]any{"server": "nope"})); !strings.Contains(msg, "not found") {
 		t.Errorf("server: %s", msg)
 	}
-	if len(mta.sent()) != 1 {
-		t.Errorf("refused calls sent mail: %d", len(mta.sent()))
+	if len(mta.sent()) != 2 {
+		t.Errorf("sent: %d", len(mta.sent()))
 	}
 }
 
 func TestSendTestEmailRecipientRestriction(t *testing.T) {
 	d, cs, mta := sendTestSetup(t, nil, models.MCPPermSendTest)
-	c, _ := testCampaign(t, d, "Hi")
+	tpl := testTemplate(t, d, "Promo")
 	send := func(to ...string) string {
-		return callErr(t, cs, "send_test_email", map[string]any{"campaign_id": c.ID, "to": to})
+		return callErr(t, cs, "send_test_email", testArgs(tpl, map[string]any{"to": to}))
 	}
 	// an outsider, another panel user without the addresses right, a bad address
 	for _, to := range [][]string{{"victim@gmail.com"}, {"u1@example.com", "victim@gmail.com"}, {"colleague@example.com"}, {"not an address"}} {
@@ -214,7 +263,7 @@ func TestSendTestEmailRecipientRestriction(t *testing.T) {
 	}
 	// own address in any case, listed twice: one email
 	var out sendTestOut
-	decode(t, call(t, cs, "send_test_email", map[string]any{"campaign_id": c.ID, "to": []string{"U1@Example.com", "u1@example.com"}}), &out)
+	decode(t, call(t, cs, "send_test_email", testArgs(tpl, map[string]any{"to": []string{"U1@Example.com", "u1@example.com"}})), &out)
 	if out.Queued != 1 || len(mta.sent()) != 1 {
 		t.Errorf("own address twice: %+v", out)
 	}
@@ -222,45 +271,57 @@ func TestSendTestEmailRecipientRestriction(t *testing.T) {
 
 func TestSendTestEmailPanelUsersNeedAddressesRight(t *testing.T) {
 	d, cs, mta := sendTestSetup(t, nil, models.MCPPermSendTest, models.MCPPermPII)
-	c, _ := testCampaign(t, d, "Hi")
+	tpl := testTemplate(t, d, "Promo")
 	var out sendTestOut
-	decode(t, call(t, cs, "send_test_email", map[string]any{"campaign_id": c.ID, "to": []string{"u1@example.com", "colleague@example.com"}}), &out)
+	decode(t, call(t, cs, "send_test_email", testArgs(tpl, map[string]any{"to": []string{"u1@example.com", "colleague@example.com"}})), &out)
 	if out.Queued != 2 || len(mta.sent()) != 2 {
 		t.Fatalf("out: %+v", out)
 	}
-	// still not an outsider, nor too many
-	if msg := callErr(t, cs, "send_test_email", map[string]any{"campaign_id": c.ID, "to": []string{"victim@gmail.com"}}); !strings.Contains(msg, "not allowed") {
+	if msg := callErr(t, cs, "send_test_email", testArgs(tpl, map[string]any{"to": []string{"victim@gmail.com"}})); !strings.Contains(msg, "not allowed") {
 		t.Errorf("outsider: %s", msg)
 	}
-	many := []string{"a@example.com", "b@example.com", "c@example.com", "d@example.com", "e@example.com", "f@example.com"}
-	if msg := callErr(t, cs, "send_test_email", map[string]any{"campaign_id": c.ID, "to": many}); !strings.Contains(msg, "at most 5") {
+}
+
+// The "any address" right alone is enough: it brings the test tool with it.
+func TestSendTestEmailAnyAddress(t *testing.T) {
+	d, cs, mta := sendTestSetup(t, nil, models.MCPPermSendTestAny)
+	tpl := testTemplate(t, d, "Promo")
+	var out sendTestOut
+	decode(t, call(t, cs, "send_test_email", testArgs(tpl, map[string]any{"to": []string{"someone@gmail.com"}})), &out)
+	if reqs := mta.sent(); out.Queued != 1 || len(reqs) != 1 || !slices.Equal(reqs[0].To, []string{"someone@gmail.com"}) || !strings.HasPrefix(reqs[0].Subject, "[TEST] ") {
+		t.Fatalf("out: %+v", out)
+	}
+	if msg := callErr(t, cs, "send_test_email", testArgs(tpl, map[string]any{"to": []string{"not an address"}})); !strings.Contains(msg, "not a valid address") {
+		t.Errorf("bad address: %s", msg)
+	}
+	many := []string{"a@x.com", "b@x.com", "c@x.com", "d@x.com", "e@x.com", "f@x.com"}
+	if msg := callErr(t, cs, "send_test_email", testArgs(tpl, map[string]any{"to": many})); !strings.Contains(msg, "at most 5") {
 		t.Errorf("too many: %s", msg)
 	}
 }
 
 func TestSendTestEmailRefusals(t *testing.T) {
 	d, cs, mta := sendTestSetup(t, nil, models.MCPPermSendTest)
-	empty := &models.Campaign{Name: "Empty", FromEmail: "news@example.com"}
-	if err := repository.NewCampaignRepository(d).Create(empty); err != nil {
-		t.Fatal(err)
-	}
-	for args, want := range map[string]string{
-		`{"campaign_id":"nope"}`:             "not found",
-		`{"campaign_id":""}`:                 "campaign_id is required",
-		`{"campaign_id":"` + empty.ID + `"}`: "no template version",
+	tpl := testTemplate(t, d, "Promo")
+	for name, c := range map[string]struct {
+		args map[string]any
+		want string
+	}{
+		"no template":      {map[string]any{"from": "news@example.com"}, "template id or name"},
+		"unknown template": {testArgs("nope", nil), "not found"},
+		"foreign domain":   {testArgs(tpl, map[string]any{"from": "ceo@bank.com"}), "not managed in the panel"},
+		"empty sender":     {testArgs(tpl, map[string]any{"from": " "}), "from is required"},
+		"name in address":  {testArgs(tpl, map[string]any{"from": "News <news@example.com>"}), "not a valid address"},
+		"header injection": {testArgs(tpl, map[string]any{"from_name": "A\r\nBcc: x@x.com"}), "line breaks"},
 	} {
-		var a map[string]any
-		_ = json.Unmarshal([]byte(args), &a)
-		if msg := callErr(t, cs, "send_test_email", a); !strings.Contains(msg, want) {
-			t.Errorf("%s: %s", args, msg)
+		if msg := callErr(t, cs, "send_test_email", c.args); !strings.Contains(msg, c.want) {
+			t.Errorf("%s: %s", name, msg)
 		}
 	}
-	// a template that does not render
-	c, ids := testCampaign(t, d, "Hi")
-	if _, err := d.Exec(`UPDATE templates SET html = '<p>{{ .Broken | nosuchfunc }}</p>' WHERE id = ?`, ids[0]); err != nil {
+	if _, err := d.Exec(`UPDATE templates SET html = '<p>{{ .Broken | nosuchfunc }}</p>' WHERE id = ?`, tpl); err != nil {
 		t.Fatal(err)
 	}
-	if msg := callErr(t, cs, "send_test_email", map[string]any{"campaign_id": c.ID}); msg == "" {
+	if msg := callErr(t, cs, "send_test_email", testArgs(tpl, nil)); msg == "" {
 		t.Error("broken template accepted")
 	}
 	if len(mta.sent()) != 0 || len(testSends(t, d)) != 0 {
@@ -271,8 +332,8 @@ func TestSendTestEmailRefusals(t *testing.T) {
 func TestSendTestEmailNoMTA(t *testing.T) {
 	d, srv := setup(t)
 	cs := connect(t, srv.URL, issue(t, d, models.MCPPermSendTest).Token)
-	c, _ := testCampaign(t, d, "Hi")
-	if msg := callErr(t, cs, "send_test_email", map[string]any{"campaign_id": c.ID}); !strings.Contains(msg, "no MTA server") {
+	c, ids := testCampaign(t, d, "Hi")
+	if msg := callErr(t, cs, "send_test_email", testArgs(ids[0], nil)); !strings.Contains(msg, "no MTA server") {
 		t.Errorf("no MTA: %s", msg)
 	}
 	if msg := callErr(t, cs, "launch_pilot", map[string]any{"campaign_id": c.ID, "list_id": "x"}); !strings.Contains(msg, "no MTA server") {
@@ -282,10 +343,10 @@ func TestSendTestEmailNoMTA(t *testing.T) {
 
 func TestSendTestEmailMTAFailureIsRecordedAndHidden(t *testing.T) {
 	d, cs, mta := sendTestSetup(t, nil, models.MCPPermSendTest)
-	c, _ := testCampaign(t, d, "Hi")
+	tpl := testTemplate(t, d, "Promo")
 	mta.fail = true
 	var out sendTestOut
-	decode(t, call(t, cs, "send_test_email", map[string]any{"campaign_id": c.ID}), &out)
+	decode(t, call(t, cs, "send_test_email", testArgs(tpl, nil)), &out)
 	if out.Failed != 1 || out.Queued != 0 || out.Results[0].Status != "failed" || strings.Contains(out.Results[0].Error, "secret") {
 		t.Errorf("out: %+v", out)
 	}
@@ -296,19 +357,19 @@ func TestSendTestEmailMTAFailureIsRecordedAndHidden(t *testing.T) {
 }
 
 func TestSendTestEmailRateLimit(t *testing.T) {
-	d, cs, mta := sendTestSetup(t, func(s *Server) { s.testQuota = newQuota(3, time.Hour) }, models.MCPPermSendTest, models.MCPPermPII)
-	c, _ := testCampaign(t, d, "Hi")
-	two := map[string]any{"campaign_id": c.ID, "to": []string{"u1@example.com", "colleague@example.com"}}
+	d, cs, mta := sendTestSetup(t, func(s *Server) { s.testQuota = newQuota(3, time.Hour) }, models.MCPPermSendTestAny)
+	tpl := testTemplate(t, d, "Promo")
+	two := testArgs(tpl, map[string]any{"to": []string{"a@x.com", "b@x.com"}})
 	call(t, cs, "send_test_email", two)
-	// two more do not fit in the three left... one does
+	// two more do not fit in the one left; one does
 	if msg := callErr(t, cs, "send_test_email", two); !strings.Contains(msg, "limit reached") {
 		t.Errorf("second call: %s", msg)
 	}
 	if len(mta.sent()) != 2 {
 		t.Fatalf("a refused call sent mail: %d", len(mta.sent()))
 	}
-	call(t, cs, "send_test_email", map[string]any{"campaign_id": c.ID})
-	if msg := callErr(t, cs, "send_test_email", map[string]any{"campaign_id": c.ID}); !strings.Contains(msg, "limit reached") {
+	call(t, cs, "send_test_email", testArgs(tpl, nil))
+	if msg := callErr(t, cs, "send_test_email", testArgs(tpl, nil)); !strings.Contains(msg, "limit reached") {
 		t.Errorf("fourth email: %s", msg)
 	}
 }
@@ -680,11 +741,11 @@ func TestLaunchPilotListSmallerThanLimit(t *testing.T) {
 func TestSendTestEmailInvalidOwnerAddress(t *testing.T) {
 	var srv *Server
 	d, cs, mta := sendTestSetup(t, func(s *Server) { srv = s; s.testQuota = newQuota(1, time.Hour) }, models.MCPPermSendTest)
-	c, _ := testCampaign(t, d, "Hi")
+	tpl := testTemplate(t, d, "Promo")
 	if _, err := d.Exec(`UPDATE users SET email = 'not-an-address' WHERE id = 'u1'`); err != nil {
 		t.Fatal(err)
 	}
-	msg := callErr(t, cs, "send_test_email", map[string]any{"campaign_id": c.ID})
+	msg := callErr(t, cs, "send_test_email", testArgs(tpl, nil))
 	if !strings.Contains(msg, "not a valid address") || strings.Contains(msg, "not-an-address") {
 		t.Errorf("message: %s", msg)
 	}
@@ -702,17 +763,20 @@ func TestSendTestQuotaSharedByTokensAndNotSpentByRefusals(t *testing.T) {
 		mta.config(s)
 		s.testQuota = newQuota(2, time.Hour)
 	})
+	if err := repository.NewDomainRepository(d).Create(&models.Domain{Domain: "example.com", Mode: "production"}); err != nil {
+		t.Fatal(err)
+	}
 	cs1 := connect(t, srv.URL, issue(t, d, models.MCPPermSendTest).Token)
 	cs2 := connect(t, srv.URL, issue(t, d, models.MCPPermSendTest).Token) // same user u1
-	c, _ := testCampaign(t, d, "Hi")
+	tpl := testTemplate(t, d, "Promo")
 	for i := 0; i < 5; i++ {
-		callErr(t, cs1, "send_test_email", map[string]any{"campaign_id": c.ID, "to": []string{"victim@gmail.com"}})
-		callErr(t, cs1, "send_test_email", map[string]any{"campaign_id": "nope"})
+		callErr(t, cs1, "send_test_email", testArgs(tpl, map[string]any{"to": []string{"victim@gmail.com"}}))
+		callErr(t, cs1, "send_test_email", testArgs("nope", nil))
 	}
-	call(t, cs1, "send_test_email", map[string]any{"campaign_id": c.ID})
-	call(t, cs2, "send_test_email", map[string]any{"campaign_id": c.ID})
+	call(t, cs1, "send_test_email", testArgs(tpl, nil))
+	call(t, cs2, "send_test_email", testArgs(tpl, nil))
 	for _, cs := range []*sdk.ClientSession{cs1, cs2} {
-		if msg := callErr(t, cs, "send_test_email", map[string]any{"campaign_id": c.ID}); !strings.Contains(msg, "limit reached") {
+		if msg := callErr(t, cs, "send_test_email", testArgs(tpl, nil)); !strings.Contains(msg, "limit reached") {
 			t.Errorf("third email: %s", msg)
 		}
 	}
@@ -723,9 +787,9 @@ func TestSendTestQuotaSharedByTokensAndNotSpentByRefusals(t *testing.T) {
 
 func TestSendTestEmailMixedCaseUserEmail(t *testing.T) {
 	d, cs, mta := sendTestSetup(t, nil, models.MCPPermSendTest, models.MCPPermPII)
-	c, _ := testCampaign(t, d, "Hi")
+	tpl := testTemplate(t, d, "Promo")
 	var out sendTestOut
-	decode(t, call(t, cs, "send_test_email", map[string]any{"campaign_id": c.ID, "to": []string{"COLLEAGUE@example.COM"}}), &out)
+	decode(t, call(t, cs, "send_test_email", testArgs(tpl, map[string]any{"to": []string{"COLLEAGUE@example.COM"}})), &out)
 	if out.Queued != 1 || mta.sent()[0].To[0] != "colleague@example.com" {
 		t.Errorf("out: %+v", out)
 	}

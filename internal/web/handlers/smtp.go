@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/foxzi/sendry/internal/web/audit"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
 	smtpclient "github.com/foxzi/sendry/internal/web/smtp"
@@ -132,13 +133,19 @@ func (h *Handlers) SMTPUpdate(w http.ResponseWriter, r *http.Request) {
 	user := h.getUserFromContext(r)
 	email, _ := user["Email"].(string)
 	h.settings.LogAction(r, userID, email, "update", "smtp_server", srv.ID,
-		auditJSON(map[string]any{"name": srv.Name}))
+		auditJSON(map[string]any{
+			"name": srv.Name, "changes": audit.SMTPServer(existing, srv), "password_changed": r.FormValue("password") != "",
+		}))
 	http.Redirect(w, r, "/settings/smtp", http.StatusSeeOther)
 }
 
 func (h *Handlers) SMTPDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	userID := middleware.GetUserID(r)
+	details := map[string]any{}
+	if srv, err := h.userSMTP.GetByID(id, userID); err == nil && srv != nil {
+		details["name"], details["host"] = srv.Name, srv.Host
+	}
 	if err := h.userSMTP.Delete(id, userID); err != nil {
 		h.logger.Error("delete smtp", "error", err)
 		h.error(w, r, http.StatusInternalServerError, "Failed to delete SMTP server")
@@ -146,7 +153,7 @@ func (h *Handlers) SMTPDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	user := h.getUserFromContext(r)
 	email, _ := user["Email"].(string)
-	h.settings.LogAction(r, userID, email, "delete", "smtp_server", id, "{}")
+	h.settings.LogAction(r, userID, email, "delete", "smtp_server", id, auditJSON(details))
 	http.Redirect(w, r, "/settings/smtp", http.StatusSeeOther)
 }
 
@@ -182,6 +189,7 @@ func (h *Handlers) SMTPTestConnection(w http.ResponseWriter, r *http.Request) {
 		Subject:  "[sendry] SMTP connection test",
 		HTML:     "<p>If you see this message, your SMTP server is configured correctly.</p>",
 	})
+	h.logAudit(r, "test_send", "smtp_server", id, auditOutcome(map[string]any{"name": srv.Name, "to": to}, err))
 	if err != nil {
 		h.json(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return

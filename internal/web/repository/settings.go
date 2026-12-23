@@ -68,6 +68,18 @@ func (r *SettingsRepository) GetGlobalVariablesMap() (map[string]string, error) 
 	return vars, nil
 }
 
+// GetVariable returns a global variable, an empty one when there is none
+func (r *SettingsRepository) GetVariable(key string) (models.GlobalVariable, error) {
+	v := models.GlobalVariable{Key: key}
+	err := r.db.QueryRow(`
+		SELECT value, COALESCE(description, ''), updated_at FROM global_variables WHERE key = ?`, key,
+	).Scan(&v.Value, &v.Description, &v.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return v, nil
+	}
+	return v, err
+}
+
 // SetVariable sets a global variable
 func (r *SettingsRepository) SetVariable(key, value, description string) error {
 	_, err := r.db.Exec(`

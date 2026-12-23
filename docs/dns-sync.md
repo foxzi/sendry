@@ -42,6 +42,21 @@ In the panel (domain page → DNS check → "Choose records and publish") the sa
 as a preview, and replacing another DKIM key or the domain's own DMARC policy
 happens only when that record is ticked.
 
+Every value in the preview can be edited by hand, also of a record that is up to
+date; the highlighting shows what is added and removed. An edited value is written
+as it is, nothing is merged into it. If it has a mistake, nothing is published.
+
+The panel offers SPF in two forms:
+
+- with `include:<spf_include>`: the missing terms are added to the current record,
+  nothing is removed;
+- with the public IPs of all MTA servers of the panel (`ip4:`, `ip6:`): they replace
+  `include:<spf_include>`. If the address of some server is unknown (offline, behind
+  NAT, an old MTA version), the include stays and the hint names the server. After
+  adding a server such a record has to be published again.
+
+The DNS check accepts either form. The `dns-sync` command uses only the first one.
+
 ## Cloudflare authentication
 
 Two modes are supported:

@@ -371,12 +371,18 @@
             tip.style.left = Math.max(8, left) + 'px';
         }
         function close(el) { el.classList.remove('is-open'); }
-        document.querySelectorAll('[data-tip]').forEach(function(el) {
-            el.addEventListener('mouseenter', function() { place(el); });
-            el.addEventListener('mouseleave', function() { if (document.activeElement !== el) close(el); });
-            el.addEventListener('focus', function() { place(el); });
-            el.addEventListener('blur', function() { close(el); });
+        // Delegated: a partial reload replaces the tables with the tips in them.
+        function tipOf(node) { return node && node.closest ? node.closest('[data-tip]') : null; }
+        document.addEventListener('mouseover', function(e) {
+            var el = tipOf(e.target);
+            if (el && !el.contains(e.relatedTarget)) place(el);
         });
+        document.addEventListener('mouseout', function(e) {
+            var el = tipOf(e.target);
+            if (el && !el.contains(e.relatedTarget) && document.activeElement !== el) close(el);
+        });
+        document.addEventListener('focusin', function(e) { var el = tipOf(e.target); if (el) place(el); });
+        document.addEventListener('focusout', function(e) { var el = tipOf(e.target); if (el) close(el); });
         window.addEventListener('scroll', function() {
             document.querySelectorAll('[data-tip].is-open').forEach(close);
         }, true);

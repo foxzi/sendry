@@ -129,6 +129,8 @@ func (h *Handlers) DKIMCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.logAudit(r, "create", "dkim_key", key.ID, map[string]any{"name": dkimName(key), "domain": domain, "selector": selector})
+
 	// The key reaches a server only together with a domain that uses it
 	// (see deployDomainToServer): uploading it here would switch the domain
 	// to the new selector before its DNS record exists.
@@ -244,6 +246,8 @@ func (h *Handlers) CentralDKIMCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.logAudit(r, "create", "dkim_key", key.ID, map[string]any{"name": dkimName(key), "domain": domain, "selector": selector})
+
 	// Not uploaded to servers here: see DKIMCreate.
 	http.Redirect(w, r, fmt.Sprintf("/dkim/%s", key.ID), http.StatusSeeOther)
 }
@@ -312,5 +316,16 @@ func (h *Handlers) CentralDKIMDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var servers []string
+	for _, d := range key.Deployments {
+		servers = append(servers, d.ServerName)
+	}
+	h.logAudit(r, "delete", "dkim_key", id, map[string]any{"name": dkimName(key), "servers": servers})
+
 	http.Redirect(w, r, "/dkim", http.StatusSeeOther)
+}
+
+// dkimName is the DNS name of a key, which is how the audit log calls it.
+func dkimName(key *models.DKIMKey) string {
+	return key.Selector + "._domainkey." + key.Domain
 }

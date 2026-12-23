@@ -25,11 +25,10 @@ type ABWinnerResult struct {
 // PickABWinner sends a version to the final part of the A/B test of a job: the
 // rules of the panel's "send winner" and of the MCP tool. The job must have a
 // test and be running or paused, the version must be one of the test, and the
-// winner must not have been picked. With expectedHeld >= 0 the job must have
-// exactly that many held items, counted in the transaction of the release.
+// winner must not have been picked.
 // Errors: ErrJobNotFound, ErrNoABTest, *JobStatusError, ErrNotInABTest,
-// ErrABDecided, *CountMismatchError.
-func PickABWinner(jobs *JobRepository, tr *TrackingRepository, jobID, variantID string, expectedHeld int) (*ABWinnerResult, error) {
+// ErrABDecided.
+func PickABWinner(jobs *JobRepository, tr *TrackingRepository, jobID, variantID string) (*ABWinnerResult, error) {
 	job, err := jobs.GetByID(jobID)
 	if err != nil {
 		return nil, err
@@ -58,7 +57,7 @@ func PickABWinner(jobs *JobRepository, tr *TrackingRepository, jobID, variantID 
 	if picked == nil {
 		return nil, ErrNotInABTest
 	}
-	n, err := jobs.ReleaseABHeldExpecting(jobID, variantID, expectedHeld)
+	n, err := jobs.ReleaseABHeld(jobID, variantID)
 	if err != nil {
 		return nil, err
 	}
@@ -66,10 +65,13 @@ func PickABWinner(jobs *JobRepository, tr *TrackingRepository, jobID, variantID 
 }
 
 // LatestPilot returns the newest pilot (dry run) of a campaign, nil if none.
-func (r *JobRepository) LatestPilot(campaignID string) (*models.SendJob, error) {
+// With sentOnly only pilots that handed at least one email to the MTA count: a
+// pilot cancelled or failed before that has shown nobody anything.
+func (r *JobRepository) LatestPilot(campaignID string, sentOnly bool) (*models.SendJob, error) {
 	var id string
 	err := r.db.QueryRow(`SELECT id FROM send_jobs WHERE campaign_id = ? AND COALESCE(dry_run, 0) = 1
-		ORDER BY created_at DESC LIMIT 1`, campaignID).Scan(&id)
+		AND (? = 0 OR EXISTS (SELECT 1 FROM send_job_items i WHERE i.job_id = send_jobs.id AND i.status IN ('queued', 'sent')))
+		ORDER BY created_at DESC LIMIT 1`, campaignID, sentOnly).Scan(&id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil

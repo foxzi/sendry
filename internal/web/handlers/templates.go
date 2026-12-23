@@ -94,6 +94,10 @@ func (h *Handlers) TemplateView(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) TemplateDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
+	details := map[string]any{}
+	if t, err := h.templates.GetByID(id); err == nil && t != nil {
+		details["name"] = t.Name
+	}
 	if err := h.templates.Delete(id); errors.Is(err, repository.ErrInUse) {
 		h.errorKey(w, r, http.StatusConflict, "err.template_in_use", "Cannot delete the template: campaign variants use it. Remove those variants first.")
 		return
@@ -105,7 +109,7 @@ func (h *Handlers) TemplateDelete(w http.ResponseWriter, r *http.Request) {
 
 	user := h.getUserFromContext(r)
 	h.settings.LogAction(r, middleware.GetUserID(r), user["Email"].(string),
-		"delete", "template", id, "")
+		"delete", "template", id, auditJSON(details))
 	http.Redirect(w, r, "/templates", http.StatusSeeOther)
 }
 
@@ -127,7 +131,7 @@ func (h *Handlers) TemplateCopy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.settings.LogAction(r, middleware.GetUserID(r), middleware.GetUserEmail(r),
-		"copy", "template", cp.ID, "from "+r.PathValue("id"))
+		"copy", "template", cp.ID, auditJSON(map[string]any{"name": cp.Name, "copied_from": r.PathValue("id")}))
 	http.Redirect(w, r, "/templates/"+cp.ID+"/builder", http.StatusSeeOther)
 }
 

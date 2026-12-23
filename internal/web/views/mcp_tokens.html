@@ -51,7 +51,10 @@
                         <div class="key-prefix" title="{{$t.Prefix}}">{{$t.Prefix}}…</div>
                     </td>
                     <td class="perms-cell" data-label="Permissions" data-i18n-label="admin.permissions">
-                        <span class="domain-badges">{{range $t.Permissions}}<span class="badge badge-info" data-i18n="mcp.perm.{{.}}">{{.}}</span> {{end}}</span>
+                        <span class="srv-status mcp-token-perms" tabindex="0" data-tip>
+                            <span class="mcp-token-perms-count"><span data-i18n="mcp.perm_count">Rights</span>: {{len $t.Permissions}}</span>
+                            <span class="srv-status-tip" role="tooltip"><span class="domain-badges">{{range $t.Permissions}}<span class="badge badge-info" data-i18n="mcp.perm.{{.}}">{{.}}</span> {{end}}</span></span>
+                        </span>
                     </td>
                     <td class="date-cell" data-label="Expires" data-i18n-label="mcp.expires">
                         {{if $t.ExpiresAt}}{{$t.ExpiresAt.Format "2006-01-02"}}{{else}}<span data-i18n="mcp.never_short">never</span>{{end}}
@@ -132,7 +135,19 @@
 
             <fieldset class="form-group mcp-fieldset">
                 <legend data-i18n="mcp.access">What the assistant can do</legend>
+                <div class="mcp-presets" role="group" data-i18n-aria="mcp.presets" aria-label="Quick choice" hidden>
+                    <button type="button" class="btn btn-sm" data-preset="read" data-i18n="mcp.preset.read">Read only</button>
+                    <button type="button" class="btn btn-sm" data-preset="prepare" data-i18n="mcp.preset.prepare">Prepare</button>
+                    <button type="button" class="btn btn-sm" data-preset="all" data-i18n="mcp.preset.all">Everything</button>
+                </div>
+                <p class="mcp-chosen" aria-live="polite" hidden><span data-i18n="mcp.chosen">Rights of the token</span>: <span class="mcp-chosen-list"></span></p>
                 <div class="mcp-perms">
+                    {{range .Sections}}
+                    <details class="mcp-section">
+                    <summary>
+                        <span class="mcp-section-title" data-i18n="mcp.section.{{.Key}}">{{.Key}}</span>
+                        <span class="mcp-section-count" aria-live="off"></span>
+                    </summary>
                     {{range .Permissions}}
                     <label class="mcp-perm{{if .Always}} is-locked{{end}}">
                         <input type="checkbox" name="permissions" value="{{.Key}}"{{if .Always}} checked disabled{{end}}>
@@ -143,6 +158,8 @@
                         {{if .Always}}<input type="hidden" name="permissions" value="{{.Key}}">{{end}}
                     </label>
                     {{end}}
+                    </details>
+                    {{end}}
                 </div>
             </fieldset>
 
@@ -152,6 +169,63 @@
 </div>
 
 <script>
+(function () {
+    // Permissions: presets, a counter per section, and "any address" needs the test right.
+    var form = document.querySelector('.mcp-form');
+    var boxes = Array.prototype.slice.call(form.querySelectorAll('.mcp-perm input[type="checkbox"]'));
+    var byKey = function (key) { return boxes.filter(function (b) { return b.value === key; })[0]; };
+    var presets = {
+        read: [],
+        prepare: ['templates', 'recipients', 'campaigns', 'send_test', 'send_test_any'],
+        all: boxes.map(function (b) { return b.value; })
+    };
+    var chosen = function () {
+        return boxes.filter(function (b) { return b.checked && !b.disabled; }).map(function (b) { return b.value; }).sort().join();
+    };
+    // Every right that is on is named in the open, whichever section holds it.
+    var chosenBox = form.querySelector('.mcp-chosen');
+    var showChosen = function () {
+        var list = chosenBox.querySelector('.mcp-chosen-list');
+        list.textContent = '';
+        boxes.filter(function (b) { return b.checked; }).forEach(function (b) {
+            var title = b.closest('.mcp-perm').querySelector('.mcp-perm-title');
+            list.appendChild(title.cloneNode(true)).className = 'mcp-chosen-item';
+        });
+        chosenBox.hidden = false;
+    };
+    var refresh = function () {
+        showChosen();
+        form.querySelectorAll('.mcp-section').forEach(function (s) {
+            var all = s.querySelectorAll('input[type="checkbox"]');
+            var on = s.querySelectorAll('input[type="checkbox"]:checked').length;
+            var c = s.querySelector('.mcp-section-count');
+            c.textContent = on + ' / ' + all.length;
+            c.classList.toggle('is-on', on > 0);
+        });
+        form.querySelectorAll('[data-preset]').forEach(function (p) {
+            var keys = presets[p.dataset.preset].filter(function (k) { return byKey(k) && !byKey(k).disabled; }).sort().join();
+            p.setAttribute('aria-pressed', keys === chosen() ? 'true' : 'false');
+        });
+    };
+    form.querySelectorAll('[data-preset]').forEach(function (p) {
+        p.addEventListener('click', function () {
+            boxes.forEach(function (b) { if (!b.disabled) b.checked = presets[p.dataset.preset].indexOf(b.value) >= 0; });
+            refresh();
+        });
+    });
+    boxes.forEach(function (b) {
+        b.addEventListener('change', function () {
+            var test = byKey('send_test'), any = byKey('send_test_any');
+            if (test && any) {
+                if (b === any && any.checked) test.checked = true;
+                if (b === test && !test.checked) any.checked = false;
+            }
+            refresh();
+        });
+    });
+    form.querySelector('.mcp-presets').hidden = false;
+    refresh();
+})();
 (function () {
     var box = document.getElementById('mcp-connect');
     var token = box.dataset.token;
@@ -259,6 +333,10 @@
 [data-theme="dark"] .mcp-segmented input:checked + span { color: #93c5fd; }
 .mcp-segmented input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: -2px; }
 
+.mcp-chosen { margin: 0 0 .75rem; font-size: .9rem; color: var(--text-muted); }
+.mcp-chosen-item { color: var(--text); font-weight: 500; }
+.mcp-chosen-item:not(:last-child)::after { content: ", "; }
+
 .mcp-perms {
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -272,7 +350,24 @@
     font-weight: 400 !important;
     cursor: pointer;
 }
-.mcp-perm + .mcp-perm { border-top: 1px solid var(--border); }
+.mcp-presets { display: flex; flex-wrap: wrap; gap: .375rem; margin-bottom: .625rem; }
+.mcp-presets[hidden] { display: none; }
+.mcp-presets [aria-pressed="true"] { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-dark); }
+[data-theme="dark"] .mcp-presets [aria-pressed="true"] { color: #93c5fd; }
+.mcp-section + .mcp-section { border-top: 1px solid var(--border); }
+.mcp-section summary { display: flex; align-items: center; gap: .5rem; padding: .6rem .75rem; cursor: pointer; list-style: none; }
+.mcp-section summary::-webkit-details-marker { display: none; }
+.mcp-section summary::before {
+    content: ""; width: .4rem; height: .4rem; flex: none; margin: 0 .2rem;
+    border-right: 2px solid var(--text-muted); border-bottom: 2px solid var(--text-muted); transform: rotate(-45deg);
+}
+.mcp-section[open] summary::before { transform: rotate(45deg); }
+.mcp-section summary:hover { background: var(--cf-band); }
+.mcp-section summary:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.mcp-section-title { font-weight: 500; flex: 1; min-width: 0; }
+.mcp-section-count { font-size: .825rem; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mcp-section-count.is-on { color: var(--primary); font-weight: 600; }
+.mcp-section .mcp-perm { border-top: 1px solid var(--border); }
 .mcp-perm:hover { background: var(--cf-band); }
 .mcp-perm input[type="checkbox"] { width: 16px; height: 16px; margin-top: .2rem; flex: none; accent-color: var(--primary); }
 .mcp-perm.is-locked { cursor: default; }

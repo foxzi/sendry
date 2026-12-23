@@ -14,6 +14,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/foxzi/sendry/internal/web/audit"
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/repository"
 	emailtpl "github.com/foxzi/sendry/internal/web/template"
@@ -46,11 +47,15 @@ func (e *userError) Error() string { return e.msg }
 
 func userErrf(format string, a ...any) error { return &userError{fmt.Sprintf(format, a...)} }
 
+func isUserError(err error) bool {
+	var ue *userError
+	return errors.As(err, &ue)
+}
+
 // txError passes a user error on and hides everything else (a locked
 // database, a failed commit).
 func (s *Server) txError(what string, err error) error {
-	var ue *userError
-	if errors.As(err, &ue) {
+	if isUserError(err) {
 		return err
 	}
 	return s.internal(what, err)
@@ -478,12 +483,13 @@ type updateCampaignIn struct {
 	TrackOpens  *bool              `json:"track_opens,omitempty"`
 	TrackClicks *bool              `json:"track_clicks,omitempty"`
 	AddUTM      *bool              `json:"add_utm,omitempty"`
+	ConfirmCode string             `json:"confirm_code,omitempty" jsonschema:"the code from the warning of the previous refused call of this tool; pass it only after the person saw the warning and explicitly agreed"`
 }
 
 func (s *Server) addUpdateCampaign(srv *sdk.Server, auth *models.MCPAuth) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "update_campaign",
-		Description: "Change fields of a campaign; fields that are not given stay as they are, and only the given ones are checked. The template versions are changed with set_campaign_variants. The sender, reply-to, variables, tracking and UTM settings (and the name while add_utm is on, it is the utm_campaign value) are refused while the campaign has a launch that is scheduled and not started yet: it would take them silently, so cancel it or wait until it starts. A launch that is running or paused has these settings frozen: the change is allowed and does not affect it, only future launches (the answer says so). Name, description and the versions are always allowed." + campaignNote,
+		Description: "Change fields of a campaign; fields that are not given stay as they are, and only the given ones are checked. The template versions are changed with set_campaign_variants. A launch that is running or paused, or was scheduled through MCP, has its settings frozen and is not affected. A launch scheduled IN THE PANEL reads the sender, reply-to, variables, tracking and UTM settings (and the name while add_utm is on: it is the utm_campaign value) only when it starts, so changing them changes its mail: such a change is refused first, with a WARNING that names the launch and a confirm_code; show the warning to the person and repeat the call with the code only after their explicit yes." + campaignNote,
 		Annotations: writeTool("Update campaign", true),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in updateCampaignIn) (*sdk.CallToolResult, getCampaignOut, error) {
 		if in.Name == nil && in.Description == nil && in.FromEmail == nil && in.FromName == nil && in.ReplyTo == nil &&
@@ -498,6 +504,7 @@ func (s *Server) addUpdateCampaign(srv *sdk.Server, auth *models.MCPAuth) {
 		var note string
 		var trackOpensSet bool
 		var saved *models.Campaign
+		var changes audit.Changes
 		err := s.campaigns.InTx(func(repo *repository.CampaignRepository) error {
 			id := strings.TrimSpace(in.CampaignID)
 			if id == "" {
@@ -571,40 +578,15 @@ func (s *Server) addUpdateCampaign(srv *sdk.Server, auth *models.MCPAuth) {
 				fields = append(fields, "add_utm")
 			}
 
-			// A scheduled launch has not started, so it would take these
-			// edits silently; one that is running or paused has them frozen.
-			var live []string
-			for _, f := range []struct {
-				name    string
-				changed bool
-			}{
-				{"from_email", c.FromEmail != old.FromEmail}, {"from_name", c.FromName != old.FromName},
-				{"reply_to", c.ReplyTo != old.ReplyTo}, {"variables", c.Variables != old.Variables},
-				{"track_opens", c.TrackOpens != old.TrackOpens}, {"track_clicks", c.TrackClicks != old.TrackClicks},
-				{"add_utm", c.AddUTM != old.AddUTM},
-				{"name (it is the utm_campaign value while add_utm is on)", c.Name != old.Name && (c.AddUTM || old.AddUTM)},
-			} {
-				if f.changed {
-					live = append(live, f.name)
-				}
-			}
-			if len(live) > 0 {
-				unfinished, err := repo.UnfinishedJobs(c.ID)
+			if live := liveFields(&old, c); len(live) > 0 {
+				jobs, err := repo.UnfinishedJobs(c.ID)
 				if err != nil {
 					return err
 				}
-				var list []string
-				for _, j := range unfinished {
-					if j.Status == "scheduled" {
-						list = append(list, "job "+j.ID)
-					}
-				}
-				if len(list) > 5 {
-					list = append(list[:5], fmt.Sprintf("and %d more", len(list)-5))
-				}
-				if len(list) > 0 {
-					return userErrf("not changed: %s would alter the mail of launches that are scheduled and not started yet (%s). Cancel them or wait until they start, then repeat the call. Name, description and the template versions can be changed meanwhile",
-						strings.Join(live, ", "), strings.Join(list, ", "))
+				jobs = slices.DeleteFunc(jobs, func(j repository.UnfinishedJob) bool { return j.Frozen })
+				state := []any{c.ID, live, c.Name, c.FromEmail, c.FromName, c.ReplyTo, c.Variables, c.TrackOpens, c.TrackClicks, c.AddUTM}
+				if err := confirmScheduled("update_campaign", in.ConfirmCode, strings.Join(live, ", "), jobs, state); err != nil {
+					return err
 				}
 			}
 			if err := repo.Update(c); err != nil {
@@ -613,7 +595,7 @@ func (s *Server) addUpdateCampaign(srv *sdk.Server, auth *models.MCPAuth) {
 			if err := repo.AddMCPSeen(c.ID, startSeq); err != nil {
 				return err
 			}
-			saved = c
+			saved, changes = c, audit.Campaign(&old, c).WithoutVariableValues()
 			return nil
 		})
 		if err != nil {
@@ -625,14 +607,14 @@ func (s *Server) addUpdateCampaign(srv *sdk.Server, auth *models.MCPAuth) {
 				s.logger.Error("MCP: tracking of scheduled jobs not updated", "campaign_id", saved.ID, "error", err)
 			}
 		}
-		s.auditEntity(ctx, auth, "campaign", "update", saved.ID, map[string]any{"fields": fields})
+		s.auditEntity(ctx, auth, "campaign", "update", saved.ID, map[string]any{"fields": fields, "changes": changes})
 		return nil, s.savedOut(saved, strings.TrimSpace(note+" "+s.launchNote(saved.ID))), nil
 	})
 }
 
-// launchNote tells that a change of the campaign does not reach a launch in
-// progress, which froze the campaign settings when it sent its first email.
-// A scheduled launch has not started and takes the edited settings.
+// launchNote tells which unfinished launches a change of the campaign reaches:
+// not one with frozen settings (running, paused, or scheduled through MCP),
+// but one scheduled in the panel takes the edited settings when it starts.
 func (s *Server) launchNote(campaignID string) string {
 	jobs, err := s.campaigns.UnfinishedJobs(campaignID)
 	if err != nil {
@@ -641,7 +623,7 @@ func (s *Server) launchNote(campaignID string) string {
 	}
 	var active, scheduled []string
 	for _, j := range jobs {
-		if j.Status == "scheduled" {
+		if !j.Frozen {
 			scheduled = append(scheduled, j.ID)
 		} else {
 			active = append(active, fmt.Sprintf("%s (%s)", j.ID, j.Status))
@@ -655,7 +637,7 @@ func (s *Server) launchNote(campaignID string) string {
 	}
 	var parts []string
 	if len(active) > 0 {
-		parts = append(parts, "The campaign has a launch in progress: job "+list(active)+". This change does not affect it (its sender, subject, variables, Reply-To, tracking and UTM settings are frozen), only future launches.")
+		parts = append(parts, "The campaign has an unfinished launch: job "+list(active)+". This change does not affect it (its sender, subject, variables, Reply-To, tracking and UTM settings are frozen), only future launches.")
 	}
 	if len(scheduled) > 0 {
 		parts = append(parts, "Scheduled job "+list(scheduled)+" has not started: it will use the new sender, Reply-To, variables, tracking and UTM settings, but changes of the subject or the template versions do not reach it, it has to be rescheduled for that.")
@@ -684,14 +666,24 @@ func (s *Server) addSetCampaignVariants(srv *sdk.Server, auth *models.MCPAuth) {
 		if err != nil {
 			return nil, getCampaignOut{}, err
 		}
+		var changes audit.Changes
 		err = s.campaigns.InTx(func(repo *repository.CampaignRepository) error {
 			start, err := repo.ChangeSeq(c.ID)
+			if err != nil {
+				return err
+			}
+			old, err := repo.GetVariants(c.ID)
 			if err != nil {
 				return err
 			}
 			if err := repo.ReplaceVariants(c.ID, specs); err != nil {
 				return err
 			}
+			saved, err := repo.GetVariants(c.ID)
+			if err != nil {
+				return err
+			}
+			changes = audit.Variants(old, saved)
 			return repo.AddMCPSeen(c.ID, start)
 		})
 		if err != nil {
@@ -701,7 +693,7 @@ func (s *Server) addSetCampaignVariants(srv *sdk.Server, auth *models.MCPAuth) {
 		for i, sp := range specs {
 			ids[i] = sp.TemplateID
 		}
-		s.auditEntity(ctx, auth, "campaign", "variants_update", c.ID, map[string]any{"variants": len(specs), "template_ids": ids})
+		s.auditEntity(ctx, auth, "campaign", "variants_update", c.ID, map[string]any{"variants": len(specs), "template_ids": ids, "changes": changes})
 		return nil, s.savedOut(c, s.launchNote(c.ID)), nil
 	})
 }

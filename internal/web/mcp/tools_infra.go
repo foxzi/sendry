@@ -6,7 +6,6 @@ import (
 	"mime"
 	"net"
 	"net/mail"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -279,10 +278,14 @@ func (s *Server) addListDLQ(srv *sdk.Server, auth *models.MCPAuth) {
 
 type listDomainsIn struct {
 	Search string `json:"search,omitempty" jsonschema:"part of the domain name"`
-	Mode   string `json:"mode,omitempty" jsonschema:"only domains in this mode: production, sandbox, redirect, bcc"`
+	Mode   string `json:"mode,omitempty" jsonschema:"only domains in this mode"`
 	Limit  int    `json:"limit,omitempty" jsonschema:"how many domains to return, 20 by default, at most 100"`
 	Offset int    `json:"offset,omitempty" jsonschema:"how many domains to skip, for paging"`
 }
+
+var listDomainsSchema = enumSchema[listDomainsIn](map[string][]string{
+	"mode": {"production", "sandbox", "redirect", "bcc"},
+})
 
 type domainOut struct {
 	Domain       string    `json:"domain"`
@@ -302,6 +305,7 @@ type listDomainsOut struct {
 func (s *Server) addListDomains(srv *sdk.Server, _ *models.MCPAuth) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "list_domains",
+		InputSchema: listDomainsSchema,
 		Description: "List the sender domains managed in the panel with their mode, DKIM setting and deployment state on the MTA servers.",
 		Annotations: readOnly("List domains"),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in listDomainsIn) (*sdk.CallToolResult, listDomainsOut, error) {
@@ -375,7 +379,12 @@ func (s *Server) addCheckDomainDNS(srv *sdk.Server, _ *models.MCPAuth) {
 		if err != nil {
 			return nil, checkDNSOut{}, errorf("DNS check failed: %v", err)
 		}
-		recommended := dnssync.BuildRecommended(dom, strings.TrimSpace(vars["spf_include"]))
+		spfInclude := strings.TrimSpace(vars["spf_include"])
+		recommended := dnssync.BuildRecommended(dom, spfInclude)
+		if s.sendry != nil {
+			ips, unknown := s.sendry.OutgoingIPs(ctx)
+			recommended = dnssync.WithSPFServers(recommended, spfInclude, ips, len(unknown) == 0)
+		}
 		return nil, dnsOut(ctx, res, recommended, lookup), nil
 	})
 }
@@ -449,13 +458,18 @@ func (s *Server) addListRecipientLists(srv *sdk.Server, _ *models.MCPAuth) {
 // ---- list_sends
 
 type listSendsIn struct {
-	Status string `json:"status,omitempty" jsonschema:"only sends in this status: pending, queued, sent, failed"`
+	Status string `json:"status,omitempty" jsonschema:"only sends in this status"`
 	Domain string `json:"domain,omitempty" jsonschema:"only sends from this sender domain"`
 	Server string `json:"server,omitempty" jsonschema:"only sends through this MTA server"`
 	Kind   string `json:"kind,omitempty" jsonschema:"api (sent through the panel API) or test (test emails)"`
 	Limit  int    `json:"limit,omitempty" jsonschema:"how many sends to return, 20 by default, at most 100"`
 	Offset int    `json:"offset,omitempty" jsonschema:"how many sends to skip, for paging"`
 }
+
+var listSendsSchema = enumSchema[listSendsIn](map[string][]string{
+	"status": {models.SendStatusPending, models.SendStatusQueued, models.SendStatusSent, models.SendStatusFailed},
+	"kind":   {models.SendKindAPI, models.SendKindTest},
+})
 
 type sendOut struct {
 	ID         string     `json:"id"`
@@ -483,12 +497,10 @@ func (s *Server) addListSends(srv *sdk.Server, auth *models.MCPAuth) {
 	pii := auth.Can(models.MCPPermPII)
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "list_sends",
+		InputSchema: listSendsSchema,
 		Description: "List individual emails sent through the panel API and test emails (the panel's Sends page), newest first, with status, opens and clicks. Campaign launches are in list_jobs.",
 		Annotations: readOnly("List sends"),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in listSendsIn) (*sdk.CallToolResult, listSendsOut, error) {
-		if in.Kind != "" && !slices.Contains([]string{models.SendKindAPI, models.SendKindTest}, in.Kind) {
-			return nil, listSendsOut{}, errorf("kind must be %q or %q", models.SendKindAPI, models.SendKindTest)
-		}
 		list, total, err := s.sends.List(models.SendFilter{
 			Status: in.Status, SenderDomain: in.Domain, ServerName: in.Server, Kind: in.Kind,
 			Limit: clampLimit(in.Limit), Offset: max(in.Offset, 0),

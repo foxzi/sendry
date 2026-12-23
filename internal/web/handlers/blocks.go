@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/foxzi/sendry/internal/web/audit"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
 	emailtpl "github.com/foxzi/sendry/internal/web/template"
@@ -200,6 +201,7 @@ func (h *Handlers) BlockUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	old := *b
 	b.Name = name
 	b.Category = category
 	b.HTML = html
@@ -219,7 +221,7 @@ func (h *Handlers) BlockUpdate(w http.ResponseWriter, r *http.Request) {
 
 	user := h.getUserFromContext(r)
 	h.settings.LogAction(r, middleware.GetUserID(r), user["Email"].(string),
-		"update", "block", b.ID, auditJSON(map[string]any{"name": b.Name}))
+		"update", "block", b.ID, auditJSON(map[string]any{"name": b.Name, "changes": audit.Block(&old, b)}))
 
 	http.Redirect(w, r, "/blocks/"+b.ID, http.StatusSeeOther)
 }
@@ -254,6 +256,7 @@ func (h *Handlers) BlockUpdateAppearance(w http.ResponseWriter, r *http.Request)
 		}
 		return n
 	}
+	old := *b
 	b.BorderRadius = clamp(payload.BorderRadius, 0, 64)
 	b.PaddingV = clamp(payload.PaddingV, 0, 200)
 	b.PaddingH = clamp(payload.PaddingH, 0, 200)
@@ -268,7 +271,7 @@ func (h *Handlers) BlockUpdateAppearance(w http.ResponseWriter, r *http.Request)
 	user := h.getUserFromContext(r)
 	email, _ := user["Email"].(string)
 	h.settings.LogAction(r, middleware.GetUserID(r), email,
-		"update", "block", b.ID, auditJSON(map[string]any{"appearance": true}))
+		"update", "block", b.ID, auditJSON(map[string]any{"name": b.Name, "changes": audit.Block(&old, b)}))
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{

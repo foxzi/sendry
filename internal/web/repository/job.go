@@ -617,12 +617,12 @@ func (r *JobRepository) GetStats(jobID string) (models.JobStats, error) {
 	err := r.db.QueryRow(`
 		SELECT
 			COUNT(*) as total,
-			SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending,
-			SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END) as queued,
-			SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END) as sent,
-			SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed,
-			SUM(CASE WHEN status = 'skipped' THEN 1 ELSE 0 END) as skipped,
-			SUM(CASE WHEN status = 'held' THEN 1 ELSE 0 END) as held
+			COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) as pending,
+			COALESCE(SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END), 0) as queued,
+			COALESCE(SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END), 0) as sent,
+			COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) as failed,
+			COALESCE(SUM(CASE WHEN status = 'skipped' THEN 1 ELSE 0 END), 0) as skipped,
+			COALESCE(SUM(CASE WHEN status = 'held' THEN 1 ELSE 0 END), 0) as held
 		FROM send_job_items WHERE job_id = ?`, jobID,
 	).Scan(&stats.Total, &stats.Pending, &stats.Queued, &stats.Sent, &stats.Failed, &stats.Skipped, &stats.Held)
 
@@ -968,13 +968,6 @@ var ErrABDecided = errors.New("the A/B test winner has already been picked")
 // how many items were released. Picking twice is ErrABDecided: the guarded
 // update takes the write lock, so the timer and a person cannot both win.
 func (r *JobRepository) ReleaseABHeld(jobID, winnerID string) (int64, error) {
-	return r.ReleaseABHeldExpecting(jobID, winnerID, -1)
-}
-
-// ReleaseABHeldExpecting is ReleaseABHeld that, with expectedHeld >= 0,
-// releases only if the job has exactly that many held items, counted in the
-// same transaction; another number is *CountMismatchError and nothing changes.
-func (r *JobRepository) ReleaseABHeldExpecting(jobID, winnerID string, expectedHeld int) (int64, error) {
 	tx, err := r.db.Begin()
 	if err != nil {
 		return 0, err
@@ -1005,15 +998,6 @@ func (r *JobRepository) ReleaseABHeldExpecting(jobID, winnerID string, expectedH
 			return 0, &JobStatusError{Status: status}
 		}
 		return 0, ErrABDecided
-	}
-	if expectedHeld >= 0 {
-		held, err := countItems(tx, jobID, models.JobItemStatusHeld)
-		if err != nil {
-			return 0, err
-		}
-		if held != expectedHeld {
-			return 0, &CountMismatchError{Expected: expectedHeld, Actual: held}
-		}
 	}
 	res, err = tx.Exec(`UPDATE send_job_items SET variant_id = ?, status = ?
 		WHERE job_id = ? AND status = ?`, winnerID, models.JobItemStatusPending, jobID, models.JobItemStatusHeld)

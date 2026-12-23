@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/foxzi/sendry/internal/web/audit"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/repository"
@@ -126,6 +127,8 @@ func (h *Handlers) RecipientListCreate(w http.ResponseWriter, r *http.Request) {
 		h.error(w, r, http.StatusInternalServerError, "Failed to create recipient list")
 		return
 	}
+
+	h.logAudit(r, "create", "recipient_list", list.ID, map[string]any{"name": list.Name})
 
 	http.Redirect(w, r, "/recipients/"+list.ID, http.StatusSeeOther)
 }
@@ -264,6 +267,7 @@ func (h *Handlers) RecipientListUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	old := *list
 	list.Name = r.FormValue("name")
 	list.Description = r.FormValue("description")
 
@@ -273,11 +277,21 @@ func (h *Handlers) RecipientListUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.logAudit(r, "update", "recipient_list", id, map[string]any{"name": list.Name, "changes": audit.RecipientList(&old, list)})
+
 	http.Redirect(w, r, "/recipients/"+id, http.StatusSeeOther)
 }
 
 func (h *Handlers) RecipientListDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+
+	details := map[string]any{}
+	list, err := h.recipients.GetListByID(id)
+	if err != nil {
+		h.logger.Error("failed to get recipient list", "error", err)
+	} else if list != nil {
+		details["name"], details["total"] = list.Name, list.TotalCount
+	}
 
 	if err := h.recipients.DeleteList(id); errors.Is(err, repository.ErrInUse) {
 		h.errorKey(w, r, http.StatusConflict, "err.list_in_use", "Cannot delete the list: campaigns were sent to it. "+
@@ -287,6 +301,10 @@ func (h *Handlers) RecipientListDelete(w http.ResponseWriter, r *http.Request) {
 		h.logger.Error("failed to delete recipient list", "error", err)
 		h.error(w, r, http.StatusInternalServerError, "Failed to delete recipient list")
 		return
+	}
+
+	if list != nil {
+		h.logAudit(r, "delete", "recipient_list", id, details)
 	}
 
 	http.Redirect(w, r, "/recipients", http.StatusSeeOther)
@@ -346,6 +364,10 @@ func (h *Handlers) RecipientImport(w http.ResponseWriter, r *http.Request) {
 		h.error(w, r, http.StatusInternalServerError, "Failed to import: "+err.Error())
 		return
 	}
+
+	h.logAudit(r, "recipients_import", "recipient_list", id, map[string]any{
+		"name": list.Name, "total": result.Total, "imported": result.Imported, "skipped": result.Skipped, "errors": len(result.Errors),
+	})
 
 	// the page lists the first rows only; the counters above hold the totals
 	errorsMore := 0
@@ -415,6 +437,8 @@ func (h *Handlers) RecipientAdd(w http.ResponseWriter, r *http.Request) {
 		h.error(w, r, http.StatusInternalServerError, "Failed to add recipient")
 		return
 	}
+
+	h.logAudit(r, "recipients_add", "recipient_list", id, map[string]any{"email": recipient.Email})
 
 	http.Redirect(w, r, "/recipients/"+id, http.StatusSeeOther)
 }

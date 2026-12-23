@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/foxzi/sendry/internal/web/audit"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
 )
@@ -53,13 +54,20 @@ func (h *Handlers) GlobalVariablesUpdate(w http.ResponseWriter, r *http.Request)
 	actorID := middleware.GetUserID(r)
 	actorEmail := middleware.GetUserEmail(r)
 
+	old, err := h.settings.GetVariable(key)
+	if err != nil {
+		h.error(w, r, http.StatusInternalServerError, "Failed to load variable")
+		return
+	}
+
 	switch action {
 	case "delete":
 		if err := h.settings.DeleteVariable(key); err != nil {
 			h.error(w, r, http.StatusInternalServerError, "Failed to delete variable")
 			return
 		}
-		h.settings.LogAction(r, actorID, actorEmail, "delete", "variable", key, "")
+		h.settings.LogAction(r, actorID, actorEmail, "delete", "variable", key,
+			auditJSON(map[string]any{"value": audit.Variable(key, old.Value), "description": old.Description}))
 	default:
 		if key == "" {
 			h.error(w, r, http.StatusBadRequest, "Key is required")
@@ -69,7 +77,15 @@ func (h *Handlers) GlobalVariablesUpdate(w http.ResponseWriter, r *http.Request)
 			h.error(w, r, http.StatusInternalServerError, "Failed to save variable")
 			return
 		}
-		h.settings.LogAction(r, actorID, actorEmail, "update", "variable", key, "")
+		if old.UpdatedAt.IsZero() { // there was no such variable
+			h.settings.LogAction(r, actorID, actorEmail, "create", "variable", key,
+				auditJSON(map[string]any{"value": audit.Variable(key, value), "description": description}))
+			break
+		}
+		changes := audit.Changes{}
+		changes.AddVariable("value", key, old.Value, value)
+		changes.Add("description", old.Description, description)
+		h.settings.LogAction(r, actorID, actorEmail, "update", "variable", key, auditJSON(map[string]any{"changes": changes}))
 	}
 
 	http.Redirect(w, r, "/settings/variables", http.StatusSeeOther)
@@ -104,7 +120,7 @@ func (h *Handlers) AuditLog(w http.ResponseWriter, r *http.Request) {
 		"Title":      "Audit log",
 		"Active":     "audit",
 		"User":       h.getUserFromContext(r),
-		"Entries":    entries,
+		"Entries":    h.auditViews(entries),
 		"Page":       page,
 		"TotalPages": totalPages,
 		"Total":      total,

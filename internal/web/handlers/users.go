@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/foxzi/sendry/internal/web/audit"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
 )
@@ -77,7 +78,7 @@ func (h *Handlers) UserCreate(w http.ResponseWriter, r *http.Request) {
 	actorID := middleware.GetUserID(r)
 	actorEmail := middleware.GetUserEmail(r)
 	h.settings.LogAction(r, actorID, actorEmail, "create", "user", created.ID,
-		`{"email":"`+email+`","role":"`+string(role)+`"}`)
+		auditJSON(map[string]any{"email": email, "name": name, "role": string(role)}))
 
 	http.Redirect(w, r, "/settings/users", http.StatusSeeOther)
 }
@@ -140,8 +141,12 @@ func (h *Handlers) UserUpdate(w http.ResponseWriter, r *http.Request) {
 
 	actorID := middleware.GetUserID(r)
 	actorEmail := middleware.GetUserEmail(r)
-	h.settings.LogAction(r, actorID, actorEmail, "update", "user", id,
-		`{"name":"`+name+`","role":"`+string(role)+`"}`)
+	changes := audit.Changes{}
+	if currentUser != nil {
+		changes.Add("name", currentUser.Name, name)
+		changes.Add("role", string(currentUser.Role), string(role))
+	}
+	h.settings.LogAction(r, actorID, actorEmail, "update", "user", id, auditJSON(map[string]any{"changes": changes}))
 
 	http.Redirect(w, r, "/settings/users", http.StatusSeeOther)
 }

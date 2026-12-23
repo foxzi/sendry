@@ -24,6 +24,10 @@ func (h *Handlers) CampaignRedirect(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) CampaignDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
+	details := map[string]any{}
+	if c, err := h.campaigns.GetByID(id); err == nil && c != nil {
+		details["name"] = c.Name
+	}
 	if err := h.campaigns.Delete(id); err != nil {
 		h.logger.Error("failed to delete campaign", "error", err)
 		h.error(w, r, http.StatusInternalServerError, "Failed to delete campaign")
@@ -35,7 +39,7 @@ func (h *Handlers) CampaignDelete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.settings.LogAction(r, middleware.GetUserID(r), middleware.GetUserEmail(r),
-		"delete", "campaign", id, "")
+		"delete", "campaign", id, auditJSON(details))
 	http.Redirect(w, r, "/campaigns", http.StatusSeeOther)
 }
 
@@ -68,7 +72,7 @@ func (h *Handlers) CampaignCopy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.settings.LogAction(r, middleware.GetUserID(r), middleware.GetUserEmail(r),
-		"copy", "campaign", cp.ID, "from "+r.PathValue("id"))
+		"copy", "campaign", cp.ID, auditJSON(map[string]any{"name": cp.Name, "copied_from": r.PathValue("id")}))
 	http.Redirect(w, r, "/campaigns/"+cp.ID, http.StatusSeeOther)
 }
 

@@ -88,7 +88,7 @@ func (h *Handlers) jobABView(job *models.SendJob, stats models.JobStats) *JobABV
 func (h *Handlers) JobABWinner(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	res, err := repository.PickABWinner(h.jobs, h.tracking, id, r.FormValue("variant_id"), -1)
+	res, err := repository.PickABWinner(h.jobs, h.tracking, id, r.FormValue("variant_id"))
 	if err != nil {
 		var se *repository.JobStatusError
 		switch {

@@ -6,6 +6,7 @@ import "strings"
 const (
 	NoteSPFCreate    = "spf_create"
 	NoteSPFMerge     = "spf_merge" // the current record is kept, missing terms are added
+	NoteSPFSwap      = "spf_swap"  // the servers' addresses replace the include
 	NoteSPFOK        = "spf_ok"
 	NoteSPFMultiple  = "spf_multiple" // several SPF records at the name
 	NoteDMARCCreate  = "dmarc_create"
@@ -154,6 +155,7 @@ func DKIMPublicKey(record string) string {
 var noteHints = map[string]string{
 	NoteSPFCreate:    "There is no SPF record yet, it will be created.",
 	NoteSPFMerge:     "The current record stays, only the missing terms are added.",
+	NoteSPFSwap:      "The server addresses replace the shared include, the rest of the record stays.",
 	NoteSPFOK:        "The record already has everything it needs.",
 	NoteSPFMultiple:  "There are several SPF records on this name and there must be one, otherwise receivers ignore SPF. Leave one by hand, then run the check again.",
 	NoteDMARCCreate:  "There is no DMARC record yet, it will be created.",

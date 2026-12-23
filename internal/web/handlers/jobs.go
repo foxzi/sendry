@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"strconv"
 
@@ -224,10 +225,23 @@ func (h *Handlers) JobItems(w http.ResponseWriter, r *http.Request) {
 	h.render(w, "job_items", data)
 }
 
+// auditJob records a status change of a launch, in the shape of the MCP entries.
+func (h *Handlers) auditJob(r *http.Request, action, id, from, to string, extra map[string]any) {
+	details := map[string]any{"from": from, "to": to}
+	if job, err := h.jobs.GetByID(id); err != nil {
+		h.logger.Error("failed to load job for the audit log", "job_id", id, "error", err)
+	} else if job != nil {
+		details["campaign_id"] = job.CampaignID
+	}
+	maps.Copy(details, extra)
+	h.logAudit(r, action, "job", id, details)
+}
+
 func (h *Handlers) JobPause(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	if _, err := h.jobs.PauseJob(id); err != nil {
+	tr, err := h.jobs.PauseJob(id)
+	if err != nil {
 		var se *repository.JobStatusError
 		switch {
 		case errors.Is(err, repository.ErrJobNotFound):
@@ -241,13 +255,16 @@ func (h *Handlers) JobPause(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.auditJob(r, "pause", id, tr.From, tr.To, nil)
+
 	http.Redirect(w, r, "/jobs/"+id, http.StatusSeeOther)
 }
 
 func (h *Handlers) JobResume(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	if _, err := h.jobs.ResumeJob(id); err != nil {
+	tr, err := h.jobs.ResumeJob(id)
+	if err != nil {
 		var se *repository.JobStatusError
 		switch {
 		case errors.Is(err, repository.ErrJobNotFound):
@@ -261,13 +278,16 @@ func (h *Handlers) JobResume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.auditJob(r, "resume", id, tr.From, tr.To, nil)
+
 	http.Redirect(w, r, "/jobs/"+id, http.StatusSeeOther)
 }
 
 func (h *Handlers) JobCancel(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	if _, err := h.jobs.CancelJob(id); err != nil {
+	tr, err := h.jobs.CancelJob(id)
+	if err != nil {
 		var se *repository.JobStatusError
 		switch {
 		case errors.Is(err, repository.ErrJobNotFound):
@@ -281,6 +301,8 @@ func (h *Handlers) JobCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.auditJob(r, "cancel", id, tr.From, tr.To, nil)
+
 	// the campaign page's cancel button returns there
 	http.Redirect(w, r, localReturnPath(r.FormValue("return"), "/jobs/"+id), http.StatusSeeOther)
 }
@@ -288,7 +310,8 @@ func (h *Handlers) JobCancel(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) JobRetry(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	n, err := h.jobs.RetryJob(id, -1, false)
+	from, _ := h.jobs.JobStatus(id) // for the audit log only
+	n, err := h.jobs.RetryJob(id, false)
 	if err != nil {
 		var se *repository.JobStatusError
 		switch {
@@ -307,6 +330,7 @@ func (h *Handlers) JobRetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.auditJob(r, "retry", id, from, "running", map[string]any{"emails": n})
 	http.Redirect(w, r, "/jobs/"+id+"?retried="+strconv.FormatInt(n, 10), http.StatusSeeOther)
 }
 

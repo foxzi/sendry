@@ -80,33 +80,6 @@ func TestCancelJobStatuses(t *testing.T) {
 	}
 }
 
-func TestCancelJobOwnerLimit(t *testing.T) {
-	jobs := controlFixture(t)
-	jobWithStatus(t, jobs, "mine", "running", "u1", true)
-	jobWithStatus(t, jobs, "theirs", "running", "u2", true)
-	jobWithStatus(t, jobs, "panel", "running", "", true)
-	jobWithStatus(t, jobs, "full", "running", "u1", false) // not a pilot
-	for _, id := range []string{"theirs", "panel", "full", "job-1"} {
-		if _, err := jobs.CancelMCPPilot(id, "u1"); !errors.Is(err, ErrJobNotOwned) {
-			t.Errorf("%s: %v", id, err)
-		}
-		if got, _ := jobs.GetByID(id); got.Status != "running" {
-			t.Errorf("%s changed: %s", id, got.Status)
-		}
-	}
-	if _, err := jobs.CancelMCPPilot("nope", "u1"); !errors.Is(err, ErrJobNotFound) {
-		t.Errorf("missing: %v", err)
-	}
-	if tr, err := jobs.CancelMCPPilot("mine", "u1"); err != nil || tr.From != "running" {
-		t.Errorf("mine: %+v %v", tr, err)
-	}
-	// an own pilot in a final status reports the status
-	var se *JobStatusError
-	if _, err := jobs.CancelMCPPilot("mine", "u1"); !errors.As(err, &se) || se.Status != "cancelled" {
-		t.Errorf("again: %v", err)
-	}
-}
-
 func TestPauseAndCancelRace(t *testing.T) {
 	jobs := controlFixture(t)
 	// pausing a job a cancel has already taken is refused, not applied
@@ -136,20 +109,6 @@ func TestPauseAndCancelRace(t *testing.T) {
 	got, _ := jobs.GetByID("job-1")
 	if okCancel != 1 || okPause > 1 || got.Status != "cancelled" {
 		t.Errorf("pause %d cancel %d status %s", okPause, okCancel, got.Status)
-	}
-}
-
-func TestCancelMCPPilotEmptyUserIsRefused(t *testing.T) {
-	jobs := controlFixture(t)
-	// a pilot with no owner must not match an empty user id
-	jobWithStatus(t, jobs, "orphan", "running", "", true)
-	for _, id := range []string{"orphan", "job-1", "nope"} {
-		if _, err := jobs.CancelMCPPilot(id, ""); !errors.Is(err, ErrJobNotOwned) {
-			t.Errorf("%s: %v", id, err)
-		}
-	}
-	if got, _ := jobs.GetByID("orphan"); got.Status != "running" {
-		t.Errorf("orphan: %s", got.Status)
 	}
 }
 
@@ -244,61 +203,16 @@ func itemStatuses(t *testing.T, jobs *JobRepository, jobID string) map[string]in
 	return out
 }
 
-func TestResumeJobExpectingChecksCountAndStatus(t *testing.T) {
-	db := setupTestDB(t)
-	setupJobWithItems(t, db, [][2]string{{"pending", ""}, {"pending", ""}, {"sent", ""}})
-	jobs := NewJobRepository(db)
-
-	// running: wrong status wins, whatever the count
-	var se *JobStatusError
-	if _, err := jobs.ResumeJobExpecting("job-1", 2, false); !errors.As(err, &se) || se.Status != "running" {
-		t.Fatalf("running: %v", err)
-	}
-	mustExec(t, db, `UPDATE send_jobs SET status = 'paused' WHERE id = 'job-1'`)
-	var cm *CountMismatchError
-	if _, err := jobs.ResumeJobExpecting("job-1", 3, false); !errors.As(err, &cm) || cm.Actual != 2 || cm.Expected != 3 {
-		t.Fatalf("mismatch: %v", err)
-	}
-	if st, _ := jobs.JobStatus("job-1"); st != "paused" {
-		t.Errorf("status after refusal: %s", st)
-	}
-	// MCP-only: a job launched in the panel is refused, the status kept
-	if _, err := jobs.ResumeJobExpecting("job-1", 2, true); !errors.Is(err, ErrNotMCPJob) {
-		t.Fatalf("panel job with mcpOnly: %v", err)
-	}
-	if st, _ := jobs.JobStatus("job-1"); st != "paused" {
-		t.Errorf("status after MCP-only refusal: %s", st)
-	}
-	mustExec(t, db, `UPDATE send_jobs SET mcp_user_id = 'u1' WHERE id = 'job-1'`)
-	tr, err := jobs.ResumeJobExpecting("job-1", 2, true)
-	if err != nil || tr.From != "paused" || tr.To != "running" {
-		t.Fatalf("resume: %+v %v", tr, err)
-	}
-	if _, err := jobs.ResumeJobExpecting("nope", 0, false); !errors.Is(err, ErrJobNotFound) {
-		t.Errorf("missing: %v", err)
-	}
-}
-
-func TestRetryJobChecksCountAndRestarts(t *testing.T) {
+func TestRetryJobRestarts(t *testing.T) {
 	db := setupTestDB(t)
 	setupJobWithItems(t, db, [][2]string{{"failed", "boom"}, {"failed", "boom"}, {"sent", ""}})
 	jobs := NewJobRepository(db)
 	var se *JobStatusError
-	if _, err := jobs.RetryJob("job-1", -1, false); !errors.As(err, &se) || se.Status != "running" {
+	if _, err := jobs.RetryJob("job-1", false); !errors.As(err, &se) || se.Status != "running" {
 		t.Fatalf("running: %v", err)
 	}
 	mustExec(t, db, `UPDATE send_jobs SET status = 'completed' WHERE id = 'job-1'`)
-	var cm *CountMismatchError
-	if _, err := jobs.RetryJob("job-1", 1, false); !errors.As(err, &cm) || cm.Actual != 2 {
-		t.Fatalf("mismatch: %v", err)
-	}
-	if got := itemStatuses(t, jobs, "job-1"); got["failed"] != 2 || got["pending"] != 0 {
-		t.Errorf("refusal reset items: %v", got)
-	}
-	if st, _ := jobs.JobStatus("job-1"); st != "completed" {
-		t.Errorf("status after refusal: %s", st)
-	}
-	n, err := jobs.RetryJob("job-1", 2, false)
+	n, err := jobs.RetryJob("job-1", false)
 	if err != nil || n != 2 {
 		t.Fatalf("retry: %d %v", n, err)
 	}
@@ -308,10 +222,10 @@ func TestRetryJobChecksCountAndRestarts(t *testing.T) {
 	if st, _ := jobs.JobStatus("job-1"); st != "running" {
 		t.Errorf("status: %s", st)
 	}
-	// nothing failed (and no check): left as it is
+	// nothing failed : left as it is
 	mustExec(t, db, `UPDATE send_jobs SET status = 'completed' WHERE id = 'job-1'`)
 	mustExec(t, db, `UPDATE send_job_items SET status = 'sent'`)
-	if n, err := jobs.RetryJob("job-1", -1, false); err != nil || n != 0 {
+	if n, err := jobs.RetryJob("job-1", false); err != nil || n != 0 {
 		t.Errorf("nothing to retry: %d %v", n, err)
 	}
 	if st, _ := jobs.JobStatus("job-1"); st != "completed" {
@@ -319,7 +233,7 @@ func TestRetryJobChecksCountAndRestarts(t *testing.T) {
 	}
 }
 
-func TestPickABWinnerChecksHeldCountAtomically(t *testing.T) {
+func TestPickABWinner(t *testing.T) {
 	db := setupTestDB(t)
 	setupJobWithItems(t, db, [][2]string{{"pending", ""}, {"pending", ""}, {"pending", ""}})
 	mustExec(t, db, `UPDATE send_jobs SET servers = '[]', strategy = 'round-robin', stats = '{}'`)
@@ -327,9 +241,8 @@ func TestPickABWinnerChecksHeldCountAtomically(t *testing.T) {
 	mustExec(t, db, `UPDATE send_job_items SET status = 'held', ab_final = 1, variant_id = NULL WHERE recipient_id IN ('r1', 'r2')`)
 	jobs, tr := NewJobRepository(db), NewTrackingRepository(db)
 
-	var cm *CountMismatchError
-	if _, err := PickABWinner(jobs, tr, "job-1", "v1", 3); !errors.As(err, &cm) || cm.Actual != 2 {
-		t.Fatalf("mismatch: %v", err)
+	if _, err := PickABWinner(jobs, tr, "job-1", "other"); !errors.Is(err, ErrNotInABTest) {
+		t.Errorf("foreign version: %v", err)
 	}
 	if got := itemStatuses(t, jobs, "job-1"); got["held"] != 2 {
 		t.Errorf("refusal released items: %v", got)
@@ -337,22 +250,19 @@ func TestPickABWinnerChecksHeldCountAtomically(t *testing.T) {
 	if j, _ := jobs.GetByID("job-1"); j.AB.Decided() {
 		t.Error("refusal stored the winner")
 	}
-	if _, err := PickABWinner(jobs, tr, "job-1", "other", 2); !errors.Is(err, ErrNotInABTest) {
-		t.Errorf("foreign version: %v", err)
-	}
-	res, err := PickABWinner(jobs, tr, "job-1", "v1", 2)
+	res, err := PickABWinner(jobs, tr, "job-1", "v1")
 	if err != nil || res.Released != 2 || res.VariantName != "A" {
 		t.Fatalf("pick: %+v %v", res, err)
 	}
-	if _, err := PickABWinner(jobs, tr, "job-1", "v1", 0); !errors.Is(err, ErrABDecided) {
+	if _, err := PickABWinner(jobs, tr, "job-1", "v1"); !errors.Is(err, ErrABDecided) {
 		t.Errorf("twice: %v", err)
 	}
 	mustExec(t, db, `UPDATE send_jobs SET status = 'completed', ab_winner_id = NULL WHERE id = 'job-1'`)
 	var se *JobStatusError
-	if _, err := PickABWinner(jobs, tr, "job-1", "v1", 0); !errors.As(err, &se) {
+	if _, err := PickABWinner(jobs, tr, "job-1", "v1"); !errors.As(err, &se) {
 		t.Errorf("status: %v", err)
 	}
-	if _, err := PickABWinner(jobs, tr, "nope", "v1", 0); !errors.Is(err, ErrJobNotFound) {
+	if _, err := PickABWinner(jobs, tr, "nope", "v1"); !errors.Is(err, ErrJobNotFound) {
 		t.Errorf("missing: %v", err)
 	}
 }
@@ -435,7 +345,7 @@ func TestReleaseABHeldChecksStatusInTransaction(t *testing.T) {
 	var se *JobStatusError
 	for _, st := range []string{"completed", "cancelled", "failed", "scheduled"} {
 		mustExec(t, db, `UPDATE send_jobs SET status = ? WHERE id = 'job-1'`, st)
-		if _, err := jobs.ReleaseABHeldExpecting("job-1", "v1", -1); !errors.As(err, &se) || se.Status != st {
+		if _, err := jobs.ReleaseABHeld("job-1", "v1"); !errors.As(err, &se) || se.Status != st {
 			t.Errorf("%s: %v", st, err)
 		}
 	}
@@ -446,13 +356,13 @@ func TestReleaseABHeldChecksStatusInTransaction(t *testing.T) {
 		t.Error("winner stored for an inactive job")
 	}
 	mustExec(t, db, `UPDATE send_jobs SET status = 'paused' WHERE id = 'job-1'`)
-	if n, err := jobs.ReleaseABHeldExpecting("job-1", "v1", 2); err != nil || n != 2 {
+	if n, err := jobs.ReleaseABHeld("job-1", "v1"); err != nil || n != 2 {
 		t.Fatalf("paused: %d %v", n, err)
 	}
-	if _, err := jobs.ReleaseABHeldExpecting("job-1", "v1", -1); !errors.Is(err, ErrABDecided) {
+	if _, err := jobs.ReleaseABHeld("job-1", "v1"); !errors.Is(err, ErrABDecided) {
 		t.Errorf("twice: %v", err)
 	}
-	if _, err := jobs.ReleaseABHeldExpecting("nope", "v1", -1); !errors.Is(err, ErrJobNotFound) {
+	if _, err := jobs.ReleaseABHeld("nope", "v1"); !errors.Is(err, ErrJobNotFound) {
 		t.Errorf("missing: %v", err)
 	}
 }

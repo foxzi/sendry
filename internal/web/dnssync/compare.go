@@ -34,8 +34,8 @@ func CompareWithRecommended(ctx context.Context, res *dnscheck.DomainCheckResult
 		}
 		r := &res.Results[i]
 		// Same rules as publishing: an SPF record that has every recommended
-		// term and a DKIM record with the same key are fine as they are.
-		if d := Evaluate(e.Kind, e.Expected, PickTXT(records, e.Expected)); d.Action == ActionNoop {
+		// term (of either form) and a DKIM record with the same key are fine as they are.
+		if d, _ := e.Evaluate(PickTXT(records, e.Expected)); d.Action == ActionNoop {
 			r.Message = "Matches the recommended value"
 		} else {
 			r.Status = "warning"
