@@ -77,6 +77,11 @@ func (h *Handlers) GlobalVariablesUpdate(w http.ResponseWriter, r *http.Request)
 			h.error(w, r, http.StatusInternalServerError, "Failed to save variable")
 			return
 		}
+		if old.UpdatedAt.IsZero() { // there was no such variable
+			h.settings.LogAction(r, actorID, actorEmail, "create", "variable", key,
+				auditJSON(map[string]any{"value": audit.Variable(key, value), "description": description}))
+			break
+		}
 		changes := audit.Changes{}
 		changes.AddVariable("value", key, old.Value, value)
 		changes.Add("description", old.Description, description)

@@ -39,6 +39,13 @@ type auditChange struct {
 	New   auditValue
 }
 
+// auditLine is a line of the full JSON. Mark is "old" or "new" when the line
+// holds a changed value.
+type auditLine struct {
+	Text string
+	Mark string
+}
+
 // auditView is an audit entry prepared for the page
 type auditView struct {
 	models.AuditLogEntry
@@ -48,9 +55,9 @@ type auditView struct {
 	MCPToken string
 	Rows     []auditRow
 	Changes  []auditChange
-	NoChange bool   // saved with the same values
-	DiffURL  string // comparison of two template versions
-	Raw      string // the whole entry as indented JSON
+	NoChange bool        // saved with the same values
+	DiffURL  string      // comparison of two template versions
+	Raw      []auditLine // the whole entry as indented JSON
 }
 
 // auditIDFields are the details that hold IDs of other objects
@@ -175,7 +182,7 @@ func (h *Handlers) auditViews(entries []models.AuditLogEntry) []auditView {
 }
 
 func buildAuditView(e models.AuditLogEntry, details map[string]any, names map[repository.AuditRef]repository.AuditName) auditView {
-	v := auditView{AuditLogEntry: e, Raw: auditRaw(e)}
+	v := auditView{AuditLogEntry: e}
 	if n, ok := names[repository.AuditRef{Type: e.EntityType, ID: e.EntityID}]; ok {
 		v.Name = n.Name
 		if n.Exists {
@@ -201,6 +208,7 @@ func buildAuditView(e models.AuditLogEntry, details map[string]any, names map[re
 	if statusChange {
 		v.Changes = append(v.Changes, auditChange{"status", "", auditText("status", details["from"]), auditText("status", details["to"])})
 	}
+	v.Raw = auditLines(auditRaw(e), statusChange)
 	v.NoChange = hasChanges && len(changes) == 0 && details["content_changed"] != true && details["password_changed"] != true
 
 	from, to := details["from_version"], details["version"]
@@ -304,6 +312,49 @@ func auditRaw(e models.AuditLogEntry) string {
 		IPAddress  string    `json:"ip_address"`
 		Details    any       `json:"details"`
 	}{e.ID, e.CreatedAt, e.UserID, e.UserEmail, e.Action, e.EntityType, e.EntityID, e.IPAddress, details}, "  ")
+}
+
+// auditLines splits the output of auditRaw and marks the values before and
+// after a change. A changed field, stored as details.changes.<field>.{old,new},
+// becomes two lines with the name of the field, so that "old" and "new" do not
+// look like its real keys; a missing value (null) gets no line. For a status
+// change of a launch details.from/to are marked. An indent tells the depth
+// reliably, as JSON has no raw line breaks inside strings.
+func auditLines(raw string, statusChange bool) []auditLine {
+	const oldKey, newKey = `        "old": `, `        "new": `
+	var lines []auditLine
+	inChanges := false
+	src := strings.Split(raw, "\n")
+	for i := 0; i < len(src); i++ {
+		text := src[i]
+		body := strings.TrimLeft(text, " ")
+		indent := len(text) - len(body)
+		mark := ""
+		if indent <= 4 {
+			key, _, _ := strings.Cut(body, ":")
+			inChanges = indent == 4 && key == `"changes"`
+			if indent == 4 && statusChange {
+				mark = map[string]string{`"from"`: "old", `"to"`: "new"}[key]
+			}
+		}
+		if inChanges && indent == 6 && i+3 < len(src) && strings.HasPrefix(src[i+1], oldKey) &&
+			strings.HasPrefix(src[i+2], newKey) && strings.HasPrefix(src[i+3], "      }") {
+			field := strings.TrimSuffix(text, "{")
+			comma := strings.TrimPrefix(src[i+3], "      }")
+			before := strings.TrimSuffix(strings.TrimPrefix(src[i+1], oldKey), ",")
+			after := strings.TrimPrefix(src[i+2], newKey)
+			if before != "null" {
+				lines = append(lines, auditLine{field + before + comma, "old"})
+			}
+			if after != "null" {
+				lines = append(lines, auditLine{field + after + comma, "new"})
+			}
+			i += 3
+			continue
+		}
+		lines = append(lines, auditLine{text, mark})
+	}
+	return lines
 }
 
 func auditEncode(v any, indent string) string {
