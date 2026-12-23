@@ -143,7 +143,7 @@ func TestCancelOwnPilot(t *testing.T) {
 	}
 }
 
-// Any job can be cancelled, whoever launched it and however, like in the panel.
+// Any job can be cancelled, but one of somebody else only with the code of the warning.
 func TestCancelAnyJob(t *testing.T) {
 	d, cs, _ := sendTestSetup(t, nil, models.MCPPermJobs)
 	c, _ := testCampaign(t, d, "One")
@@ -152,7 +152,16 @@ func TestCancelAnyJob(t *testing.T) {
 	insertJob(t, d, "panel-full", c.ID, "scheduled", "", false)
 	insertJob(t, d, "own-full", c.ID, "running", "u1", false)
 	for _, id := range []string{"panel-pilot", "u2-pilot", "panel-full", "own-full"} {
-		call(t, cs, "cancel_job", map[string]any{"job_id": id})
+		args := map[string]any{"job_id": id}
+		if id != "own-full" {
+			before := jobStatus(t, d, id)
+			args = confirmed(t, cs, "cancel_job", args, "NOT a launch of your user", "Nothing was changed")
+			if got := jobStatus(t, d, id); got != before {
+				t.Errorf("%s: %s after the warning", id, got)
+			}
+			callErr(t, cs, "cancel_job", map[string]any{"job_id": id, "confirm_code": "wrong"})
+		}
+		call(t, cs, "cancel_job", args)
 		if got := jobStatus(t, d, id); got != "cancelled" {
 			t.Errorf("%s: %s", id, got)
 		}

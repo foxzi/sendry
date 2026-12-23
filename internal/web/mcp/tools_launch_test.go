@@ -814,7 +814,7 @@ func TestRetryFailedKeepsLaunchedContent(t *testing.T) {
 	}
 }
 
-// The job tools do not care who launched the job, like the panel.
+// The job tools work on any job, but one of somebody else needs a confirmation.
 func TestJobToolsWorkOnPanelJobs(t *testing.T) {
 	d, cs := launchSetup(t, models.MCPPermJobs)
 	for _, owner := range []string{"", "u2", "u1"} {
@@ -823,14 +823,29 @@ func TestJobToolsWorkOnPanelJobs(t *testing.T) {
 		if _, err := d.Exec(`UPDATE send_jobs SET mcp_user_id = ? WHERE id = ?`, owner, id); err != nil {
 			t.Fatal(err)
 		}
+		// the log still tells that u1 launched it
+		if _, err := d.Exec(`DELETE FROM audit_log WHERE action = 'send'`); err != nil {
+			t.Fatal(err)
+		}
 		var job getJobOut
 		decode(t, call(t, cs, "get_job", map[string]any{"job_id": id}), &job)
 		if job.LaunchedThroughMCP != (owner != "") {
 			t.Errorf("owner %q: launched_through_mcp %v", owner, job.LaunchedThroughMCP)
 		}
+		if job.LaunchedByYou != (owner == "u1") {
+			t.Errorf("owner %q: launched_by_you %v", owner, job.LaunchedByYou)
+		}
+		act := func(tool string) map[string]any {
+			t.Helper()
+			args := map[string]any{"job_id": id}
+			if owner == "u1" {
+				return args
+			}
+			return confirmed(t, cs, tool, args, "NOT a launch of your user")
+		}
 		call(t, cs, "pause_job", map[string]any{"job_id": id})
 		var out jobActionOut
-		decode(t, call(t, cs, "resume_job", map[string]any{"job_id": id}), &out)
+		decode(t, call(t, cs, "resume_job", act("resume_job")), &out)
 		if out.Status != "running" || out.Emails != 3 {
 			t.Errorf("owner %q: resume %+v", owner, out)
 		}
@@ -838,11 +853,11 @@ func TestJobToolsWorkOnPanelJobs(t *testing.T) {
 			t.Fatal(err)
 		}
 		setJob(t, d, id, "completed")
-		decode(t, call(t, cs, "retry_failed", map[string]any{"job_id": id}), &out)
+		decode(t, call(t, cs, "retry_failed", act("retry_failed")), &out)
 		if out.Status != "running" || out.Emails != 3 {
 			t.Errorf("owner %q: retry %+v", owner, out)
 		}
-		call(t, cs, "cancel_job", map[string]any{"job_id": id})
+		call(t, cs, "cancel_job", act("cancel_job"))
 		if st := jobStatus(t, d, id); st != "cancelled" {
 			t.Errorf("owner %q: %s", owner, st)
 		}

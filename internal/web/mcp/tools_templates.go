@@ -410,12 +410,13 @@ type updateTemplateIn struct {
 	Preheader       *string `json:"preheader,omitempty"`
 	Description     *string `json:"description,omitempty"`
 	Folder          *string `json:"folder,omitempty"`
+	ConfirmCode     string  `json:"confirm_code,omitempty" jsonschema:"the code from the warning of the previous refused call of this tool; pass it only after the person saw the warning and explicitly agreed"`
 }
 
 func (s *Server) addUpdateTemplate(srv *sdk.Server, auth *models.MCPAuth) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "update_template",
-		Description: "Change fields of a plain-HTML template; fields that are not given stay as they are. Saves a new version with your change_note. Templates made in the block builder are refused. Variables: a simple one is written {{Name}}; a nested one needs a leading dot, {{.Order.ID}} ({{Order.ID}} fails with the error: function not defined). Never send back an html or text that get_template returned cut (html_truncated / text_truncated): such an update is refused. Pass expected_version (from get_template) so a concurrent edit is not overwritten; the save also fails if the template changed after it was read.",
+		Description: "Change fields of a plain-HTML template; fields that are not given stay as they are. Saves a new version with your change_note. Templates made in the block builder are refused. Variables: a simple one is written {{Name}}; a nested one needs a leading dot, {{.Order.ID}} ({{Order.ID}} fails with the error: function not defined). Never send back an html or text that get_template returned cut (html_truncated / text_truncated): such an update is refused. Pass expected_version (from get_template) so a concurrent edit is not overwritten; the save also fails if the template changed after it was read. If a launch scheduled in the panel uses the template, a change of the email is refused first, with a WARNING and a confirm_code: show the warning to the person and repeat the call with the code only after their explicit yes.",
 		Annotations: writeTool("Update template", true),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in updateTemplateIn) (*sdk.CallToolResult, templateSavedOut, error) {
 		note := strings.TrimSpace(in.ChangeNote)
@@ -492,6 +493,16 @@ func (s *Server) addUpdateTemplate(srv *sdk.Server, auth *models.MCPAuth) {
 		// must not block, say, moving the template to another folder.
 		if contentChanged {
 			if err := validateContent(t.Subject, t.Preheader, t.HTML, t.Text); err != nil {
+				return nil, templateSavedOut{}, err
+			}
+		}
+		if contentChanged {
+			jobs, err := s.campaigns.ScheduledWithTemplate(t.ID)
+			if err != nil {
+				return nil, templateSavedOut{}, s.internal("scheduled launches of a template", err)
+			}
+			if err := confirmScheduled("update_template", in.ConfirmCode, "template "+strings.Join(changed, ", "), jobs,
+				[]any{t.ID, t.CurrentVersion, t.Subject, t.Preheader, t.HTML, t.Text}); err != nil {
 				return nil, templateSavedOut{}, err
 			}
 		}

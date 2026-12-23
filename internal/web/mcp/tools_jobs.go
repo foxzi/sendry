@@ -3,6 +3,8 @@ package mcp
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -22,6 +24,11 @@ type jobControlIn struct {
 	JobID string `json:"job_id" jsonschema:"ID of the job, from list_jobs"`
 }
 
+type cancelJobIn struct {
+	JobID       string `json:"job_id" jsonschema:"ID of the job, from list_jobs"`
+	ConfirmCode string `json:"confirm_code,omitempty" jsonschema:"the code from the warning of the previous refused call of this tool; pass it only after the person saw the warning and explicitly agreed"`
+}
+
 type jobControlOut struct {
 	JobID          string `json:"job_id"`
 	Campaign       string `json:"campaign"`
@@ -33,7 +40,7 @@ type jobControlOut struct {
 
 // controlJob runs a pause or cancel and shapes the answer. change does the
 // conditional update; the repository errors become answers the caller can act on.
-func (s *Server) controlJob(ctx context.Context, auth *models.MCPAuth, tool, action, id string, wrongStatus string,
+func (s *Server) controlJob(ctx context.Context, auth *models.MCPAuth, tool, action, id string, wrongStatus string, extra map[string]any,
 	change func(id string) (*repository.JobTransition, error)) (jobControlOut, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -59,9 +66,9 @@ func (s *Server) controlJob(ctx context.Context, auth *models.MCPAuth, tool, act
 		}
 		job = &models.SendJob{ID: id}
 	}
-	s.auditEntity(ctx, auth, "job", action, id, map[string]any{
-		"campaign_id": job.CampaignID, "from": tr.From, "to": tr.To,
-	})
+	d := map[string]any{"campaign_id": job.CampaignID, "from": tr.From, "to": tr.To}
+	maps.Copy(d, extra)
+	s.auditEntity(ctx, auth, "job", action, id, d)
 	return jobControlOut{
 		JobID: id, Campaign: job.CampaignName, CampaignID: job.CampaignID, Status: tr.To, PreviousStatus: tr.From,
 	}, nil
@@ -77,7 +84,7 @@ func (s *Server) addPauseJob(srv *sdk.Server, auth *models.MCPAuth) {
 			"To drop a job for good, a scheduled one too, use cancel_job.",
 		Annotations: writeTool("Pause job", false),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in jobControlIn) (*sdk.CallToolResult, jobControlOut, error) {
-		out, err := s.controlJob(ctx, auth, "pause_job", "pause", in.JobID, "only a running job can be paused; use get_job to see its state",
+		out, err := s.controlJob(ctx, auth, "pause_job", "pause", in.JobID, "only a running job can be paused; use get_job to see its state", nil,
 			s.jobs.PauseJob)
 		if err != nil {
 			return nil, jobControlOut{}, err
@@ -93,10 +100,18 @@ func (s *Server) addCancelJob(srv *sdk.Server, auth *models.MCPAuth) {
 		Description: "Cancel a running, paused or scheduled send job, a pilot or a full launch. " + anyJob +
 			"THIS CANNOT BE UNDONE: a cancelled job is never resumed and its remaining recipients get nothing; emails already handed to the MTA are not recalled and the few being sent at that very moment still go out. " +
 			"To stop a running job while the person decides, use pause_job. A finished or already cancelled job is refused. " +
-			"Call get_job first. " + consentRule,
+			"Call get_job first. " + foreignJob + consentRule,
 		Annotations: &sdk.ToolAnnotations{Title: "Cancel job", DestructiveHint: ptr(true), OpenWorldHint: ptr(false)},
-	}, func(ctx context.Context, _ *sdk.CallToolRequest, in jobControlIn) (*sdk.CallToolResult, jobControlOut, error) {
-		out, err := s.controlJob(ctx, auth, "cancel_job", "cancel", in.JobID, "only a running, paused or scheduled job can be cancelled; use get_job to see its state",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in cancelJobIn) (*sdk.CallToolResult, jobControlOut, error) {
+		foreign, err := s.confirmForeignJob(auth, "cancel_job", strings.TrimSpace(in.JobID), in.ConfirmCode, []string{"running", "paused", "scheduled"},
+			func(_ *models.SendJob, st models.JobStats) (string, any, error) {
+				// the count goes down while the job runs, so it is not part of the code
+				return fmt.Sprintf("Cancelling cannot be undone: about %d email(s) not sent yet will never be sent.", st.Pending+st.Held), nil, nil
+			})
+		if err != nil {
+			return nil, jobControlOut{}, err
+		}
+		out, err := s.controlJob(ctx, auth, "cancel_job", "cancel", in.JobID, "only a running, paused or scheduled job can be cancelled; use get_job to see its state", foreignDetails(foreign),
 			s.jobs.CancelJob)
 		if err != nil {
 			return nil, jobControlOut{}, err

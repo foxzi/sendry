@@ -510,9 +510,9 @@ func setJobStatus(t *testing.T, d *sql.DB, status string) {
 	}
 }
 
-// Edits are always allowed; the answer says which launches they reach. One that
-// is running, paused or scheduled through MCP has its settings frozen, one
-// scheduled in the panel takes the edits when it starts.
+// One that is running, paused or scheduled through MCP has its settings frozen,
+// one scheduled in the panel takes the edits when it starts: such an edit needs
+// the code of the warning.
 func TestUpdateCampaignWhileLaunchUnfinished(t *testing.T) {
 	d, cs := campaignsSetup(t, testOrigin)
 	out := newCampaign(t, cs, map[string]any{"from_name": "News", "variables": map[string]any{"A": "1"}})
@@ -534,6 +534,11 @@ func TestUpdateCampaignWhileLaunchUnfinished(t *testing.T) {
 	}
 	setJobStatus(t, d, "scheduled")
 	for _, f := range live {
+		args := map[string]any{"campaign_id": out.ID}
+		for k, v := range f {
+			args[k] = v
+		}
+		f = confirmed(t, cs, "update_campaign", args, "j1", "WILL CHANGE THE EMAIL", "Nothing was saved")
 		if note := edit(f); !strings.Contains(note, "Scheduled job j1") || !strings.Contains(note, "will use the new sender") || strings.Contains(note, "does not affect") {
 			t.Errorf("scheduled %v: note %q", f, note)
 		}
@@ -541,6 +546,16 @@ func TestUpdateCampaignWhileLaunchUnfinished(t *testing.T) {
 	c, _ := repository.NewCampaignRepository(d).GetByID(out.ID)
 	if c.FromEmail != "other@example.com" || c.FromName != "Other" || c.ReplyTo != "r@example.com" || c.TrackOpens || !c.AddUTM {
 		t.Errorf("edits were not saved: %+v", c)
+	}
+
+	// what the launch does not read needs no question
+	edit(map[string]any{"description": "about"})
+	// a code is good for the change it was given for only
+	other := confirmed(t, cs, "update_campaign", map[string]any{"campaign_id": out.ID, "from_name": "One"}, "sender name")
+	other["from_name"] = "Two"
+	callErr(t, cs, "update_campaign", other)
+	if c, _ := repository.NewCampaignRepository(d).GetByID(out.ID); c.FromName != "Other" {
+		t.Errorf("a refused edit was saved: %q", c.FromName)
 	}
 
 	// scheduled with frozen settings, as launch_campaign does

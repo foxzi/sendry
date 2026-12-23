@@ -50,6 +50,7 @@ type auditLine struct {
 type auditView struct {
 	models.AuditLogEntry
 	Name     string // of the object, "" when not known
+	ShortID  string // of the object, shown when it has no name
 	URL      string // of the object, "" when it is gone or has no page
 	ViaMCP   bool
 	MCPToken string
@@ -141,6 +142,10 @@ func auditURL(typ, id string) string {
 		return "/jobs/" + id
 	case "user":
 		return "/settings/users/" + id + "/edit"
+	case "dkim_key":
+		return "/dkim/" + id
+	case "api_key":
+		return "/settings/api-keys"
 	}
 	return ""
 }
@@ -182,7 +187,10 @@ func (h *Handlers) auditViews(entries []models.AuditLogEntry) []auditView {
 }
 
 func buildAuditView(e models.AuditLogEntry, details map[string]any, names map[repository.AuditRef]repository.AuditName) auditView {
-	v := auditView{AuditLogEntry: e}
+	v := auditView{AuditLogEntry: e, ShortID: e.EntityID}
+	if id := []rune(e.EntityID); len(id) > 8 {
+		v.ShortID = string(id[:8]) + "…"
+	}
 	if n, ok := names[repository.AuditRef{Type: e.EntityType, ID: e.EntityID}]; ok {
 		v.Name = n.Name
 		if n.Exists {
@@ -191,6 +199,9 @@ func buildAuditView(e models.AuditLogEntry, details map[string]any, names map[re
 	}
 	if e.EntityType == "variable" {
 		v.Name, v.URL = e.EntityID, "/settings/variables"
+	}
+	if e.EntityType == "server" && e.EntityID != "" {
+		v.Name, v.URL = e.EntityID, "/servers/"+url.PathEscape(e.EntityID)
 	}
 	v.ViaMCP = details["source"] == "mcp"
 	if v.ViaMCP {
@@ -226,7 +237,7 @@ func buildAuditView(e models.AuditLogEntry, details map[string]any, names map[re
 			statusChange && (k == "from" || k == "to"),
 			k == "fields" && len(v.Changes) > 0,
 			// already shown as the name of the object
-			(k == "name" || k == "email" || k == "list") && val == v.Name:
+			(k == "name" || k == "email" || k == "list" || k == "domain" || k == "server" && e.EntityType == "server") && val == v.Name:
 			continue
 		}
 		row := auditRow{Key: k}

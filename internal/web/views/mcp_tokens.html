@@ -140,6 +140,7 @@
                     <button type="button" class="btn btn-sm" data-preset="prepare" data-i18n="mcp.preset.prepare">Prepare</button>
                     <button type="button" class="btn btn-sm" data-preset="all" data-i18n="mcp.preset.all">Everything</button>
                 </div>
+                <p class="mcp-chosen" aria-live="polite" hidden><span data-i18n="mcp.chosen">Rights of the token</span>: <span class="mcp-chosen-list"></span></p>
                 <div class="mcp-perms">
                     {{range .Sections}}
                     <details class="mcp-section">
@@ -181,7 +182,19 @@
     var chosen = function () {
         return boxes.filter(function (b) { return b.checked && !b.disabled; }).map(function (b) { return b.value; }).sort().join();
     };
+    // Every right that is on is named in the open, whichever section holds it.
+    var chosenBox = form.querySelector('.mcp-chosen');
+    var showChosen = function () {
+        var list = chosenBox.querySelector('.mcp-chosen-list');
+        list.textContent = '';
+        boxes.filter(function (b) { return b.checked; }).forEach(function (b) {
+            var title = b.closest('.mcp-perm').querySelector('.mcp-perm-title');
+            list.appendChild(title.cloneNode(true)).className = 'mcp-chosen-item';
+        });
+        chosenBox.hidden = false;
+    };
     var refresh = function () {
+        showChosen();
         form.querySelectorAll('.mcp-section').forEach(function (s) {
             var all = s.querySelectorAll('input[type="checkbox"]');
             var on = s.querySelectorAll('input[type="checkbox"]:checked').length;
@@ -319,6 +332,10 @@
 }
 [data-theme="dark"] .mcp-segmented input:checked + span { color: #93c5fd; }
 .mcp-segmented input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: -2px; }
+
+.mcp-chosen { margin: 0 0 .75rem; font-size: .9rem; color: var(--text-muted); }
+.mcp-chosen-item { color: var(--text); font-weight: 500; }
+.mcp-chosen-item:not(:last-child)::after { content: ", "; }
 
 .mcp-perms {
     border: 1px solid var(--border);

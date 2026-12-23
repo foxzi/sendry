@@ -332,9 +332,12 @@ func (h *Handlers) QueueMessageDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := client.DeleteFromQueue(r.Context(), id); err != nil {
+	err = client.DeleteFromQueue(r.Context(), id)
+	if err != nil {
 		h.logger.Error("failed to delete queue message", "server", name, "id", id, "error", err)
 	}
+
+	h.logAudit(r, "delete_queue", "mta_message", id, auditOutcome(map[string]any{"server": name, "queue": "queue"}, err))
 
 	http.Redirect(w, r, "/servers/"+name+"/queue", http.StatusSeeOther)
 }
@@ -350,9 +353,12 @@ func (h *Handlers) DLQMessageRetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := client.RetryDLQ(r.Context(), id); err != nil {
+	err = client.RetryDLQ(r.Context(), id)
+	if err != nil {
 		h.logger.Error("failed to retry DLQ message", "server", name, "id", id, "error", err)
 	}
+
+	h.logAudit(r, "retry_dlq", "mta_message", id, auditOutcome(map[string]any{"server": name, "queue": "dlq"}, err))
 
 	http.Redirect(w, r, "/servers/"+name+"/dlq", http.StatusSeeOther)
 }
@@ -368,9 +374,12 @@ func (h *Handlers) DLQMessageDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := client.DeleteFromDLQ(r.Context(), id); err != nil {
+	err = client.DeleteFromDLQ(r.Context(), id)
+	if err != nil {
 		h.logger.Error("failed to delete DLQ message", "server", name, "id", id, "error", err)
 	}
+
+	h.logAudit(r, "delete_dlq", "mta_message", id, auditOutcome(map[string]any{"server": name, "queue": "dlq"}, err))
 
 	http.Redirect(w, r, "/servers/"+name+"/dlq", http.StatusSeeOther)
 }
@@ -392,6 +401,8 @@ func (h *Handlers) QueuePurge(w http.ResponseWriter, r *http.Request) {
 		h.logger.Info("queue purged", "server", name, "deleted", deleted)
 	}
 
+	h.logAudit(r, "purge_queue", "server", name, auditOutcome(map[string]any{"deleted": deleted}, err))
+
 	http.Redirect(w, r, "/servers/"+name+"/queue", http.StatusSeeOther)
 }
 
@@ -411,6 +422,8 @@ func (h *Handlers) DLQPurge(w http.ResponseWriter, r *http.Request) {
 	} else {
 		h.logger.Info("DLQ purged", "server", name, "deleted", deleted)
 	}
+
+	h.logAudit(r, "purge_dlq", "server", name, auditOutcome(map[string]any{"deleted": deleted}, err))
 
 	http.Redirect(w, r, "/servers/"+name+"/dlq", http.StatusSeeOther)
 }

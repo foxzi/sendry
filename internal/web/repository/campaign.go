@@ -171,7 +171,9 @@ type UnfinishedJob struct {
 	Status string
 	// Frozen: the job keeps the campaign settings it has stored, so an edit of
 	// the campaign does not reach it
-	Frozen bool
+	Frozen      bool
+	Campaign    string
+	ScheduledAt *time.Time
 }
 
 // UnfinishedJobs lists the launches of a campaign that are scheduled, running
@@ -179,11 +181,25 @@ type UnfinishedJob struct {
 // has a scheduled one launched through MCP; one scheduled in the panel reads
 // them when it starts.
 func (r *CampaignRepository) UnfinishedJobs(campaignID string) ([]UnfinishedJob, error) {
-	rows, err := r.db.Query(`SELECT id, status,
-			status != 'scheduled' OR EXISTS (SELECT 1 FROM job_campaign_settings s WHERE s.job_id = send_jobs.id)
-		FROM send_jobs
-		WHERE campaign_id = ? AND status IN ('scheduled', 'running', 'paused')
-		ORDER BY created_at`, campaignID)
+	return r.unfinishedJobs(`j.campaign_id = ?`, campaignID)
+}
+
+// ScheduledWithTemplate lists the launches scheduled in the panel whose emails
+// use the template: they read it when they start, so an edit reaches them.
+func (r *CampaignRepository) ScheduledWithTemplate(templateID string) ([]UnfinishedJob, error) {
+	return r.unfinishedJobs(`j.status = 'scheduled'
+		AND NOT EXISTS (SELECT 1 FROM job_campaign_settings s WHERE s.job_id = j.id)
+		AND EXISTS (SELECT 1 FROM send_job_items i JOIN campaign_variants v ON v.id = i.variant_id
+			WHERE i.job_id = j.id AND v.template_id = ?)`, templateID)
+}
+
+func (r *CampaignRepository) unfinishedJobs(where string, args ...any) ([]UnfinishedJob, error) {
+	rows, err := r.db.Query(`SELECT j.id, j.status,
+			j.status != 'scheduled' OR EXISTS (SELECT 1 FROM job_campaign_settings s WHERE s.job_id = j.id),
+			COALESCE(c.name, ''), j.scheduled_at
+		FROM send_jobs j LEFT JOIN campaigns c ON c.id = j.campaign_id
+		WHERE j.status IN ('scheduled', 'running', 'paused') AND `+where+`
+		ORDER BY j.created_at`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +207,7 @@ func (r *CampaignRepository) UnfinishedJobs(campaignID string) ([]UnfinishedJob,
 	var jobs []UnfinishedJob
 	for rows.Next() {
 		var j UnfinishedJob
-		if err := rows.Scan(&j.ID, &j.Status, &j.Frozen); err != nil {
+		if err := rows.Scan(&j.ID, &j.Status, &j.Frozen, &j.Campaign, &j.ScheduledAt); err != nil {
 			return nil, err
 		}
 		jobs = append(jobs, j)

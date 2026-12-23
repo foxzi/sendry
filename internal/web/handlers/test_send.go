@@ -12,7 +12,7 @@ import (
 
 // sendTest sends a test email through a Sendry MTA and records it in the send
 // history as a test: it counts in the statistics like any other email from the
-// server, and the worker follows its delivery status on the MTA.
+// server, and the worker follows its delivery status on the MTA. It is audited too.
 func (h *Handlers) sendTest(r *http.Request, client *sendry.Client, serverName, templateID string, req *sendry.SendRequest) (*sendry.SendResponse, error) {
 	send := h.recordTestSend(r, req.From, req.To, req.Subject, templateID, serverName)
 
@@ -27,6 +27,15 @@ func (h *Handlers) sendTest(r *http.Request, client *sendry.Client, serverName, 
 		} else {
 			h.updateSendStatus(send.ID, models.SendStatusQueued, "", resp.ID, nil)
 		}
+	}
+	details := map[string]any{"from": req.From, "to": req.To, "server": serverName}
+	if err != nil {
+		auditOutcome(details, err)
+	}
+	if templateID != "" {
+		h.logAudit(r, "test_send", "template", templateID, details)
+	} else {
+		h.logAudit(r, "test_send", "server", serverName, details)
 	}
 	return resp, err
 }

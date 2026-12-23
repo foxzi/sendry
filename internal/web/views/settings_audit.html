@@ -26,6 +26,15 @@
                 <option value="campaign" {{if eq .Filter.EntityType "campaign"}}selected{{end}} data-i18n="admin.campaign">Campaign</option>
                 <option value="job" {{if eq .Filter.EntityType "job"}}selected{{end}} data-i18n="admin.job">Job</option>
                 <option value="variable" {{if eq .Filter.EntityType "variable"}}selected{{end}} data-i18n="admin.variable">Variable</option>
+                <option value="block" {{if eq .Filter.EntityType "block"}}selected{{end}} data-i18n="admin.entity.block">Block</option>
+                <option value="media" {{if eq .Filter.EntityType "media"}}selected{{end}} data-i18n="admin.entity.media">Media</option>
+                <option value="domain" {{if eq .Filter.EntityType "domain"}}selected{{end}} data-i18n="admin.entity.domain">Domain</option>
+                <option value="dkim_key" {{if eq .Filter.EntityType "dkim_key"}}selected{{end}} data-i18n="admin.entity.dkim_key">DKIM key</option>
+                <option value="server" {{if eq .Filter.EntityType "server"}}selected{{end}} data-i18n="admin.entity.server">Server</option>
+                <option value="mta_message" {{if eq .Filter.EntityType "mta_message"}}selected{{end}} data-i18n="admin.entity.mta_message">Queue message</option>
+                <option value="smtp_server" {{if eq .Filter.EntityType "smtp_server"}}selected{{end}} data-i18n="admin.entity.smtp_server">SMTP server</option>
+                <option value="api_key" {{if eq .Filter.EntityType "api_key"}}selected{{end}} data-i18n="admin.entity.api_key">API key</option>
+                <option value="mcp_token" {{if eq .Filter.EntityType "mcp_token"}}selected{{end}} data-i18n="admin.entity.mcp_token">MCP token</option>
                 <option value="user" {{if eq .Filter.EntityType "user"}}selected{{end}} data-i18n="admin.user_2">User</option>
             </select>
             <button type="submit" class="btn" data-i18n="filter">Filter</button>
@@ -55,7 +64,7 @@
                         {{if .EntityType}}
                         <span data-i18n="admin.entity.{{.EntityType}}">{{.EntityType}}</span>
                         {{if .Name}}<span class="audit-name">{{if .URL}}<a href="{{.URL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</span>
-                        {{else if .EntityID}}<span class="audit-id" title="{{.EntityID}}">{{slice .EntityID 0 8}}{{if gt (len .EntityID) 8}}…{{end}}</span>{{end}}
+                        {{else if .EntityID}}<span class="audit-id" title="{{.EntityID}}">{{.ShortID}}</span>{{end}}
                         {{else}}
                         <span class="text-muted">-</span>
                         {{end}}

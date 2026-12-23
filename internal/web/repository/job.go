@@ -617,12 +617,12 @@ func (r *JobRepository) GetStats(jobID string) (models.JobStats, error) {
 	err := r.db.QueryRow(`
 		SELECT
 			COUNT(*) as total,
-			SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending,
-			SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END) as queued,
-			SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END) as sent,
-			SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed,
-			SUM(CASE WHEN status = 'skipped' THEN 1 ELSE 0 END) as skipped,
-			SUM(CASE WHEN status = 'held' THEN 1 ELSE 0 END) as held
+			COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) as pending,
+			COALESCE(SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END), 0) as queued,
+			COALESCE(SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END), 0) as sent,
+			COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) as failed,
+			COALESCE(SUM(CASE WHEN status = 'skipped' THEN 1 ELSE 0 END), 0) as skipped,
+			COALESCE(SUM(CASE WHEN status = 'held' THEN 1 ELSE 0 END), 0) as held
 		FROM send_job_items WHERE job_id = ?`, jobID,
 	).Scan(&stats.Total, &stats.Pending, &stats.Queued, &stats.Sent, &stats.Failed, &stats.Skipped, &stats.Held)
 

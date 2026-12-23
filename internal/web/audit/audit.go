@@ -4,6 +4,7 @@ package audit
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/foxzi/sendry/internal/web/models"
@@ -223,4 +224,56 @@ func SMTPServer(old, new *models.UserSMTPServer) Changes {
 	c.Add("from_address", old.FromAddress, new.FromAddress)
 	c.Add("from_name", old.FromName, new.FromName)
 	return c
+}
+
+// Domain compares the settings of a domain.
+func Domain(old, new *models.Domain) Changes {
+	c := Changes{}
+	c.Add("mode", old.Mode, new.Mode)
+	c.Add("default_from", old.DefaultFrom, new.DefaultFrom)
+	c.Add("dkim_enabled", old.DKIMEnabled, new.DKIMEnabled)
+	c.Add("dkim_selector", old.DKIMSelector, new.DKIMSelector)
+	c.Add("dkim_key_id", old.DKIMKeyID, new.DKIMKeyID)
+	c.Add("rate_limit_hour", old.RateLimitHour, new.RateLimitHour)
+	c.Add("rate_limit_day", old.RateLimitDay, new.RateLimitDay)
+	c.Add("rate_limit_recipients", old.RateLimitRecipients, new.RateLimitRecipients)
+	c.addList("redirect_to", old.RedirectTo, new.RedirectTo)
+	c.addList("bcc_to", old.BCCTo, new.BCCTo)
+	return c
+}
+
+// APIKey compares the settings of an API key; the key itself never changes.
+func APIKey(old, new *models.APIKey) Changes {
+	c := Changes{}
+	c.Add("name", old.Name, new.Name)
+	c.addList("permissions", jsonList(old.Permissions), jsonList(new.Permissions))
+	c.addList("allowed_domains", old.AllowedDomains, new.AllowedDomains)
+	c.Add("rate_limit_minute", old.RateLimitMinute, new.RateLimitMinute)
+	c.Add("rate_limit_hour", old.RateLimitHour, new.RateLimitHour)
+	c.Add("active", old.Active, new.Active)
+	return c
+}
+
+// RecipientList compares the settings of a recipient list.
+func RecipientList(old, new *models.RecipientList) Changes {
+	c := Changes{}
+	c.Add("name", old.Name, new.Name)
+	c.Add("description", old.Description, new.Description)
+	return c
+}
+
+// addList records a changed list as one text; the order does not matter.
+func (c Changes) addList(field string, old, new []string) {
+	join := func(list []string) string {
+		list = slices.Clone(list)
+		slices.Sort(list)
+		return strings.Join(list, ", ")
+	}
+	c.Add(field, join(old), join(new))
+}
+
+func jsonList(s string) []string {
+	var list []string
+	_ = json.Unmarshal([]byte(s), &list)
+	return list
 }

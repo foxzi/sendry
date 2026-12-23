@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -527,12 +528,14 @@ func (s *Server) addLaunchCampaign(srv *sdk.Server, auth *models.MCPAuth) {
 // ---- resume_job, retry_failed, send_ab_winner
 
 type jobActionIn struct {
-	JobID string `json:"job_id" jsonschema:"ID of the job, from list_jobs"`
+	JobID       string `json:"job_id" jsonschema:"ID of the job, from list_jobs"`
+	ConfirmCode string `json:"confirm_code,omitempty" jsonschema:"the code from the warning of the previous refused call of this tool; pass it only after the person saw the warning and explicitly agreed"`
 }
 
 type sendWinnerIn struct {
-	JobID     string `json:"job_id" jsonschema:"ID of the running or paused job with an A/B test, from get_job"`
-	VariantID string `json:"variant_id" jsonschema:"the version to send to the rest: variant_id from the ab results of get_job"`
+	JobID       string `json:"job_id" jsonschema:"ID of the running or paused job with an A/B test, from get_job"`
+	VariantID   string `json:"variant_id" jsonschema:"the version to send to the rest: variant_id from the ab results of get_job"`
+	ConfirmCode string `json:"confirm_code,omitempty" jsonschema:"the code from the warning of the previous refused call of this tool; pass it only after the person saw the warning and explicitly agreed"`
 }
 
 type jobActionOut struct {
@@ -584,12 +587,23 @@ func (s *Server) addResumeJob(srv *sdk.Server, auth *models.MCPAuth) {
 		Description: "Resume a PAUSED send job: the worker goes on sending its remaining emails, REAL MAIL that cannot be recalled. " + anyJob +
 			"A scheduled job is not resumed (it starts by itself). " +
 			"With an automatic A/B test the resume can also send the held final part (the worker picks the winner by itself); a manual test's held items wait for send_ab_winner. " +
-			"Call get_job first: will_send_on_resume is how many emails go out. " + consentRule,
+			"Call get_job first: will_send_on_resume is how many emails go out. " + foreignJob + consentRule,
 		Annotations: destructive("Resume job"),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in jobActionIn) (*sdk.CallToolResult, jobActionOut, error) {
 		id := strings.TrimSpace(in.JobID)
 		if id == "" {
 			return nil, jobActionOut{}, errors.New("job_id is required (see list_jobs)")
+		}
+		foreign, err := s.confirmForeignJob(auth, "resume_job", id, in.ConfirmCode, []string{"paused"},
+			func(job *models.SendJob, st models.JobStats) (string, any, error) {
+				n, err := s.jobs.WillSendOnResume(id)
+				if err != nil {
+					return "", nil, s.internal("resume count", err)
+				}
+				return fmt.Sprintf("It was paused, maybe for a reason; resuming sends %d real email(s).", n), n, nil
+			})
+		if err != nil {
+			return nil, jobActionOut{}, err
 		}
 		// for the answer only; counted while the job is still paused
 		n, err := s.jobs.WillSendOnResume(id)
@@ -603,7 +617,7 @@ func (s *Server) addResumeJob(srv *sdk.Server, auth *models.MCPAuth) {
 			}
 			return nil, jobActionOut{}, s.internal("resume job", err)
 		}
-		out := s.jobAction(ctx, auth, "resume", id, int64(n), tr.From, nil)
+		out := s.jobAction(ctx, auth, "resume", id, int64(n), tr.From, foreignDetails(foreign))
 		out.Note = "The job is running again: the worker sends the remaining emails now. Follow it with get_job; pause_job stops it."
 		return nil, out, nil
 	})
@@ -614,12 +628,22 @@ func (s *Server) addRetryFailed(srv *sdk.Server, auth *models.MCPAuth) {
 		Name: "retry_failed",
 		Description: "Send the FAILED emails of a completed or failed job again: they are reset to pending and the job runs again. REAL MAIL to the recipients whose delivery failed. " + anyJob +
 			"The retry resends the email the job was launched with (its frozen sender, settings and templates), not the current campaign or templates, even when nothing was delivered. " +
-			"Call get_job first: delivery.failed is how many emails go out. " + consentRule,
+			"Call get_job first: delivery.failed is how many emails go out. " + foreignJob + consentRule,
 		Annotations: destructive("Retry failed emails"),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in jobActionIn) (*sdk.CallToolResult, jobActionOut, error) {
 		id := strings.TrimSpace(in.JobID)
 		if id == "" {
 			return nil, jobActionOut{}, errors.New("job_id is required (see list_jobs)")
+		}
+		foreign, err := s.confirmForeignJob(auth, "retry_failed", id, in.ConfirmCode, []string{"completed", "failed"},
+			func(job *models.SendJob, st models.JobStats) (string, any, error) {
+				if st.Failed == 0 {
+					return "", nil, nil
+				}
+				return fmt.Sprintf("The retry sends %d real email(s) again.", st.Failed), st.Failed, nil
+			})
+		if err != nil {
+			return nil, jobActionOut{}, err
 		}
 		job, _ := s.jobs.GetByID(id)
 		from := ""
@@ -636,7 +660,7 @@ func (s *Server) addRetryFailed(srv *sdk.Server, auth *models.MCPAuth) {
 		if n == 0 {
 			return nil, jobActionOut{}, userErrf("the job has no failed emails, there is nothing to retry")
 		}
-		out := s.jobAction(ctx, auth, "retry", id, n, from, nil)
+		out := s.jobAction(ctx, auth, "retry", id, n, from, foreignDetails(foreign))
 		out.Note = "The failed emails are pending again and the job is running: the worker sends them now. Follow it with get_job."
 		return nil, out, nil
 	})
@@ -647,7 +671,7 @@ func (s *Server) addSendABWinner(srv *sdk.Server, auth *models.MCPAuth) {
 		Name: "send_ab_winner",
 		Description: "Send a chosen template version to the FINAL PART of the A/B test of a running or paused job: the recipients that wait for the winner get it now (on a paused job: after resume_job), REAL MAIL that cannot be recalled. " + anyJob +
 			"The version must be one of the test (variant_id from the ab results of get_job); the winner can be sent once. " +
-			"Call get_job first and show the results of the versions and delivery.held, the number of people who get the winner. " + consentRule,
+			"Call get_job first and show the results of the versions and delivery.held, the number of people who get the winner. " + foreignJob + consentRule,
 		Annotations: destructive("Send A/B winner"),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in sendWinnerIn) (*sdk.CallToolResult, jobActionOut, error) {
 		id := strings.TrimSpace(in.JobID)
@@ -657,6 +681,16 @@ func (s *Server) addSendABWinner(srv *sdk.Server, auth *models.MCPAuth) {
 		}
 		if variant == "" {
 			return nil, jobActionOut{}, errors.New("variant_id is required (see the ab results of get_job)")
+		}
+		foreign, err := s.confirmForeignJob(auth, "send_ab_winner", id, in.ConfirmCode, []string{"running", "paused"},
+			func(job *models.SendJob, st models.JobStats) (string, any, error) {
+				if !job.AB.Enabled() || st.Held == 0 {
+					return "", nil, nil
+				}
+				return fmt.Sprintf("The chosen version goes to %d recipient(s), and the choice cannot be changed.", st.Held), []any{variant, st.Held}, nil
+			})
+		if err != nil {
+			return nil, jobActionOut{}, err
 		}
 		res, err := repository.PickABWinner(s.jobs, s.tracking, id, variant)
 		if err != nil {
@@ -673,9 +707,9 @@ func (s *Server) addSendABWinner(srv *sdk.Server, auth *models.MCPAuth) {
 			}
 			return nil, jobActionOut{}, s.internal("send A/B winner", err)
 		}
-		out := s.jobAction(ctx, auth, "ab_winner", id, res.Released, res.Job.Status, map[string]any{
-			"variant": res.VariantName, "variant_id": variant, "recipients": res.Released,
-		})
+		details := map[string]any{"variant": res.VariantName, "variant_id": variant, "recipients": res.Released}
+		maps.Copy(details, foreignDetails(foreign))
+		out := s.jobAction(ctx, auth, "ab_winner", id, res.Released, res.Job.Status, details)
 		if out.Status == "paused" {
 			out.Note = fmt.Sprintf("Version %s is set for the %d recipients of the final part, but the job is PAUSED: they get it after resume_job.", capName(res.VariantName), res.Released)
 		} else {

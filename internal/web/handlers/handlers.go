@@ -315,6 +315,20 @@ func (h *Handlers) getServersStatus() []map[string]any {
 // components use the same value instead of parsing the config again.
 func (h *Handlers) TrustedProxies() tracking.TrustedProxies { return h.proxies }
 
+// logAudit records an action of the panel user of the request.
+func (h *Handlers) logAudit(r *http.Request, action, entityType, entityID string, details map[string]any) {
+	h.settings.LogAction(r, middleware.GetUserID(r), middleware.GetUserEmail(r), action, entityType, entityID, auditJSON(details))
+}
+
+// auditOutcome adds the result of an action that a mail server may refuse.
+func auditOutcome(details map[string]any, err error) map[string]any {
+	details["outcome"] = "ok"
+	if err != nil {
+		details["outcome"], details["error"] = "error", err.Error()
+	}
+	return details
+}
+
 func auditJSON(m map[string]any) string {
 	b, err := json.Marshal(m)
 	if err != nil {

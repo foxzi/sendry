@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foxzi/sendry/internal/web/audit"
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/repository"
 )
@@ -121,6 +122,21 @@ func (h *Handlers) APIKeyCreate(w http.ResponseWriter, r *http.Request) {
 
 	h.logger.Info("API key created", "id", result.ID, "name", name, "user", user["Email"].(string))
 
+	details := map[string]any{"name": name, "permissions": permissions}
+	if len(allowedDomains) > 0 {
+		details["allowed_domains"] = allowedDomains
+	}
+	if expiresAt != nil {
+		details["expires_at"] = expiresAt.Format("2006-01-02")
+	}
+	if rateLimitMinute > 0 {
+		details["rate_limit_minute"] = rateLimitMinute
+	}
+	if rateLimitHour > 0 {
+		details["rate_limit_hour"] = rateLimitHour
+	}
+	h.logAudit(r, "create", "api_key", result.ID, details)
+
 	// Redirect with the new key shown (only time it's visible)
 	http.Redirect(w, r, "/settings/api-keys?new_key="+result.Key, http.StatusSeeOther)
 }
@@ -133,6 +149,7 @@ func (h *Handlers) APIKeyDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	old := h.apiKeyForAudit(id)
 	if err := h.apiKeys.Delete(id); err != nil {
 		h.logger.Error("failed to delete API key", "id", id, "error", err)
 		h.error(w, r, http.StatusInternalServerError, "Failed to delete API key")
@@ -141,6 +158,8 @@ func (h *Handlers) APIKeyDelete(w http.ResponseWriter, r *http.Request) {
 
 	user := h.getUserFromContext(r)
 	h.logger.Info("API key deleted", "id", id, "user", user["Email"].(string))
+
+	h.logAudit(r, "delete", "api_key", id, map[string]any{"name": old.Name})
 
 	http.Redirect(w, r, "/settings/api-keys", http.StatusSeeOther)
 }
@@ -166,6 +185,10 @@ func (h *Handlers) APIKeyToggle(w http.ResponseWriter, r *http.Request) {
 		action = "activated"
 	}
 	h.logger.Info("API key "+action, "id", id, "user", user["Email"].(string))
+
+	h.logAudit(r, "update", "api_key", id, map[string]any{
+		"name": h.apiKeyForAudit(id).Name, "changes": audit.Changes{"active": {Old: !newActive, New: newActive}},
+	})
 
 	http.Redirect(w, r, "/settings/api-keys", http.StatusSeeOther)
 }
@@ -209,6 +232,7 @@ func (h *Handlers) APIKeyEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	old := h.apiKeyForAudit(id)
 	if err := h.apiKeys.Update(id, name, permissions, allowedDomains, rateLimitMinute, rateLimitHour); err != nil {
 		h.logger.Error("failed to update API key", "id", id, "error", err)
 		h.error(w, r, http.StatusInternalServerError, "Failed to update API key")
@@ -218,7 +242,22 @@ func (h *Handlers) APIKeyEdit(w http.ResponseWriter, r *http.Request) {
 	user := h.getUserFromContext(r)
 	h.logger.Info("API key updated", "id", id, "user", user["Email"].(string))
 
+	h.logAudit(r, "update", "api_key", id, map[string]any{"name": name, "changes": audit.APIKey(old, h.apiKeyForAudit(id))})
+
 	http.Redirect(w, r, "/settings/api-keys", http.StatusSeeOther)
+}
+
+// apiKeyForAudit loads a key to describe it in the audit log. A failure must
+// not stop the action itself, so it gives an empty key.
+func (h *Handlers) apiKeyForAudit(id string) *models.APIKey {
+	k, err := h.apiKeys.GetByID(id)
+	if err != nil {
+		h.logger.Error("failed to load API key for the audit log", "id", id, "error", err)
+	}
+	if k == nil {
+		return &models.APIKey{}
+	}
+	return k
 }
 
 // apiKeyPermissionsFromForm reads the permission checkboxes. A key without

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foxzi/sendry/internal/web/audit"
 	"github.com/foxzi/sendry/internal/web/dnssync"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
@@ -196,6 +198,11 @@ func (h *Handlers) DomainsCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	details := map[string]any{"name": domain, "server": serverName}
+	details["changes"] = audit.Domain(&models.Domain{}, domainFromServer(&sendry.Domain{
+		Domain: domain, Mode: req.Mode, DefaultFrom: req.DefaultFrom, DKIM: req.DKIM, RateLimit: req.RateLimit, RedirectTo: req.RedirectTo, BCCTo: req.BCCTo,
+	}))
+	h.logAudit(r, "create", "domain", domain, details)
 	h.serverDomainsCache.invalidate(serverName)
 	http.Redirect(w, r, "/servers/"+serverName+"/domains", http.StatusSeeOther)
 }
@@ -350,6 +357,14 @@ func (h *Handlers) DomainsUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	details := map[string]any{"name": domainName, "server": serverName}
+	if old, err := client.GetDomain(r.Context(), domainName); err != nil {
+		h.logger.Warn("domain not read before the update, the audit log will not tell what changed", "domain", domainName, "server", serverName, "error", err)
+	} else {
+		details["changes"] = audit.Domain(domainFromServer(old), domainFromServer(&sendry.Domain{
+			Domain: domainName, Mode: req.Mode, DefaultFrom: req.DefaultFrom, DKIM: req.DKIM, RateLimit: req.RateLimit, RedirectTo: req.RedirectTo, BCCTo: req.BCCTo,
+		}))
+	}
 	_, err = client.UpdateDomain(r.Context(), domainName, req)
 	if err != nil {
 		h.logger.Error("failed to update domain", "error", err)
@@ -357,6 +372,7 @@ func (h *Handlers) DomainsUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.logAudit(r, "update", "domain", domainName, details)
 	h.serverDomainsCache.invalidate(serverName)
 	http.Redirect(w, r, "/servers/"+serverName+"/domains/"+domainName, http.StatusSeeOther)
 }
@@ -379,6 +395,7 @@ func (h *Handlers) DomainsDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.logAudit(r, "delete", "domain", domainName, map[string]any{"name": domainName, "server": serverName})
 	h.serverDomainsCache.invalidate(serverName)
 	http.Redirect(w, r, "/servers/"+serverName+"/domains", http.StatusSeeOther)
 }
@@ -417,22 +434,9 @@ func (h *Handlers) DomainsImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	d := &models.Domain{
-		Domain:      sd.Domain,
-		Mode:        modeOrDefault(sd.Mode),
-		DefaultFrom: sd.DefaultFrom,
-		RedirectTo:  sd.RedirectTo,
-		BCCTo:       sd.BCCTo,
-	}
-	if sd.RateLimit != nil {
-		d.RateLimitHour = sd.RateLimit.MessagesPerHour
-		d.RateLimitDay = sd.RateLimit.MessagesPerDay
-		d.RateLimitRecipients = sd.RateLimit.RecipientsPerMessage
-	}
+	d := domainFromServer(sd)
 	missingKey := false
-	if sd.DKIM != nil && sd.DKIM.Enabled {
-		d.DKIMEnabled = true
-		d.DKIMSelector = sd.DKIM.Selector
+	if d.DKIMEnabled {
 		key, err := h.dkim.GetByDomainSelector(sd.Domain, sd.DKIM.Selector)
 		if err != nil {
 			h.logger.Error("failed to look up DKIM key", "error", err)
@@ -453,7 +457,7 @@ func (h *Handlers) DomainsImport(w http.ResponseWriter, r *http.Request) {
 		h.logger.Error("failed to record deployment", "error", err)
 	}
 	h.settings.LogAction(r, middleware.GetUserID(r), middleware.GetUserEmail(r),
-		"import", "domain", d.ID, auditJSON(map[string]any{"domain": d.Domain, "server": serverName}))
+		"import", "domain", d.ID, auditJSON(map[string]any{"name": d.Domain, "server": serverName}))
 
 	target := "/domains/" + d.ID
 	if missingKey {
@@ -586,6 +590,8 @@ func (h *Handlers) CentralDomainsCreate(w http.ResponseWriter, r *http.Request) 
 		h.error(w, r, http.StatusInternalServerError, "Failed to create domain")
 		return
 	}
+
+	h.logAudit(r, "create", "domain", domain.ID, map[string]any{"name": domain.Domain, "changes": audit.Domain(&models.Domain{}, domain)})
 
 	// Deploy to selected servers
 	deployServers := r.Form["servers"]
@@ -807,6 +813,7 @@ func (h *Handlers) CentralDomainsPublishDNS(w http.ResponseWriter, r *http.Reque
 
 	applied := 0
 	var errs []string
+	published := audit.Changes{}
 	for _, res := range results {
 		switch {
 		case res.Error == dnsPreviewStale:
@@ -817,9 +824,17 @@ func (h *Handlers) CentralDomainsPublishDNS(w http.ResponseWriter, r *http.Reque
 			errs = append(errs, fmt.Sprintf("%s: %s", res.Kind, res.Error))
 		case res.Applied:
 			applied++
+			published.Add(string(res.Kind), res.Current, res.Proposed)
 			h.logger.Info("dns record published", "domain", domain.Domain, "provider", provider.Name(),
 				"record", res.Name, "action", res.Action, "old", res.Current, "new", res.Proposed)
 		}
+	}
+	if applied > 0 || len(errs) > 0 {
+		details := map[string]any{"name": domain.Domain, "provider": display, "changes": published}
+		if len(errs) > 0 {
+			details["error"] = strings.Join(errs, "; ")
+		}
+		h.logAudit(r, "dns_publish", "domain", id, details)
 	}
 	back(applied, strings.Join(errs, "; "))
 }
@@ -867,6 +882,7 @@ func (h *Handlers) CentralDomainsUpdate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	old := *domain
 	domain.Mode = r.FormValue("mode")
 	domain.DefaultFrom = r.FormValue("default_from")
 
@@ -911,6 +927,8 @@ func (h *Handlers) CentralDomainsUpdate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	h.logAudit(r, "update", "domain", id, map[string]any{"name": domain.Domain, "changes": audit.Domain(&old, domain)})
+
 	http.Redirect(w, r, fmt.Sprintf("/domains/%s", id), http.StatusSeeOther)
 }
 
@@ -938,6 +956,12 @@ func (h *Handlers) CentralDomainsDelete(w http.ResponseWriter, r *http.Request) 
 		h.error(w, r, http.StatusInternalServerError, "Failed to delete domain")
 		return
 	}
+
+	servers := []string{}
+	for _, d := range domain.Deployments {
+		servers = append(servers, d.ServerName)
+	}
+	h.logAudit(r, "delete", "domain", id, map[string]any{"name": domain.Domain, "servers": servers})
 
 	http.Redirect(w, r, "/domains", http.StatusSeeOther)
 }
@@ -993,12 +1017,23 @@ func (h *Handlers) CentralDomainsSync(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, fmt.Sprintf("/domains/%s", id), http.StatusSeeOther)
 }
 
-// Helper to deploy domain to a server
+// deployDomainToServer sends a domain to a server and records the result, in
+// the deployments of the domain and in the audit log.
 func (h *Handlers) deployDomainToServer(r *http.Request, domain *models.Domain, serverName string) {
+	err := h.sendDomainToServer(r, domain, serverName)
+	status, errText := "deployed", ""
+	if err != nil {
+		status, errText = "failed", err.Error()
+	}
+	h.domains.CreateDeployment(domain.ID, serverName, status, domain.ConfigHash(), errText)
+	h.serverDomainsCache.invalidate(serverName)
+	h.logAudit(r, "deploy", "domain", domain.ID, auditOutcome(map[string]any{"name": domain.Domain, "server": serverName}, err))
+}
+
+func (h *Handlers) sendDomainToServer(r *http.Request, domain *models.Domain, serverName string) error {
 	client, err := h.sendry.GetClient(serverName)
 	if err != nil {
-		h.domains.CreateDeployment(domain.ID, serverName, "failed", domain.ConfigHash(), err.Error())
-		return
+		return err
 	}
 
 	// Build request
@@ -1032,10 +1067,7 @@ func (h *Handlers) deployDomainToServer(r *http.Request, domain *models.Domain, 
 	// but there is no key to send (none linked, e.g. after an import, or it
 	// could not be uploaded), so do not touch the server.
 	if domain.DKIMEnabled && req.DKIM == nil {
-		h.domains.CreateDeployment(domain.ID, serverName, "failed", domain.ConfigHash(),
-			"DKIM is enabled but no DKIM key could be deployed; link a key to the domain")
-		h.serverDomainsCache.invalidate(serverName)
-		return
+		return errors.New("DKIM is enabled but no DKIM key could be deployed; link a key to the domain")
 	}
 
 	if domain.RateLimitHour > 0 || domain.RateLimitDay > 0 || domain.RateLimitRecipients > 0 {
@@ -1064,13 +1096,29 @@ func (h *Handlers) deployDomainToServer(r *http.Request, domain *models.Domain, 
 		// Domain doesn't exist, create it
 		_, err = client.CreateDomain(r.Context(), req)
 	}
+	return err
+}
 
-	if err != nil {
-		h.domains.CreateDeployment(domain.ID, serverName, "failed", domain.ConfigHash(), err.Error())
-	} else {
-		h.domains.CreateDeployment(domain.ID, serverName, "deployed", domain.ConfigHash(), "")
+// domainFromServer gives the settings of a domain as a server has them, in
+// the form the panel keeps.
+func domainFromServer(sd *sendry.Domain) *models.Domain {
+	d := &models.Domain{
+		Domain:      sd.Domain,
+		Mode:        modeOrDefault(sd.Mode),
+		DefaultFrom: sd.DefaultFrom,
+		RedirectTo:  sd.RedirectTo,
+		BCCTo:       sd.BCCTo,
 	}
-	h.serverDomainsCache.invalidate(serverName)
+	if sd.RateLimit != nil {
+		d.RateLimitHour = sd.RateLimit.MessagesPerHour
+		d.RateLimitDay = sd.RateLimit.MessagesPerDay
+		d.RateLimitRecipients = sd.RateLimit.RecipientsPerMessage
+	}
+	if sd.DKIM != nil && sd.DKIM.Enabled {
+		d.DKIMEnabled = true
+		d.DKIMSelector = sd.DKIM.Selector
+	}
+	return d
 }
 
 // Helper to parse newline-separated addresses

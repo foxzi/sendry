@@ -189,6 +189,7 @@ func (h *Handlers) SMTPTestConnection(w http.ResponseWriter, r *http.Request) {
 		Subject:  "[sendry] SMTP connection test",
 		HTML:     "<p>If you see this message, your SMTP server is configured correctly.</p>",
 	})
+	h.logAudit(r, "test_send", "smtp_server", id, auditOutcome(map[string]any{"name": srv.Name, "to": to}, err))
 	if err != nil {
 		h.json(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return

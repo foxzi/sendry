@@ -483,12 +483,13 @@ type updateCampaignIn struct {
 	TrackOpens  *bool              `json:"track_opens,omitempty"`
 	TrackClicks *bool              `json:"track_clicks,omitempty"`
 	AddUTM      *bool              `json:"add_utm,omitempty"`
+	ConfirmCode string             `json:"confirm_code,omitempty" jsonschema:"the code from the warning of the previous refused call of this tool; pass it only after the person saw the warning and explicitly agreed"`
 }
 
 func (s *Server) addUpdateCampaign(srv *sdk.Server, auth *models.MCPAuth) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "update_campaign",
-		Description: "Change fields of a campaign; fields that are not given stay as they are, and only the given ones are checked. The template versions are changed with set_campaign_variants. A launch that is running or paused, or was scheduled through MCP, has its settings frozen and is not affected. A launch scheduled IN THE PANEL reads the sender, reply-to, variables, tracking and UTM settings (and the name while add_utm is on: it is the utm_campaign value) only when it starts, so changing them changes its mail: see list_jobs with status scheduled, and if there is such a launch tell the person and make the change only after their explicit yes. The answer says which launches are affected." + campaignNote,
+		Description: "Change fields of a campaign; fields that are not given stay as they are, and only the given ones are checked. The template versions are changed with set_campaign_variants. A launch that is running or paused, or was scheduled through MCP, has its settings frozen and is not affected. A launch scheduled IN THE PANEL reads the sender, reply-to, variables, tracking and UTM settings (and the name while add_utm is on: it is the utm_campaign value) only when it starts, so changing them changes its mail: such a change is refused first, with a WARNING that names the launch and a confirm_code; show the warning to the person and repeat the call with the code only after their explicit yes." + campaignNote,
 		Annotations: writeTool("Update campaign", true),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in updateCampaignIn) (*sdk.CallToolResult, getCampaignOut, error) {
 		if in.Name == nil && in.Description == nil && in.FromEmail == nil && in.FromName == nil && in.ReplyTo == nil &&
@@ -577,6 +578,17 @@ func (s *Server) addUpdateCampaign(srv *sdk.Server, auth *models.MCPAuth) {
 				fields = append(fields, "add_utm")
 			}
 
+			if live := liveFields(&old, c); len(live) > 0 {
+				jobs, err := repo.UnfinishedJobs(c.ID)
+				if err != nil {
+					return err
+				}
+				jobs = slices.DeleteFunc(jobs, func(j repository.UnfinishedJob) bool { return j.Frozen })
+				state := []any{c.ID, live, c.Name, c.FromEmail, c.FromName, c.ReplyTo, c.Variables, c.TrackOpens, c.TrackClicks, c.AddUTM}
+				if err := confirmScheduled("update_campaign", in.ConfirmCode, strings.Join(live, ", "), jobs, state); err != nil {
+					return err
+				}
+			}
 			if err := repo.Update(c); err != nil {
 				return err
 			}

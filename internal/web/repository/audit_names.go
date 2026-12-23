@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"database/sql"
+	"errors"
 	"strings"
 )
 
@@ -15,6 +17,8 @@ var auditNameQueries = map[string]string{
 	"smtp_server":    "SELECT id, name FROM user_smtp_servers WHERE id IN ",
 	"mcp_token":      "SELECT id, name FROM mcp_tokens WHERE id IN ",
 	"user":           "SELECT id, email FROM users WHERE id IN ",
+	"api_key":        "SELECT id, name FROM api_keys WHERE id IN ",
+	"dkim_key":       "SELECT id, selector || '._domainkey.' || domain FROM dkim_keys WHERE id IN ",
 	"job":            "SELECT j.id, COALESCE(c.name, '') FROM send_jobs j LEFT JOIN campaigns c ON c.id = j.campaign_id WHERE j.id IN ",
 }
 
@@ -63,7 +67,7 @@ func (r *SettingsRepository) AuditNames(refs []AuditRef) (map[AuditRef]AuditName
 		err = r.scanPairs(`
 			SELECT entity_id, name FROM (
 				SELECT id, entity_id, CASE WHEN json_valid(details)
-					THEN COALESCE(json_extract(details, '$.name'), json_extract(details, '$.email')) END AS name
+					THEN COALESCE(json_extract(details, '$.name'), json_extract(details, '$.email'), json_extract(details, '$.domain')) END AS name
 				FROM audit_log WHERE entity_type = ? AND entity_id IN `+placeholders(len(gone))+`
 			) WHERE name IS NOT NULL AND name != '' ORDER BY id`,
 			append([]any{typ}, gone...), func(id, name string) {
@@ -74,6 +78,19 @@ func (r *SettingsRepository) AuditNames(refs []AuditRef) (map[AuditRef]AuditName
 		}
 	}
 	return out, nil
+}
+
+// JobLauncher finds in the audit log who launched a job in the panel; empty
+// when the log does not tell.
+func (r *SettingsRepository) JobLauncher(campaignID, jobID string) (userID, email string, err error) {
+	err = r.db.QueryRow(`SELECT COALESCE(user_id, ''), COALESCE(user_email, '') FROM audit_log
+		WHERE entity_type = 'campaign' AND entity_id = ? AND action = 'send'
+			AND CASE WHEN json_valid(details) THEN json_extract(details, '$.job_id') END = ?
+		ORDER BY id LIMIT 1`, campaignID, jobID).Scan(&userID, &email)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", nil
+	}
+	return userID, email, err
 }
 
 func placeholders(n int) string {

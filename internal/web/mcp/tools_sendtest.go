@@ -229,7 +229,7 @@ func (s *Server) addSendTestEmail(srv *sdk.Server, auth *models.MCPAuth) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name: "send_test_email",
 		Description: "Send a test email of a template from a sender you choose, like the panel's test email page. No campaign is needed: give the template (template_id or template_name) and `from`. " +
-			"Variables that are not given get sample values. The subject starts with [TEST], links are not tracked, and the email shows in list_sends as a test. " +
+			"Variables that are not given get sample values, and so do global variables that look like secrets. The subject starts with [TEST], links are not tracked, and the email shows in list_sends as a test. " +
 			"Recipients: " + recipients +
 			"At most 20 test emails an hour per user. This sends real mail but never to recipient lists: launch_pilot and launch_campaign do that.",
 		Annotations: &sdk.ToolAnnotations{Title: "Send test email", DestructiveHint: ptr(false), OpenWorldHint: ptr(true)},
@@ -276,10 +276,25 @@ func (s *Server) addSendTestEmail(srv *sdk.Server, auth *models.MCPAuth) {
 		if err != nil {
 			s.logger.Error("MCP: global variables failed", "error", err)
 		}
+		// What looks like a secret does not leave in a test: it gets a sample
+		// value, as in preview_template.
+		src := t.HTML + " " + t.Text + " " + subjectSrc + " " + t.Preheader
+		used := emailtpl.BuildSampleData(src)
+		var hidden []string
+		for k, v := range globals {
+			if !looksSecret(k, v) {
+				continue
+			}
+			delete(globals, k)
+			if _, ok := used[k]; ok {
+				hidden = append(hidden, k)
+			}
+		}
+		slices.Sort(hidden)
 		var mails []testMail
 		var subject string
 		for _, addr := range to {
-			data := emailtpl.CampaignTestData(t.HTML+" "+t.Text+" "+subjectSrc+" "+t.Preheader, globals, nil)
+			data := emailtpl.CampaignTestData(src, globals, nil)
 			data["email"] = addr
 			data["recipient_email"] = addr
 			mergeData(data, in.Variables)
@@ -329,6 +344,9 @@ func (s *Server) addSendTestEmail(srv *sdk.Server, auth *models.MCPAuth) {
 			"name": t.Name, "from": from, "server": serverName, "to": to, "recipients": len(mails), "queued": out.Queued, "failed": out.Failed,
 		})
 		out.Note = "Test emails are queued on the MTA; delivery shows in list_sends (kind test)."
+		if len(hidden) > 0 {
+			out.Note += " These global variables look like secrets, so the email has sample values instead: " + strings.Join(hidden, ", ") + "."
+		}
 		if w := domainWarning(domain); w != "" {
 			out.Note += " Warning: " + w + "."
 		}
