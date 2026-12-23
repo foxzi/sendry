@@ -490,3 +490,24 @@ func TestRejectedTokensAreAuditedOncePerMinutePerIP(t *testing.T) {
 		t.Errorf("audit: %+v", rows)
 	}
 }
+
+func TestPreviewTemplateUsesGlobalVariables(t *testing.T) {
+	d, cs, _ := sendTestSetup(t, nil, models.MCPPermTemplates)
+	if _, err := d.Exec(`INSERT INTO global_variables (key, value, description) VALUES ('Company', 'ACME', ''), ('Other', 'unused', ''), ('api_token', 'hush', '')`); err != nil {
+		t.Fatal(err)
+	}
+	var out previewTemplateOut
+	args := map[string]any{"subject": "{{Company}}", "html": "<p>{{Company}} {{Name}} {{api_token}}</p>"}
+	decode(t, call(t, cs, "preview_template", args), &out)
+	if !out.OK || out.Subject != "ACME" || !strings.Contains(out.HTML, "ACME Sample Name") || strings.Contains(out.HTML, "hush") {
+		t.Errorf("out: %+v", out)
+	}
+	if _, listed := out.Data["Other"]; listed || out.Data["Company"] != "ACME" {
+		t.Errorf("data: %v", out.Data)
+	}
+	args["data"] = map[string]any{"Company": "Mine"}
+	decode(t, call(t, cs, "preview_template", args), &out)
+	if out.Subject != "Mine" {
+		t.Errorf("data over globals: %q", out.Subject)
+	}
+}

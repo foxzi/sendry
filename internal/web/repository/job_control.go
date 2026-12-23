@@ -20,10 +20,6 @@ var (
 // ErrJobNotFound is returned when the job to pause or cancel does not exist.
 var ErrJobNotFound = errors.New("job not found")
 
-// ErrJobNotOwned is returned when a cancel is limited to the pilots of one MCP
-// user and the job is not one of them.
-var ErrJobNotOwned = errors.New("job was not launched by this user through MCP")
-
 // JobStatusError is returned when the job is in a status the change is not
 // allowed from.
 type JobStatusError struct {
@@ -42,39 +38,30 @@ type JobTransition struct {
 // conditional update, so a job that finished or was cancelled meanwhile is not
 // touched. Errors: ErrJobNotFound, *JobStatusError.
 func (r *JobRepository) PauseJob(id string) (*JobTransition, error) {
-	return r.transition(id, "paused", jobPausableFrom, nil)
+	return r.transition(id, "paused", jobPausableFrom)
 }
 
 // CancelJob cancels a running, paused or scheduled job, with the same
-// guarantee as PauseJob. It is the panel's cancel: any job.
+// guarantee as PauseJob.
 func (r *JobRepository) CancelJob(id string) (*JobTransition, error) {
-	return r.transition(id, "cancelled", jobCancellableFrom, nil)
-}
-
-// CancelMCPPilot cancels, as CancelJob does, only a pilot launched through MCP
-// by the user; any other job, or an empty userID, gives ErrJobNotOwned.
-func (r *JobRepository) CancelMCPPilot(id, userID string) (*JobTransition, error) {
-	if userID == "" {
-		return nil, ErrJobNotOwned
-	}
-	return r.transition(id, "cancelled", jobCancellableFrom, &userID)
+	return r.transition(id, "cancelled", jobCancellableFrom)
 }
 
 // ResumeJob resumes a paused job; errors as PauseJob.
 func (r *JobRepository) ResumeJob(id string) (*JobTransition, error) {
-	return r.transition(id, "running", []string{"paused"}, nil)
+	return r.transition(id, "running", []string{"paused"})
 }
 
 // RestartJob sets a completed or failed job running again (a retry of its
 // failed items); errors as PauseJob.
 func (r *JobRepository) RestartJob(id string) (*JobTransition, error) {
-	return r.transition(id, "running", []string{"completed", "failed"}, nil)
+	return r.transition(id, "running", []string{"completed", "failed"})
 }
 
 // FinishJob is the worker's end of a job: completed or failed, only from
 // running, so a job paused or cancelled since the worker read it keeps that.
 func (r *JobRepository) FinishJob(id, status string) error {
-	_, err := r.transition(id, status, []string{"running"}, nil)
+	_, err := r.transition(id, status, []string{"running"})
 	return err
 }
 
@@ -88,20 +75,8 @@ func (r *JobRepository) JobStatus(id string) (string, error) {
 	return st, err
 }
 
-func (r *JobRepository) transition(id, to string, from []string, onlyMCPUser *string) (*JobTransition, error) {
-	return r.transitionChecked(id, to, from, onlyMCPUser, nil)
-}
-
-// CountMismatchError is returned when a change that needs the person to have
-// seen how many items it touches finds another number than the expected one:
-// the job moved on since the summary was shown. Nothing is changed.
-type CountMismatchError struct {
-	Expected int
-	Actual   int
-}
-
-func (e *CountMismatchError) Error() string {
-	return fmt.Sprintf("expected %d items, there are %d", e.Expected, e.Actual)
+func (r *JobRepository) transition(id, to string, from []string) (*JobTransition, error) {
+	return r.transitionChecked(id, to, from, nil)
 }
 
 // errNothingToRetry is what the retry's pre-check returns to stop without a change.
@@ -114,12 +89,13 @@ func countItems(tx execer, jobID, status string) (int, error) {
 	return n, err
 }
 
-// willSendOnResume counts the emails a resume of the job lets out: the pending
+// WillSendOnResume counts the emails a resume of the job lets out: the pending
 // ones, and with an automatic A/B test whose winner is not picked also the
 // held ones of the final part, because the worker picks the winner by itself
 // and releases them. The held items of a manual test wait for a person
 // (send_ab_winner) and are not counted.
-func willSendOnResume(q execer, id string) (int, error) {
+func (r *JobRepository) WillSendOnResume(id string) (int, error) {
+	q := r.db
 	n, err := countItems(q, id, "pending")
 	if err != nil {
 		return 0, err
@@ -143,60 +119,20 @@ func willSendOnResume(q execer, id string) (int, error) {
 	return n, nil
 }
 
-// WillSendOnResume is what ResumeJobExpecting compares with (see willSendOnResume).
-func (r *JobRepository) WillSendOnResume(id string) (int, error) { return willSendOnResume(r.db, id) }
-
-// ErrNotMCPJob is returned when a change allowed only on jobs launched through
-// MCP (send_jobs.mcp_user_id set: pilots and full launches) meets a job
-// launched in the panel.
-var ErrNotMCPJob = errors.New("job was not launched through MCP")
-
-// ResumeJobExpecting resumes a paused job like ResumeJob, but only if the
-// resume lets out exactly expected emails (willSendOnResume); the count is
-// read in the transaction of the change. Another number is
-// *CountMismatchError and nothing changes. With mcpOnly a job launched in the
-// panel is refused (ErrNotMCPJob), checked in the same transaction.
-func (r *JobRepository) ResumeJobExpecting(id string, expectedPending int, mcpOnly bool) (*JobTransition, error) {
-	return r.transitionChecked(id, "running", []string{"paused"}, nil, func(tx *sql.Tx) error {
-		if mcpOnly {
-			var owner string
-			if err := tx.QueryRow(`SELECT COALESCE(mcp_user_id, '') FROM send_jobs WHERE id = ?`, id).Scan(&owner); err != nil {
-				return err
-			}
-			if owner == "" {
-				return ErrNotMCPJob
-			}
-		}
-		n, err := willSendOnResume(tx, id)
-		if err != nil {
-			return err
-		}
-		if n != expectedPending {
-			return &CountMismatchError{Expected: expectedPending, Actual: n}
-		}
-		return nil
-	})
-}
-
 // RetryJob puts the failed items of a completed or failed job back to pending
 // and sets the job running again, in one transaction, and returns how many
-// items were reset. With expectedFailed >= 0 the job must have exactly that
-// many failed items (*CountMismatchError otherwise, nothing changes); a
-// negative value skips the check. A job without failed items is left as it is
+// items were reset. A job without failed items is left as it is
 // (0, nil). With keepFrozen the frozen campaign settings and templates are kept
 // even when nothing was delivered, so the retry resends the email the job was
 // launched with (MCP); without it they are dropped then and the retry takes
 // the current campaign and templates (the panel). Errors: ErrJobNotFound,
 // *JobStatusError.
-func (r *JobRepository) RetryJob(id string, expectedFailed int, keepFrozen bool) (int64, error) {
+func (r *JobRepository) RetryJob(id string, keepFrozen bool) (int64, error) {
 	var n int64
-	_, err := r.transitionChecked(id, "running", []string{"completed", "failed"}, nil, func(tx *sql.Tx) error {
+	_, err := r.transitionChecked(id, "running", []string{"completed", "failed"}, func(tx *sql.Tx) error {
 		failed, err := countItems(tx, id, models.JobItemStatusFailed)
 		if err != nil {
 			return err
-		}
-		if expectedFailed >= 0 && failed != expectedFailed {
-			return &CountMismatchError{Expected: expectedFailed, Actual: failed}
 		}
 		if failed == 0 {
 			return errNothingToRetry
@@ -216,24 +152,20 @@ func (r *JobRepository) RetryJob(id string, expectedFailed int, keepFrozen bool)
 // transitionChecked is transition with a check run in the same transaction
 // after the status is verified and before it is changed; an error of it stops
 // the change.
-func (r *JobRepository) transitionChecked(id, to string, from []string, onlyMCPUser *string, pre func(*sql.Tx) error) (*JobTransition, error) {
+func (r *JobRepository) transitionChecked(id, to string, from []string, pre func(*sql.Tx) error) (*JobTransition, error) {
 	tx, err := r.db.Begin() // takes the write lock (_txlock=immediate)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
 
-	var prev, owner string
-	var dryRun bool
-	err = tx.QueryRow(`SELECT status, COALESCE(mcp_user_id, ''), COALESCE(dry_run, 0) FROM send_jobs WHERE id = ?`, id).Scan(&prev, &owner, &dryRun)
+	var prev string
+	err = tx.QueryRow(`SELECT status FROM send_jobs WHERE id = ?`, id).Scan(&prev)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrJobNotFound
 	}
 	if err != nil {
 		return nil, err
-	}
-	if onlyMCPUser != nil && (owner != *onlyMCPUser || !dryRun) {
-		return nil, ErrJobNotOwned
 	}
 
 	if pre != nil {

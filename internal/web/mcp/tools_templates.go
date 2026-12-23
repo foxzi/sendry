@@ -523,7 +523,7 @@ type previewTemplateIn struct {
 	Preheader *string        `json:"preheader,omitempty" jsonschema:"draft preheader"`
 	HTML      *string        `json:"html,omitempty" jsonschema:"draft HTML; replaces the saved one (or is used when no template is given)"`
 	Text      *string        `json:"text,omitempty" jsonschema:"draft plain text"`
-	Data      map[string]any `json:"data,omitempty" jsonschema:"values for the variables, merged over generated sample values (nested objects are merged key by key, lists replaced); at most 200 items per list"`
+	Data      map[string]any `json:"data,omitempty" jsonschema:"values for the variables, merged over generated sample values and the panel's global variables (nested objects are merged key by key, lists replaced); at most 200 items per list"`
 }
 
 type previewTemplateOut struct {
@@ -541,7 +541,7 @@ type previewTemplateOut struct {
 func (s *Server) addPreviewTemplate(srv *sdk.Server, _ *models.MCPAuth) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "preview_template",
-		Description: "Render a template's subject, HTML and text with sample data and show the result or the render errors. Give a saved template (id or name), a draft (subject and html), or a saved template with draft parts over it. Sends nothing and saves nothing. Variables: a simple one is written {{Name}}; a nested one needs a leading dot, {{.Order.ID}} ({{Order.ID}} fails with the error: function not defined).",
+		Description: "Render a template's subject, HTML and text with sample data and show the result or the render errors. The panel's global variables have their real values, as in a sent email, the other variables sample ones. Give a saved template (id or name), a draft (subject and html), or a saved template with draft parts over it. Sends nothing and saves nothing. Variables: a simple one is written {{Name}}; a nested one needs a leading dot, {{.Order.ID}} ({{Order.ID}} fails with the error: function not defined).",
 		Annotations: &sdk.ToolAnnotations{Title: "Preview template", ReadOnlyHint: true, OpenWorldHint: ptr(false)},
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in previewTemplateIn) (*sdk.CallToolResult, previewTemplateOut, error) {
 		var subject, preheader, html, text string
@@ -569,6 +569,18 @@ func (s *Server) addPreviewTemplate(srv *sdk.Server, _ *models.MCPAuth) {
 		}
 		if err := checkData(in.Data, 0); err != nil {
 			return nil, previewTemplateOut{}, err
+		}
+		globals, err := s.settings.GetGlobalVariablesMap()
+		if err != nil {
+			return nil, previewTemplateOut{}, s.internal("global variables", err)
+		}
+		// Only the ones the template uses, so the rest are not listed in
+		// data_used; what looks like a secret stays a sample value here, as
+		// list_global_variables hides it.
+		for k, v := range globals {
+			if _, used := data[k]; used && !looksSecret(k, v) {
+				data[k] = v
+			}
 		}
 		mergeData(data, in.Data)
 		out := previewTemplateOut{Data: data}

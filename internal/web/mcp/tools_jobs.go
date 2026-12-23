@@ -46,10 +46,6 @@ func (s *Server) controlJob(ctx context.Context, auth *models.MCPAuth, tool, act
 		case errors.Is(err, repository.ErrJobNotFound):
 			shown, _ := capText(id, 60)
 			return jobControlOut{}, userErrf("job %q not found", shown)
-		case errors.Is(err, repository.ErrJobNotOwned):
-			return jobControlOut{}, s.refused(auth, tool, "job not owned", userErrf(
-				"cancel_job only cancels pilots launched through MCP by the owner of this token; this job is not one of them. "+
-					"Use pause_job to stop it, and cancel it in the panel if that is needed"))
 		case errors.As(err, &se):
 			return jobControlOut{}, userErrf("the job is %s: %s", se.Status, wrongStatus)
 		}
@@ -74,10 +70,11 @@ func (s *Server) controlJob(ctx context.Context, auth *models.MCPAuth, tool, act
 func (s *Server) addPauseJob(srv *sdk.Server, auth *models.MCPAuth) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name: "pause_job",
-		Description: "Pause a RUNNING send job (any job, a pilot or a full launch, started from the panel or MCP): the worker starts no new emails of it, " +
-			"emails already handed to the MTA are not recalled and the few being sent at that very moment still go out. Only a running job can be paused; a scheduled, finished or already paused one is refused. " +
-			"A person resumes the job in the panel (or you with resume_job, when the token has the launch group and the job was launched through MCP), so use this when something looks wrong. " +
-			"To drop a job for good use cancel_job (limited to your own pilots).",
+		Description: "Pause a RUNNING send job: the worker starts no new emails of it, " +
+			"emails already handed to the MTA are not recalled and the few being sent at that very moment still go out. " + anyJob +
+			"Only a running job can be paused; a scheduled, finished or already paused one is refused. " +
+			"A pause loses nothing: the job goes on after resume_job (launch group) or from the panel, so use it when something looks wrong. " +
+			"To drop a job for good, a scheduled one too, use cancel_job.",
 		Annotations: writeTool("Pause job", false),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in jobControlIn) (*sdk.CallToolResult, jobControlOut, error) {
 		out, err := s.controlJob(ctx, auth, "pause_job", "pause", in.JobID, "only a running job can be paused; use get_job to see its state",
@@ -85,7 +82,7 @@ func (s *Server) addPauseJob(srv *sdk.Server, auth *models.MCPAuth) {
 		if err != nil {
 			return nil, jobControlOut{}, err
 		}
-		out.Note = "The job is paused: no new emails are started (those being sent at this moment may still go out). A person resumes or cancels it in the panel; a job launched through MCP can be resumed with resume_job (launch group) after the person's explicit yes."
+		out.Note = "The job is paused: no new emails are started (those being sent at this moment may still go out). It goes on after resume_job (launch group, needs the person's explicit yes) or from the panel."
 		return nil, out, nil
 	})
 }
@@ -93,18 +90,18 @@ func (s *Server) addPauseJob(srv *sdk.Server, auth *models.MCPAuth) {
 func (s *Server) addCancelJob(srv *sdk.Server, auth *models.MCPAuth) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name: "cancel_job",
-		Description: "Cancel a pilot launched through MCP BY THE OWNER OF THIS TOKEN (launch_pilot, by any token of the same user): a running, paused or scheduled one. " +
-			"THIS CANNOT BE UNDONE: a cancelled job is never resumed; emails already handed to the MTA are not recalled and the few being sent at that very moment still go out. " +
-			"Any other job (launched in the panel, or by another user) is refused: pause it with pause_job and let a person cancel it in the panel. " +
-			"A finished or already cancelled job is refused.",
-		Annotations: &sdk.ToolAnnotations{Title: "Cancel pilot", DestructiveHint: ptr(true), OpenWorldHint: ptr(false)},
+		Description: "Cancel a running, paused or scheduled send job, a pilot or a full launch. " + anyJob +
+			"THIS CANNOT BE UNDONE: a cancelled job is never resumed and its remaining recipients get nothing; emails already handed to the MTA are not recalled and the few being sent at that very moment still go out. " +
+			"To stop a running job while the person decides, use pause_job. A finished or already cancelled job is refused. " +
+			"Call get_job first. " + consentRule,
+		Annotations: &sdk.ToolAnnotations{Title: "Cancel job", DestructiveHint: ptr(true), OpenWorldHint: ptr(false)},
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in jobControlIn) (*sdk.CallToolResult, jobControlOut, error) {
 		out, err := s.controlJob(ctx, auth, "cancel_job", "cancel", in.JobID, "only a running, paused or scheduled job can be cancelled; use get_job to see its state",
-			func(id string) (*repository.JobTransition, error) { return s.jobs.CancelMCPPilot(id, auth.User.ID) })
+			s.jobs.CancelJob)
 		if err != nil {
 			return nil, jobControlOut{}, err
 		}
-		out.Note = "The pilot is cancelled for good: no new emails are started (those being sent at this moment may still go out)."
+		out.Note = "The job is cancelled for good: no new emails are started (those being sent at this moment may still go out)."
 		return nil, out, nil
 	})
 }

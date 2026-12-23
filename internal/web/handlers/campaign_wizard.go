@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/foxzi/sendry/internal/web/audit"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/repository"
@@ -437,6 +438,16 @@ func (h *Handlers) CampaignSection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	old := *c
+	var oldVariants []models.CampaignVariant
+	if row == "content" {
+		if oldVariants, err = h.campaigns.GetVariants(id); err != nil {
+			h.logger.Error("failed to get variants", "campaign_id", id, "error", err)
+			h.sectionError(w, http.StatusInternalServerError, "Failed to load campaign")
+			return
+		}
+	}
+
 	var serr *statusError
 	switch row {
 	case "from":
@@ -476,8 +487,18 @@ func (h *Handlers) CampaignSection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	details := map[string]any{"section": row, "changes": audit.Campaign(&old, c)}
+	if row == "content" {
+		if variants, err := h.campaigns.GetVariants(id); err != nil {
+			// the save is done; the entry just does not tell what changed
+			h.logger.Error("failed to get variants for the audit log", "campaign_id", id, "error", err)
+			delete(details, "changes")
+		} else {
+			details["changes"] = audit.Variants(oldVariants, variants)
+		}
+	}
 	h.settings.LogAction(r, middleware.GetUserID(r), middleware.GetUserEmail(r),
-		"update", "campaign", id, auditJSON(map[string]any{"section": row}))
+		"update", "campaign", id, auditJSON(details))
 	h.json(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

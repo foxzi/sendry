@@ -288,7 +288,7 @@ func (h *Handlers) JobCancel(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) JobRetry(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	n, err := h.jobs.RetryJob(id, -1, false)
+	n, err := h.jobs.RetryJob(id, false)
 	if err != nil {
 		var se *repository.JobStatusError
 		switch {

@@ -184,6 +184,10 @@ var secretKey = regexp.MustCompile(`(?i)(secret|pass(word|wd)?|pwd|token|api[_-]
 // secretValue matches values that look like a known token format.
 var secretValue = regexp.MustCompile(`^\s*(sk_|smcp_|ghp_|gho_|github_pat_|xox[bpas]-|AKIA|-----BEGIN )`)
 
+func looksSecret(key, value string) bool {
+	return secretKey.MatchString(key) || secretValue.MatchString(value)
+}
+
 const hiddenValue = "[hidden: looks like a secret]"
 
 type listVariablesIn struct {
@@ -231,7 +235,7 @@ func (s *Server) addListGlobalVariables(srv *sdk.Server, auth *models.MCPAuth) {
 		}
 		for _, v := range all[from:to] {
 			o := variableOut{Key: capName(v.Key), Description: maskText(v.Description, pii, maxAuditTextLen), UpdatedAt: v.UpdatedAt}
-			if secretKey.MatchString(v.Key) || secretValue.MatchString(v.Value) {
+			if looksSecret(v.Key, v.Value) {
 				o.Value, o.Hidden = hiddenValue, true
 			} else {
 				o.Value = maskText(v.Value, pii, maxVariableLen)

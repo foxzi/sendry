@@ -143,46 +143,28 @@ func TestCancelOwnPilot(t *testing.T) {
 	}
 }
 
-func TestCancelRefusesForeignJobs(t *testing.T) {
+// Any job can be cancelled, whoever launched it and however, like in the panel.
+func TestCancelAnyJob(t *testing.T) {
 	d, cs, _ := sendTestSetup(t, nil, models.MCPPermJobs)
 	c, _ := testCampaign(t, d, "One")
 	insertJob(t, d, "panel-pilot", c.ID, "running", "", true)
-	insertJob(t, d, "u2-pilot", c.ID, "running", "u2", true)
+	insertJob(t, d, "u2-pilot", c.ID, "paused", "u2", true)
 	insertJob(t, d, "panel-full", c.ID, "scheduled", "", false)
-	for _, id := range []string{"panel-pilot", "u2-pilot", "panel-full"} {
-		msg := callErr(t, cs, "cancel_job", map[string]any{"job_id": id})
-		if !strings.Contains(msg, "pause_job") || !strings.Contains(msg, "panel") {
-			t.Errorf("%s: %s", id, msg)
-		}
-		if got := jobStatus(t, d, id); got == "cancelled" {
-			t.Errorf("%s was cancelled", id)
+	insertJob(t, d, "own-full", c.ID, "running", "u1", false)
+	for _, id := range []string{"panel-pilot", "u2-pilot", "panel-full", "own-full"} {
+		call(t, cs, "cancel_job", map[string]any{"job_id": id})
+		if got := jobStatus(t, d, id); got != "cancelled" {
+			t.Errorf("%s: %s", id, got)
 		}
 	}
+	before := len(auditRows(t, d))
 	if msg := callErr(t, cs, "cancel_job", map[string]any{"job_id": "nope"}); !strings.Contains(msg, "not found") {
 		t.Errorf("missing: %s", msg)
 	}
-	// pause still works on the foreign job
-	call(t, cs, "pause_job", map[string]any{"job_id": "u2-pilot"})
-}
-
-func TestCancelRefusesOwnNonPilotAndWritesNoAudit(t *testing.T) {
-	d, cs, _ := sendTestSetup(t, nil, models.MCPPermJobs)
-	c, _ := testCampaign(t, d, "One")
-	insertJob(t, d, "own-full", c.ID, "running", "u1", false)
-	insertJob(t, d, "foreign", c.ID, "running", "u2", true)
-	for _, id := range []string{"own-full", "foreign"} {
-		if msg := callErr(t, cs, "cancel_job", map[string]any{"job_id": id}); !strings.Contains(msg, "pause_job") {
-			t.Errorf("%s: %s", id, msg)
-		}
-	}
-	callErr(t, cs, "pause_job", map[string]any{"job_id": "nope"})
-	for _, a := range auditRows(t, d) {
-		if a.EntityType == "job" {
-			t.Errorf("a refused call was audited: %+v", a)
-		}
-	}
-	if got := jobStatus(t, d, "own-full"); got != "running" {
-		t.Errorf("own-full: %s", got)
+	callErr(t, cs, "cancel_job", map[string]any{"job_id": "own-full"})
+	callErr(t, cs, "pause_job", map[string]any{"job_id": "own-full"})
+	if n := len(auditRows(t, d)); n != before {
+		t.Errorf("refused calls were audited: %d entries, %d before", n, before)
 	}
 }
 

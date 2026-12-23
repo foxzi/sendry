@@ -169,13 +169,19 @@ func (r *CampaignRepository) Update(c *models.Campaign) error {
 type UnfinishedJob struct {
 	ID     string
 	Status string
+	// Frozen: the job keeps the campaign settings it has stored, so an edit of
+	// the campaign does not reach it
+	Frozen bool
 }
 
 // UnfinishedJobs lists the launches of a campaign that are scheduled, running
-// or paused. A running or paused one froze the campaign settings at its first
-// email; a scheduled one reads them when it starts.
+// or paused. A running or paused one has the campaign settings frozen, and so
+// has a scheduled one launched through MCP; one scheduled in the panel reads
+// them when it starts.
 func (r *CampaignRepository) UnfinishedJobs(campaignID string) ([]UnfinishedJob, error) {
-	rows, err := r.db.Query(`SELECT id, status FROM send_jobs
+	rows, err := r.db.Query(`SELECT id, status,
+			status != 'scheduled' OR EXISTS (SELECT 1 FROM job_campaign_settings s WHERE s.job_id = send_jobs.id)
+		FROM send_jobs
 		WHERE campaign_id = ? AND status IN ('scheduled', 'running', 'paused')
 		ORDER BY created_at`, campaignID)
 	if err != nil {
@@ -185,7 +191,7 @@ func (r *CampaignRepository) UnfinishedJobs(campaignID string) ([]UnfinishedJob,
 	var jobs []UnfinishedJob
 	for rows.Next() {
 		var j UnfinishedJob
-		if err := rows.Scan(&j.ID, &j.Status); err != nil {
+		if err := rows.Scan(&j.ID, &j.Status, &j.Frozen); err != nil {
 			return nil, err
 		}
 		jobs = append(jobs, j)

@@ -187,13 +187,8 @@ func (s *Server) testSender(from, fromName string) (header string, d *models.Dom
 	if err != nil {
 		return "", nil, err
 	}
-	domain := repository.SenderDomain(from)
-	if d, err = s.domains.GetByDomain(domain); err != nil {
-		return "", nil, s.internal("find sender domain", err)
-	}
-	if d == nil {
-		shown, _ := capText(domain, 80)
-		return "", nil, userErrf("from: the domain %q is not managed in the panel; choose one from list_domains", shown)
+	if d, err = s.senderDomain(from); err != nil {
+		return "", nil, err
 	}
 	if name != "" {
 		from = name + " <" + from + ">"
@@ -334,8 +329,8 @@ func (s *Server) addSendTestEmail(srv *sdk.Server, auth *models.MCPAuth) {
 			"name": t.Name, "from": from, "server": serverName, "to": to, "recipients": len(mails), "queued": out.Queued, "failed": out.Failed,
 		})
 		out.Note = "Test emails are queued on the MTA; delivery shows in list_sends (kind test)."
-		if domain.Mode != "" && domain.Mode != "production" {
-			out.Note += " The sender domain is in " + domain.Mode + " mode, so the email may not reach the address as usual."
+		if w := domainWarning(domain); w != "" {
+			out.Note += " Warning: " + w + "."
 		}
 		return nil, out, nil
 	})
@@ -381,7 +376,7 @@ type launchPilotOut struct {
 func (s *Server) pilotRefusal(auth *models.MCPAuth, ref *repository.LaunchRefused) error {
 	switch ref.Reason {
 	case repository.LaunchUnfinished:
-		return s.refused(auth, "launch_pilot", "launch unfinished", userErrf("the campaign already has a launch that is %s (job %s); wait until it finishes or cancel it in the panel", ref.Status, ref.JobID))
+		return s.refused(auth, "launch_pilot", "launch unfinished", userErrf("the campaign already has a launch that is %s (job %s); wait until it finishes, or cancel it with cancel_job if the person wants that", ref.Status, ref.JobID))
 	case repository.LaunchListFromMCP:
 		return s.refused(auth, "launch_pilot", "list from MCP", userErrf("a pilot sends real mail, so it needs a recipient list prepared in the panel by a person: this list was created or changed through MCP and is not accepted until a person has checked it. Ask a person to open the list page in the panel and press \"Mark as reviewed\" (or to prepare another list there); you cannot do this yourself, and a later change of the list through MCP needs a new review"))
 	case repository.LaunchListRecentPilot:
@@ -398,8 +393,8 @@ func (s *Server) addLaunchPilot(srv *sdk.Server, auth *models.MCPAuth) {
 		Description: "Launch a PILOT of a campaign: the real email, from the campaign's sender, goes to the first active recipients of a recipient list right away " +
 			"(5 by default, at most 10; the panel's own limit is 100). It is the same pilot as the launch page's: the first recipients of the list in the panel's order (most recently added first), " +
 			"unsubscribed, bounced, complained and blocked addresses are never sent to, the A/B test does not apply (two versions are split evenly), and the run is marked as a pilot (dry run) in list_jobs. " +
-			"THESE ARE REAL EMAILS TO REAL PEOPLE and cannot be undone once the worker picks them up. " +
-			"Limits: the list must be one prepared in the panel by a person: a list that was ever created or changed through MCP (create_recipient_list, add_recipients, import_recipients_csv, by any token) is refused. " +
+			"THESE ARE REAL EMAILS TO REAL PEOPLE and cannot be undone once the worker picks them up. " + consentRule +
+			"Limits: the sender domain must be managed in the panel. The list must be one prepared in the panel by a person: a list that was ever created or changed through MCP (create_recipient_list, add_recipients, import_recipients_csv, by any token) is refused. " +
 			"It starts at once (no scheduling). One launch per campaign at a time (refused while another launch of the campaign is scheduled, running or paused). " +
 			"A list that had a pilot, from the panel or MCP, within the last hour is refused. At most 3 pilots an hour per user, across all of the user's tokens. " +
 			"A full launch is a separate step: preview_launch and launch_campaign of the launch group (the person must agree to it), or the panel. Pilot statistics show in get_job. " +
@@ -437,6 +432,10 @@ func (s *Server) addLaunchPilot(srv *sdk.Server, auth *models.MCPAuth) {
 		}
 		if err := checkFromEmail(c.FromEmail); err != nil {
 			return nil, launchPilotOut{}, userErrf("the campaign has no usable sender (%s); fix it with update_campaign", err)
+		}
+		domain, err := s.senderDomain(c.FromEmail)
+		if err != nil {
+			return nil, launchPilotOut{}, err
 		}
 		variants, err := s.campaigns.GetVariants(c.ID)
 		if err != nil {
@@ -487,10 +486,14 @@ func (s *Server) addLaunchPilot(srv *sdk.Server, auth *models.MCPAuth) {
 		s.auditEntity(ctx, auth, "campaign", "send", c.ID, map[string]any{
 			"job_id": job.ID, "recipients": len(recipients), "pilot": true, "list_id": list.ID, "servers": servers,
 		})
+		note := "The pilot is running: the worker sends the emails now. Follow it with get_job."
+		if w := domainWarning(domain); w != "" {
+			note += " Warning: " + w + "."
+		}
 		return nil, launchPilotOut{
 			JobID: job.ID, Status: job.Status, Recipients: len(recipients), SkippedUnsubscribed: len(unsubscribed),
 			Versions: len(variants), Servers: servers,
-			Note: "The pilot is running: the worker sends the emails now. Follow it with get_job.",
+			Note: note,
 		}, nil
 	})
 }

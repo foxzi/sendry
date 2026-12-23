@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/foxzi/sendry/internal/web/audit"
 	"github.com/foxzi/sendry/internal/web/blocks"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
@@ -149,6 +150,7 @@ func (h *Handlers) BuilderUpdate(w http.ResponseWriter, r *http.Request) {
 		h.error(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
+	old := *t
 	if err := f.apply(t, h.cfg.Server.PublicURL, h.cfg.Server.PublicUploadURL); err != nil {
 		h.error(w, r, http.StatusBadRequest, err.Error())
 		return
@@ -162,7 +164,10 @@ func (h *Handlers) BuilderUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.settings.LogAction(r, middleware.GetUserID(r), user["Email"].(string),
-		"update", "template", t.ID, auditJSON(map[string]any{"name": t.Name, "source": "builder"}))
+		"update", "template", t.ID, auditJSON(map[string]any{
+			"name": t.Name, "source": "builder", "changes": audit.Template(&old, t), "content_changed": old.HTML != t.HTML,
+			"from_version": t.CurrentVersion - 1, "version": t.CurrentVersion,
+		}))
 	http.Redirect(w, r, "/templates/"+t.ID, http.StatusSeeOther)
 }
 

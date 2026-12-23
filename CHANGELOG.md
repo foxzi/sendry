@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- sendry-web: the audit log tells what was changed: edits of campaigns (settings and template versions), templates, blocks, global variables, users, SMTP servers and the tracking address are recorded with the value before and after. The page shows the name of the object with a link to it, readable labels instead of raw JSON, a link to compare template versions, and the whole entry as JSON on click. Values of variables that look like secrets are not recorded, nor are the campaign variable values changed through MCP; for recipients only the names of the changed fields are. Entries made before this change keep what they had
 - MTA API: `GET /api/v1/server` returns the hostname and the outgoing IPv4/IPv6 addresses, as the OS routes them. sendry-web shows them on the server list and the server page (asked once in 10 minutes), a private address is marked as behind NAT
 - sendry-web: address card: clicking an email in a recipient list or in the recipients of a launch opens the address with its status, the other lists it is in and every campaign message sent to it with sent / opened / clicked and its events (the latest 50 per message, with the count of all). The name, tags and variables are edited in one form; an active address can be unsubscribed by hand (source `manual`) and an unsubscribed one resubscribed. Edits, unsubscribes and resubscribes go to the audit log
 - sendry-web: segment a recipient list for one launch: on the "To" step of the launch form, up to 20 conditions joined by "all" or "any" on the date added, opens, clicks and received messages, tags, variables and the address. The number of matching active recipients is counted while editing, tags and variable names of the list are suggested. The segment is stored with the launch (`send_jobs.segment`), shown on the campaign and launch pages and kept when a scheduled launch is changed; a launch whose segment matches nobody is refused. Lists in the form scroll in their own box and get a search field when there are more than five
@@ -21,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - sendry-web: "Add to panel" on a server domain page and list creates the panel domain from the server settings and records it as deployed there; without a matching DKIM key (same domain and selector) the domain is added with DKIM on and no key, and its card warns to link one
 
 ### Changed
+- sendry-web: MCP job tools follow one rule: they work on any launch, as the panel does, and whatever sends mail, cancels a launch or changes a recipient list needs the person's explicit yes. `cancel_job` also cancels full and scheduled launches; the `summary_digest` and `expected_*` inputs of the launch and job tools are gone; `update_campaign` is no longer refused while a launch is scheduled and says which launches it affects. A launch or pilot is refused when the sender domain is not in the panel, and warns when it is not in production mode. Pilot warnings compare the email that was sent with the one to be sent
 - sendry-web: adding an address that is already in the list (by hand, import or API) with an empty name, variables or tags keeps the stored ones instead of erasing them; a CSV import without those columns no longer wipes what was set on the address card
 - sendry-web: an unsubscribed recipient cannot be deleted from the panel either (`409`), since an import would add the address back as active; deleting a recipient goes to the audit log
 - sendry-web: the tag filter of a list matches the whole tag exactly instead of a substring
@@ -52,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MTA API: addresses in send and template-send requests must have one `@` and no spaces, brackets or quotes; a quoted local part like `"x> NOTIFY=SUCCESS"@example.com` was unquoted by `net/mail` and smuggled SMTP parameters into MAIL FROM / RCPT TO
 
 ### Fixed
+- sendry-web: radio buttons in forms no longer stretch and wrap their labels, and have no oval on click
+- sendry-web: MCP `preview_template` uses the global variables; list tools refuse an unknown status, kind or mode instead of returning an empty list
 - sendry-web: a recipient with an empty or NULL status (older data) emptied the list table and failed the launch with 500; such recipients are active, and a startup migration writes the status down
 - sendry-web: a launch form refused for the list, segment or servers came back without the pilot and the schedule time, so the next submit could send a scheduled launch at once
 - sendry-web: a message of a cancelled launch that was never sent is shown as cancelled, not pending

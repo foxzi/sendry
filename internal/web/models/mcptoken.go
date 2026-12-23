@@ -20,7 +20,7 @@ const (
 	MCPPermSendTest  = "send_test"  // test email and pilot launch
 	// test email to any address, not only the owner and panel users; implies send_test
 	MCPPermSendTestAny = "send_test_any"
-	MCPPermJobs        = "jobs"        // pause any send, cancel own MCP pilots
+	MCPPermJobs        = "jobs"        // pause or cancel any send
 	MCPPermLaunch      = "launch"      // full launches, resume, retry, A/B winner: real sends to whole lists
 	MCPPermDelete      = "delete"      // delete templates, lists and campaigns that the same user created through MCP
 	MCPPermInfraWrite  = "infra_write" // retry or delete one message of the MTA queue or DLQ, never purge

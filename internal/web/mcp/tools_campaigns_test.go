@@ -510,9 +510,9 @@ func setJobStatus(t *testing.T, d *sql.DB, status string) {
 	}
 }
 
-// A launch in progress has the campaign settings frozen, so edits are allowed
-// while it runs and the tool says they do not reach it. A scheduled launch has
-// not started: the settings it would take silently are refused.
+// Edits are always allowed; the answer says which launches they reach. One that
+// is running, paused or scheduled through MCP has its settings frozen, one
+// scheduled in the panel takes the edits when it starts.
 func TestUpdateCampaignWhileLaunchUnfinished(t *testing.T) {
 	d, cs := campaignsSetup(t, testOrigin)
 	out := newCampaign(t, cs, map[string]any{"from_name": "News", "variables": map[string]any{"A": "1"}})
@@ -522,26 +522,33 @@ func TestUpdateCampaignWhileLaunchUnfinished(t *testing.T) {
 		{"from_email": "other@example.com"}, {"from_name": "Other"}, {"reply_to": "r@example.com"},
 		{"variables": map[string]any{"B": "2"}}, {"track_opens": false}, {"track_clicks": false}, {"add_utm": true},
 	}
-	setJobStatus(t, d, "scheduled")
-	for _, f := range live {
+	edit := func(f map[string]any) string {
+		t.Helper()
 		args := map[string]any{"campaign_id": out.ID}
 		for k, v := range f {
 			args[k] = v
 		}
-		msg := callErr(t, cs, "update_campaign", args)
-		if !strings.Contains(msg, "job j1") || !strings.Contains(msg, "scheduled") || !strings.Contains(msg, "Cancel") {
-			t.Errorf("%v: %s", f, msg)
+		var o getCampaignOut
+		decode(t, call(t, cs, "update_campaign", args), &o)
+		return o.Note
+	}
+	setJobStatus(t, d, "scheduled")
+	for _, f := range live {
+		if note := edit(f); !strings.Contains(note, "Scheduled job j1") || !strings.Contains(note, "will use the new sender") || strings.Contains(note, "does not affect") {
+			t.Errorf("scheduled %v: note %q", f, note)
 		}
 	}
 	c, _ := repository.NewCampaignRepository(d).GetByID(out.ID)
-	if c.FromEmail != "news@example.com" || c.FromName != "News" || c.ReplyTo != "" || c.Variables != `{"A":"1"}` || !c.TrackOpens || !c.TrackClicks || c.AddUTM {
-		t.Errorf("refused calls changed the campaign: %+v", c)
+	if c.FromEmail != "other@example.com" || c.FromName != "Other" || c.ReplyTo != "r@example.com" || c.TrackOpens || !c.AddUTM {
+		t.Errorf("edits were not saved: %+v", c)
 	}
-	// still allowed while scheduled: name, description, values that do not change
-	var up getCampaignOut
-	decode(t, call(t, cs, "update_campaign", map[string]any{"campaign_id": out.ID, "name": "Renamed", "description": "d", "from_email": "news@example.com"}), &up)
-	if !strings.Contains(up.Note, "Scheduled job j1") || !strings.Contains(up.Note, "rescheduled") || strings.Contains(up.Note, "does not affect") {
-		t.Errorf("scheduled: note %q", up.Note)
+
+	// scheduled with frozen settings, as launch_campaign does
+	if _, err := repository.NewJobRepository(d).FreezeJobSettings("j1"); err != nil {
+		t.Fatal(err)
+	}
+	if note := edit(map[string]any{"from_name": "Later"}); !strings.Contains(note, "job j1 (scheduled)") || !strings.Contains(note, "does not affect it") || strings.Contains(note, "will use") {
+		t.Errorf("frozen: note %q", note)
 	}
 
 	for _, status := range []string{"running", "paused"} {
@@ -561,12 +568,6 @@ func TestUpdateCampaignWhileLaunchUnfinished(t *testing.T) {
 	c, _ = repository.NewCampaignRepository(d).GetByID(out.ID)
 	if c.FromEmail != "other@example.com" || c.FromName != "Other" || c.ReplyTo != "r@example.com" || !c.AddUTM {
 		t.Errorf("edits while running were not saved: %+v", c)
-	}
-
-	// the name is the utm_campaign value while add_utm is on
-	setJobStatus(t, d, "scheduled")
-	if msg := callErr(t, cs, "update_campaign", map[string]any{"campaign_id": out.ID, "name": "Again"}); !strings.Contains(msg, "utm_campaign") {
-		t.Errorf("name with utm: %s", msg)
 	}
 
 	for _, status := range []string{"completed", "failed", "cancelled", "draft"} {

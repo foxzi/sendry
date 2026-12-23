@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"database/sql"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/repository"
+	"github.com/foxzi/sendry/internal/web/tracking"
 )
 
 var launchToolNames = []string{"preview_launch", "launch_campaign", "resume_job", "retry_failed", "send_ab_winner"}
@@ -107,7 +109,7 @@ func TestPreviewLaunchCountsAndNoSideEffects(t *testing.T) {
 
 	var out previewLaunchOut
 	decode(t, call(t, cs, "preview_launch", map[string]any{"campaign_id": c.ID, "list_id": list}), &out)
-	if out.ExpectedRecipients != 5 || out.SkippedUnsubscribed != 1 || !out.CanLaunch || len(out.Blockers) != 0 || !out.ListAccepted {
+	if out.Recipients != 5 || out.SkippedUnsubscribed != 1 || !out.CanLaunch || len(out.Blockers) != 0 || !out.ListAccepted {
 		t.Fatalf("out: %+v", out)
 	}
 	if out.Campaign != "Spring" || out.FromEmail != "news@example.com" || out.FromName != "News" || out.ReplyTo != "reply@example.com" ||
@@ -144,7 +146,7 @@ func TestPreviewLaunchABSplit(t *testing.T) {
 	if out.AB == nil || out.AB.TestPercent != 40 || out.AB.TestRecipient != 4 || out.AB.HeldRecipient != 6 || out.AB.Manual || out.AB.WaitHours != 26 || out.AB.Metric != "opens" {
 		t.Fatalf("ab: %+v", out.AB)
 	}
-	if out.Versions[0].Recipients != 2 || out.Versions[1].Recipients != 2 || out.ExpectedRecipients != 10 {
+	if out.Versions[0].Recipients != 2 || out.Versions[1].Recipients != 2 || out.Recipients != 10 {
 		t.Errorf("versions: %+v", out)
 	}
 	if !strings.Contains(out.Summary, "A/B test by opens") {
@@ -219,7 +221,7 @@ func TestPreviewLaunchBlockersAndPilot(t *testing.T) {
 	// no recipients at all
 	empty := pilotListID(t, d, "empty", "unsubscribed")
 	decode(t, call(t, cs, "preview_launch", map[string]any{"campaign_id": c.ID, "list_id": empty}), &out)
-	if out.CanLaunch || out.ExpectedRecipients != 0 {
+	if out.CanLaunch || out.Recipients != 0 {
 		t.Errorf("empty: %+v", out)
 	}
 }
@@ -247,28 +249,11 @@ func TestPreviewLaunchInputChecks(t *testing.T) {
 	}
 }
 
-// launchArgs are the arguments of launch_campaign with the digest of a preview
-// of the same inputs, taken now (a preview that is refused gives a dummy one).
-func launchArgs(t *testing.T, cs *sdk.ClientSession, c *models.Campaign, list string, expected int, extra map[string]any) map[string]any {
-	t.Helper()
-	a := map[string]any{"campaign_id": c.ID, "list_id": list, "expected_recipients": expected}
+// launchArgs are the arguments of a launch with extra ones.
+func launchArgs(c *models.Campaign, list string, extra map[string]any) map[string]any {
+	a := map[string]any{"campaign_id": c.ID, "list_id": list}
 	for k, v := range extra {
 		a[k] = v
-	}
-	if _, ok := a["summary_digest"]; ok {
-		return a
-	}
-	a["summary_digest"] = "unavailable"
-	pa := map[string]any{}
-	for k, v := range a {
-		if k != "expected_recipients" && k != "summary_digest" {
-			pa[k] = v
-		}
-	}
-	if res, err := cs.CallTool(t.Context(), &sdk.CallToolParams{Name: "preview_launch", Arguments: pa}); err == nil && !res.IsError {
-		var out previewLaunchOut
-		decode(t, call(t, cs, "preview_launch", pa), &out)
-		a["summary_digest"] = out.SummaryDigest
 	}
 	return a
 }
@@ -279,7 +264,7 @@ func TestLaunchCampaignSuccess(t *testing.T) {
 	list := pilotList(t, d, "active", "active", "unsubscribed", "active", "bounced", "active")
 
 	var out launchCampaignOut
-	decode(t, call(t, cs, "launch_campaign", launchArgs(t, cs, c, list, 4, map[string]any{"servers": []string{"mx2"}})), &out)
+	decode(t, call(t, cs, "launch_campaign", launchArgs(c, list, map[string]any{"servers": []string{"mx2"}})), &out)
 	if out.JobID == "" || out.Status != "running" || out.Recipients != 4 || out.SkippedUnsubscribed != 1 || !slices.Equal(out.Servers, []string{"mx2"}) {
 		t.Fatalf("out: %+v", out)
 	}
@@ -326,7 +311,7 @@ func TestLaunchCampaignScheduled(t *testing.T) {
 	list := pilotList(t, d, "active", "active")
 	at := time.Now().Add(48 * time.Hour).In(time.FixedZone("x", 3*3600)).Format(time.RFC3339)
 	var out launchCampaignOut
-	decode(t, call(t, cs, "launch_campaign", launchArgs(t, cs, c, list, 2, map[string]any{"scheduled_at": at})), &out)
+	decode(t, call(t, cs, "launch_campaign", launchArgs(c, list, map[string]any{"scheduled_at": at})), &out)
 	if out.Status != "scheduled" || out.ScheduledAt == "" {
 		t.Fatalf("out: %+v", out)
 	}
@@ -338,38 +323,8 @@ func TestLaunchCampaignScheduled(t *testing.T) {
 		t.Errorf("items: %d", n)
 	}
 	// a time in the past is refused
-	if msg := callErr(t, cs, "launch_campaign", launchArgs(t, cs, c, list, 2, map[string]any{"scheduled_at": time.Now().Add(-time.Hour).Format(time.RFC3339)})); !strings.Contains(msg, "future") {
+	if msg := callErr(t, cs, "launch_campaign", launchArgs(c, list, map[string]any{"scheduled_at": time.Now().Add(-time.Hour).Format(time.RFC3339)})); !strings.Contains(msg, "future") {
 		t.Errorf("past: %s", msg)
-	}
-}
-
-func TestLaunchCampaignCountMismatchStoresNothing(t *testing.T) {
-	d, cs := launchSetup(t)
-	c, _ := testCampaign(t, d, "One")
-	list := pilotList(t, d, "active", "active", "active")
-	for _, expected := range []int{2, 4, 100} {
-		msg := callErr(t, cs, "launch_campaign", launchArgs(t, cs, c, list, expected, nil))
-		if !strings.Contains(msg, "3 active recipients") || !strings.Contains(msg, "preview_launch") || !strings.Contains(msg, "explicit yes") {
-			t.Errorf("expected %d: %s", expected, msg)
-		}
-	}
-	for _, expected := range []int{0, -1} {
-		if msg := callErr(t, cs, "launch_campaign", launchArgs(t, cs, c, list, expected, nil)); !strings.Contains(msg, "expected_recipients") {
-			t.Errorf("expected %d: %s", expected, msg)
-		}
-	}
-	if jobCount(t, d) != 0 || count(t, d, `SELECT COUNT(*) FROM send_job_items`) != 0 {
-		t.Error("a refused launch stored something")
-	}
-	for _, a := range auditRows(t, d) {
-		if a.Action == "send" {
-			t.Errorf("audit entry for a refused launch: %+v", a)
-		}
-	}
-	// the right number goes through
-	call(t, cs, "launch_campaign", launchArgs(t, cs, c, list, 3, nil))
-	if jobCount(t, d) != 1 {
-		t.Error("launch did not store a job")
 	}
 }
 
@@ -382,7 +337,7 @@ func TestLaunchCampaignRefusals(t *testing.T) {
 	if _, err := d.Exec(`UPDATE recipient_lists SET mcp_changed_at = ? WHERE id = ?`, time.Now(), list); err != nil {
 		t.Fatal(err)
 	}
-	if msg := callErr(t, cs, "launch_campaign", launchArgs(t, cs, c, list, 2, nil)); !strings.Contains(msg, "Mark as reviewed") {
+	if msg := callErr(t, cs, "launch_campaign", launchArgs(c, list, nil)); !strings.Contains(msg, "Mark as reviewed") {
 		t.Errorf("unreviewed: %s", msg)
 	}
 	// a person reviews it: accepted
@@ -395,7 +350,7 @@ func TestLaunchCampaignRefusals(t *testing.T) {
 	// another unfinished launch of the campaign
 	for _, st := range []string{"scheduled", "running", "paused"} {
 		insertJob(t, d, "u-"+st, c.ID, st, "", false)
-		if msg := callErr(t, cs, "launch_campaign", launchArgs(t, cs, c, list, 2, nil)); !strings.Contains(msg, "already has a launch that is "+st) {
+		if msg := callErr(t, cs, "launch_campaign", launchArgs(c, list, nil)); !strings.Contains(msg, "already has a launch that is "+st) {
 			t.Errorf("%s: %s", st, msg)
 		}
 		if _, err := d.Exec(`UPDATE send_jobs SET status = 'completed' WHERE id = ?`, "u-"+st); err != nil {
@@ -407,11 +362,11 @@ func TestLaunchCampaignRefusals(t *testing.T) {
 	}
 	// nobody to send to
 	empty := pilotListID(t, d, "empty", "bounced")
-	if msg := callErr(t, cs, "launch_campaign", launchArgs(t, cs, c, empty, 1, nil)); !strings.Contains(msg, "no active recipients") {
+	if msg := callErr(t, cs, "launch_campaign", launchArgs(c, empty, nil)); !strings.Contains(msg, "no active recipients") {
 		t.Errorf("empty: %s", msg)
 	}
 	// finally it goes
-	call(t, cs, "launch_campaign", launchArgs(t, cs, c, list, 2, nil))
+	call(t, cs, "launch_campaign", launchArgs(c, list, nil))
 }
 
 func TestLaunchCampaignABBuildsTestAndHeldItems(t *testing.T) {
@@ -423,7 +378,7 @@ func TestLaunchCampaignABBuildsTestAndHeldItems(t *testing.T) {
 	}
 	list := pilotList(t, d, ids...)
 	var out launchCampaignOut
-	decode(t, call(t, cs, "launch_campaign", launchArgs(t, cs, c, list, 20, map[string]any{
+	decode(t, call(t, cs, "launch_campaign", launchArgs(c, list, map[string]any{
 		"ab_test": map[string]any{"percent": 30, "metric": "clicks", "manual": true},
 	})), &out)
 	job, _ := repository.NewJobRepository(d).GetByID(out.JobID)
@@ -459,12 +414,12 @@ func TestLaunchCampaignInvalidABRefused(t *testing.T) {
 	c := trackedCampaign(t, d, "One", "Two")
 	list := pilotList(t, d, "active", "active", "active", "active")
 	for _, ab := range []map[string]any{{"metric": "opens", "percent": 2}, {"metric": "bogus"}, {"metric": "opens", "wait_hours": 9999}} {
-		if msg := callErr(t, cs, "launch_campaign", launchArgs(t, cs, c, list, 4, map[string]any{"ab_test": ab})); !strings.Contains(msg, "ab_test") {
+		if msg := callErr(t, cs, "launch_campaign", launchArgs(c, list, map[string]any{"ab_test": ab})); !strings.Contains(msg, "ab_test") {
 			t.Errorf("%v: %s", ab, msg)
 		}
 	}
 	two := pilotListID(t, d, "two", "active", "active")
-	if msg := callErr(t, cs, "launch_campaign", launchArgs(t, cs, c, two, 2, map[string]any{"ab_test": map[string]any{"metric": "opens"}})); !strings.Contains(msg, "Too few recipients") {
+	if msg := callErr(t, cs, "launch_campaign", launchArgs(c, two, map[string]any{"ab_test": map[string]any{"metric": "opens"}})); !strings.Contains(msg, "Too few recipients") {
 		t.Errorf("too few: %s", msg)
 	}
 	if jobCount(t, d) != 0 {
@@ -477,7 +432,7 @@ func TestLaunchCampaignOneAtATimeUnderConcurrency(t *testing.T) {
 	c, _ := testCampaign(t, d, "One")
 	list := pilotList(t, d, "active", "active")
 	done := make(chan bool, 4)
-	args := launchArgs(t, cs, c, list, 2, nil)
+	args := launchArgs(c, list, nil)
 	for i := 0; i < 4; i++ {
 		go func() {
 			res, err := cs.CallTool(t.Context(), &sdk.CallToolParams{Name: "launch_campaign", Arguments: args})
@@ -504,7 +459,7 @@ func launched(t *testing.T, d *sql.DB, cs *sdk.ClientSession, c *models.Campaign
 	}
 	list := pilotListID(t, d, "lst"+time.Now().Format("150405.000000000"), statuses...)
 	var out launchCampaignOut
-	decode(t, call(t, cs, "launch_campaign", launchArgs(t, cs, c, list, n, extra)), &out)
+	decode(t, call(t, cs, "launch_campaign", launchArgs(c, list, extra)), &out)
 	return out.JobID
 }
 
@@ -524,21 +479,13 @@ func TestResumeJob(t *testing.T) {
 	}
 
 	// running: refused, status unchanged
-	if msg := callErr(t, cs, "resume_job", map[string]any{"job_id": id, "expected_remaining": 3}); !strings.Contains(msg, "job is running") || !strings.Contains(msg, "paused") {
+	if msg := callErr(t, cs, "resume_job", map[string]any{"job_id": id}); !strings.Contains(msg, "job is running") || !strings.Contains(msg, "paused") {
 		t.Errorf("running: %s", msg)
 	}
 	setJob(t, d, id, "paused")
-	// the count is not the shown one: still paused
-	msg := callErr(t, cs, "resume_job", map[string]any{"job_id": id, "expected_remaining": 4})
-	if !strings.Contains(msg, "3 emails left to send") || !strings.Contains(msg, "get_job") {
-		t.Errorf("mismatch: %s", msg)
-	}
-	if jobStatus(t, d, id) != "paused" {
-		t.Error("a refused resume changed the status")
-	}
 	var out jobActionOut
-	decode(t, call(t, cs, "resume_job", map[string]any{"job_id": id, "expected_remaining": 3}), &out)
-	if out.Status != "running" || out.JobID != id || jobStatus(t, d, id) != "running" {
+	decode(t, call(t, cs, "resume_job", map[string]any{"job_id": id}), &out)
+	if out.Status != "running" || out.Emails != 3 || out.JobID != id || jobStatus(t, d, id) != "running" {
 		t.Errorf("out: %+v", out)
 	}
 	var audited bool
@@ -552,10 +499,10 @@ func TestResumeJob(t *testing.T) {
 	}
 	// a scheduled job is not resumed, nor a missing one
 	setJob(t, d, id, "scheduled")
-	if msg := callErr(t, cs, "resume_job", map[string]any{"job_id": id, "expected_remaining": 3}); !strings.Contains(msg, "scheduled") {
+	if msg := callErr(t, cs, "resume_job", map[string]any{"job_id": id}); !strings.Contains(msg, "scheduled") {
 		t.Errorf("scheduled: %s", msg)
 	}
-	if msg := callErr(t, cs, "resume_job", map[string]any{"job_id": "nope", "expected_remaining": 0}); !strings.Contains(msg, "not found") {
+	if msg := callErr(t, cs, "resume_job", map[string]any{"job_id": "nope"}); !strings.Contains(msg, "not found") {
 		t.Errorf("missing: %s", msg)
 	}
 }
@@ -571,22 +518,12 @@ func TestRetryFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 	// still running: refused
-	if msg := callErr(t, cs, "retry_failed", map[string]any{"job_id": id, "expected_failed": 2}); !strings.Contains(msg, "job is running") {
+	if msg := callErr(t, cs, "retry_failed", map[string]any{"job_id": id}); !strings.Contains(msg, "job is running") {
 		t.Errorf("running: %s", msg)
 	}
 	setJob(t, d, id, "completed")
-	msg := callErr(t, cs, "retry_failed", map[string]any{"job_id": id, "expected_failed": 3})
-	if !strings.Contains(msg, "2 failed emails") || !strings.Contains(msg, "get_job") {
-		t.Errorf("mismatch: %s", msg)
-	}
-	if st, _ := repository.NewJobRepository(d).GetStats(id); st.Failed != 2 || st.Pending != 0 || jobStatus(t, d, id) != "completed" {
-		t.Errorf("a refused retry changed the job: %+v", st)
-	}
-	if msg := callErr(t, cs, "retry_failed", map[string]any{"job_id": id, "expected_failed": 0}); !strings.Contains(msg, "expected_failed") {
-		t.Errorf("zero: %s", msg)
-	}
 	var out jobActionOut
-	decode(t, call(t, cs, "retry_failed", map[string]any{"job_id": id, "expected_failed": 2}), &out)
+	decode(t, call(t, cs, "retry_failed", map[string]any{"job_id": id}), &out)
 	if out.Status != "running" || out.Emails != 2 {
 		t.Errorf("out: %+v", out)
 	}
@@ -601,7 +538,7 @@ func TestRetryFailed(t *testing.T) {
 	if _, err := d.Exec(`UPDATE send_job_items SET status = 'sent' WHERE job_id = ?`, id); err != nil {
 		t.Fatal(err)
 	}
-	if msg := callErr(t, cs, "retry_failed", map[string]any{"job_id": id, "expected_failed": 2}); !strings.Contains(msg, "0 failed emails") {
+	if msg := callErr(t, cs, "retry_failed", map[string]any{"job_id": id}); !strings.Contains(msg, "no failed emails") {
 		t.Errorf("no failed: %s", msg)
 	}
 	if jobStatus(t, d, id) != "completed" {
@@ -624,16 +561,12 @@ func TestSendABWinner(t *testing.T) {
 		t.Errorf("variant: %+v", v)
 	}
 
-	// wrong state, wrong version, wrong count: nothing changes
-	if msg := callErr(t, cs, "send_ab_winner", map[string]any{"job_id": id, "variant_id": "nope", "expected_held": 6}); !strings.Contains(msg, "not one of the versions") {
+	// wrong state, wrong version: nothing changes
+	if msg := callErr(t, cs, "send_ab_winner", map[string]any{"job_id": id, "variant_id": "nope"}); !strings.Contains(msg, "not one of the versions") {
 		t.Errorf("version: %s", msg)
 	}
-	msg := callErr(t, cs, "send_ab_winner", map[string]any{"job_id": id, "variant_id": v.VariantID, "expected_held": 5})
-	if !strings.Contains(msg, "6 emails waiting") || !strings.Contains(msg, "get_job") {
-		t.Errorf("mismatch: %s", msg)
-	}
 	setJob(t, d, id, "cancelled")
-	if msg := callErr(t, cs, "send_ab_winner", map[string]any{"job_id": id, "variant_id": v.VariantID, "expected_held": 6}); !strings.Contains(msg, "job is cancelled") {
+	if msg := callErr(t, cs, "send_ab_winner", map[string]any{"job_id": id, "variant_id": v.VariantID}); !strings.Contains(msg, "job is cancelled") {
 		t.Errorf("status: %s", msg)
 	}
 	setJob(t, d, id, "running")
@@ -641,7 +574,7 @@ func TestSendABWinner(t *testing.T) {
 		t.Fatalf("refusals released items: %+v", st)
 	}
 	var out jobActionOut
-	decode(t, call(t, cs, "send_ab_winner", map[string]any{"job_id": id, "variant_id": v.VariantID, "expected_held": 6}), &out)
+	decode(t, call(t, cs, "send_ab_winner", map[string]any{"job_id": id, "variant_id": v.VariantID}), &out)
 	if out.Emails != 6 || out.Status != "running" {
 		t.Errorf("out: %+v", out)
 	}
@@ -649,7 +582,7 @@ func TestSendABWinner(t *testing.T) {
 		t.Errorf("released: %d", n)
 	}
 	// twice: already sent
-	if msg := callErr(t, cs, "send_ab_winner", map[string]any{"job_id": id, "variant_id": v.VariantID, "expected_held": 0}); !strings.Contains(msg, "already been sent") {
+	if msg := callErr(t, cs, "send_ab_winner", map[string]any{"job_id": id, "variant_id": v.VariantID}); !strings.Contains(msg, "already been sent") {
 		t.Errorf("twice: %s", msg)
 	}
 	decode(t, call(t, cs, "get_job", map[string]any{"job_id": id}), &job)
@@ -658,76 +591,8 @@ func TestSendABWinner(t *testing.T) {
 	}
 	// a job without a test
 	plain := launched(t, d, cs, trackedCampaign(t, d, "Solo"), 2, nil)
-	if msg := callErr(t, cs, "send_ab_winner", map[string]any{"job_id": plain, "variant_id": v.VariantID, "expected_held": 0}); !strings.Contains(msg, "no A/B test") {
+	if msg := callErr(t, cs, "send_ab_winner", map[string]any{"job_id": plain, "variant_id": v.VariantID}); !strings.Contains(msg, "no A/B test") {
 		t.Errorf("no test: %s", msg)
-	}
-}
-
-func TestLaunchCampaignNeedsMatchingDigest(t *testing.T) {
-	d, cs := launchSetup(t)
-	c := trackedCampaign(t, d, "One", "Two")
-	list := pilotList(t, d, "active", "active", "active")
-	other := pilotListID(t, d, "other", "active", "active", "active")
-	base := map[string]any{"campaign_id": c.ID, "list_id": list}
-	var pv previewLaunchOut
-	decode(t, call(t, cs, "preview_launch", base), &pv)
-	if len(pv.SummaryDigest) != 64 {
-		t.Fatalf("digest: %q", pv.SummaryDigest)
-	}
-	var again previewLaunchOut
-	decode(t, call(t, cs, "preview_launch", base), &again)
-	if again.SummaryDigest != pv.SummaryDigest {
-		t.Fatal("the digest is not stable")
-	}
-	try := func(what string, extra map[string]any) {
-		t.Helper()
-		a := map[string]any{"campaign_id": c.ID, "list_id": list, "expected_recipients": 3, "summary_digest": pv.SummaryDigest}
-		for k, v := range extra {
-			a[k] = v
-		}
-		if msg := callErr(t, cs, "launch_campaign", a); !strings.Contains(msg, "changed since the summary") || !strings.Contains(msg, "preview_launch") {
-			t.Errorf("%s: %s", what, msg)
-		}
-		if jobCount(t, d) != 0 {
-			t.Fatalf("%s stored a job", what)
-		}
-	}
-	try("another list", map[string]any{"list_id": other})
-	try("other servers", map[string]any{"servers": []string{"mx2"}})
-	try("schedule", map[string]any{"scheduled_at": time.Now().Add(24 * time.Hour).Format(time.RFC3339)})
-	try("strategy", map[string]any{"strategy": "random"})
-	try("ab test", map[string]any{"ab_test": map[string]any{"metric": "opens", "manual": true}})
-	if msg := callErr(t, cs, "launch_campaign", map[string]any{"campaign_id": c.ID, "list_id": list, "expected_recipients": 3, "summary_digest": " "}); !strings.Contains(msg, "summary_digest is required") {
-		t.Errorf("no digest: %s", msg)
-	}
-	try("junk digest", map[string]any{"summary_digest": "abc"})
-
-	// edits after the summary
-	for name, q := range map[string]string{
-		"template html":    `UPDATE templates SET html = '<p>changed</p>' WHERE id IN (SELECT template_id FROM campaign_variants WHERE campaign_id = '` + c.ID + `' AND name = 'B')`,
-		"template subject": `UPDATE templates SET subject = 'Else' WHERE id IN (SELECT template_id FROM campaign_variants WHERE campaign_id = '` + c.ID + `' AND name = 'A')`,
-		"override":         `UPDATE campaign_variants SET subject_override = 'Over' WHERE campaign_id = '` + c.ID + `' AND name = 'A'`,
-		"sender":           `UPDATE campaigns SET from_name = 'Evil' WHERE id = '` + c.ID + `'`,
-		"variables":        `UPDATE campaigns SET variables = '{"Promo":"X"}' WHERE id = '` + c.ID + `'`,
-		"tracking":         `UPDATE campaigns SET track_clicks = 0 WHERE id = '` + c.ID + `'`,
-	} {
-		var before previewLaunchOut
-		decode(t, call(t, cs, "preview_launch", base), &before)
-		if before.SummaryDigest != pv.SummaryDigest {
-			// the previous edit stays: take the current one as the base
-			pv = before
-		}
-		if _, err := d.Exec(q); err != nil {
-			t.Fatal(err)
-		}
-		try(name, nil)
-	}
-	// the list changing the number of recipients is refused by the count
-	if _, err := d.Exec(`INSERT INTO recipients (id, list_id, email) VALUES ('late', ?, 'late@example.org')`, list); err != nil {
-		t.Fatal(err)
-	}
-	if msg := callErr(t, cs, "launch_campaign", map[string]any{"campaign_id": c.ID, "list_id": list, "expected_recipients": 3, "summary_digest": pv.SummaryDigest}); !strings.Contains(msg, "4 active recipients") {
-		t.Errorf("list change: %s", msg)
 	}
 }
 
@@ -766,7 +631,7 @@ func TestLaunchFreezesApprovedContent(t *testing.T) {
 	}
 
 	var now launchCampaignOut
-	decode(t, call(t, cs, "launch_campaign", launchArgs(t, cs, c, list, 4, nil)), &now)
+	decode(t, call(t, cs, "launch_campaign", launchArgs(c, list, nil)), &now)
 	edit()
 	check(now.JobID)
 
@@ -777,7 +642,7 @@ func TestLaunchFreezesApprovedContent(t *testing.T) {
 	jobs = repository.NewJobRepository(d2)
 	d = d2
 	var sch launchCampaignOut
-	decode(t, call(t, cs2, "launch_campaign", launchArgs(t, cs2, c2, list2, 4, map[string]any{"scheduled_at": time.Now().Add(2 * time.Hour).Format(time.RFC3339)})), &sch)
+	decode(t, call(t, cs2, "launch_campaign", launchArgs(c2, list2, map[string]any{"scheduled_at": time.Now().Add(2 * time.Hour).Format(time.RFC3339)})), &sch)
 	if sch.Status != "scheduled" {
 		t.Fatalf("status: %s", sch.Status)
 	}
@@ -801,7 +666,7 @@ func TestLaunchScheduledFreezeIgnoresCampaignTrackingChange(t *testing.T) {
 	c := trackedCampaign(t, d, "One")
 	list := pilotList(t, d, "active", "active")
 	var sch launchCampaignOut
-	decode(t, call(t, cs, "launch_campaign", launchArgs(t, cs, c, list, 2, map[string]any{"scheduled_at": time.Now().Add(time.Hour).Format(time.RFC3339)})), &sch)
+	decode(t, call(t, cs, "launch_campaign", launchArgs(c, list, map[string]any{"scheduled_at": time.Now().Add(time.Hour).Format(time.RFC3339)})), &sch)
 	if err := repository.NewJobRepository(d).SetScheduledTrackOpens(c.ID, false); err != nil {
 		t.Fatal(err)
 	}
@@ -882,15 +747,12 @@ func TestLaunchScheduleLimit(t *testing.T) {
 	late := time.Now().Add(31 * 24 * time.Hour).Format(time.RFC3339)
 	for _, tool := range []string{"preview_launch", "launch_campaign"} {
 		a := map[string]any{"campaign_id": c.ID, "list_id": list, "scheduled_at": late}
-		if tool == "launch_campaign" {
-			a["expected_recipients"], a["summary_digest"] = 1, "x"
-		}
 		if msg := callErr(t, cs, tool, a); !strings.Contains(msg, "30 days") {
 			t.Errorf("%s: %s", tool, msg)
 		}
 	}
 	ok := time.Now().Add(29 * 24 * time.Hour).Format(time.RFC3339)
-	call(t, cs, "launch_campaign", launchArgs(t, cs, c, list, 1, map[string]any{"scheduled_at": ok}))
+	call(t, cs, "launch_campaign", launchArgs(c, list, map[string]any{"scheduled_at": ok}))
 }
 
 func TestResumeJobCountsAutoABHeldItems(t *testing.T) {
@@ -907,13 +769,9 @@ func TestResumeJobCountsAutoABHeldItems(t *testing.T) {
 	if job.Delivery.Pending != 0 || job.Delivery.Held != 6 || job.WillSendOnResume != 6 {
 		t.Fatalf("get_job: %+v resume %d", job.Delivery, job.WillSendOnResume)
 	}
-	msg := callErr(t, cs, "resume_job", map[string]any{"job_id": auto, "expected_remaining": 0})
-	if !strings.Contains(msg, "6 emails left to send") || jobStatus(t, d, auto) != "paused" {
-		t.Errorf("pending only: %s", msg)
-	}
 	var out jobActionOut
-	decode(t, call(t, cs, "resume_job", map[string]any{"job_id": auto, "expected_remaining": 6}), &out)
-	if out.Status != "running" {
+	decode(t, call(t, cs, "resume_job", map[string]any{"job_id": auto}), &out)
+	if out.Status != "running" || out.Emails != 6 {
 		t.Errorf("out: %+v", out)
 	}
 
@@ -928,8 +786,10 @@ func TestResumeJobCountsAutoABHeldItems(t *testing.T) {
 	if job.WillSendOnResume != 0 || job.Delivery.Held != 6 {
 		t.Errorf("manual: %+v resume %d", job.Delivery, job.WillSendOnResume)
 	}
-	callErr(t, cs, "resume_job", map[string]any{"job_id": manual, "expected_remaining": 6})
-	call(t, cs, "resume_job", map[string]any{"job_id": manual, "expected_remaining": 0})
+	decode(t, call(t, cs, "resume_job", map[string]any{"job_id": manual}), &out)
+	if out.Emails != 0 {
+		t.Errorf("manual resume: %+v", out)
+	}
 }
 
 func TestRetryFailedKeepsLaunchedContent(t *testing.T) {
@@ -945,7 +805,7 @@ func TestRetryFailedKeepsLaunchedContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	setJob(t, d, id, "failed")
-	call(t, cs, "retry_failed", map[string]any{"job_id": id, "expected_failed": 3})
+	call(t, cs, "retry_failed", map[string]any{"job_id": id})
 	if n := count(t, d, `SELECT COUNT(*) FROM job_variant_snapshots WHERE job_id = ?`, id); n != before {
 		t.Errorf("frozen templates: %d, want %d", n, before)
 	}
@@ -954,29 +814,257 @@ func TestRetryFailedKeepsLaunchedContent(t *testing.T) {
 	}
 }
 
-func TestResumeJobRefusesPanelJob(t *testing.T) {
-	d, cs := launchSetup(t)
-	c, _ := testCampaign(t, d, "One")
-	id := launched(t, d, cs, c, 3, nil)
-	var job getJobOut
-	decode(t, call(t, cs, "get_job", map[string]any{"job_id": id}), &job)
-	if !job.LaunchedThroughMCP {
-		t.Error("an MCP launch is not shown as launched through MCP")
+// The job tools do not care who launched the job, like the panel.
+func TestJobToolsWorkOnPanelJobs(t *testing.T) {
+	d, cs := launchSetup(t, models.MCPPermJobs)
+	for _, owner := range []string{"", "u2", "u1"} {
+		c, _ := testCampaign(t, d, "One")
+		id := launched(t, d, cs, c, 3, nil)
+		if _, err := d.Exec(`UPDATE send_jobs SET mcp_user_id = ? WHERE id = ?`, owner, id); err != nil {
+			t.Fatal(err)
+		}
+		var job getJobOut
+		decode(t, call(t, cs, "get_job", map[string]any{"job_id": id}), &job)
+		if job.LaunchedThroughMCP != (owner != "") {
+			t.Errorf("owner %q: launched_through_mcp %v", owner, job.LaunchedThroughMCP)
+		}
+		call(t, cs, "pause_job", map[string]any{"job_id": id})
+		var out jobActionOut
+		decode(t, call(t, cs, "resume_job", map[string]any{"job_id": id}), &out)
+		if out.Status != "running" || out.Emails != 3 {
+			t.Errorf("owner %q: resume %+v", owner, out)
+		}
+		if _, err := d.Exec(`UPDATE send_job_items SET status = 'failed' WHERE job_id = ?`, id); err != nil {
+			t.Fatal(err)
+		}
+		setJob(t, d, id, "completed")
+		decode(t, call(t, cs, "retry_failed", map[string]any{"job_id": id}), &out)
+		if out.Status != "running" || out.Emails != 3 {
+			t.Errorf("owner %q: retry %+v", owner, out)
+		}
+		call(t, cs, "cancel_job", map[string]any{"job_id": id})
+		if st := jobStatus(t, d, id); st != "cancelled" {
+			t.Errorf("owner %q: %s", owner, st)
+		}
 	}
-	// the same job as if launched in the panel
-	if _, err := d.Exec(`UPDATE send_jobs SET mcp_user_id = '' WHERE id = ?`, id); err != nil {
+}
+
+func TestScheduledLaunchIsCancelledThroughMCP(t *testing.T) {
+	d, cs := launchSetup(t, models.MCPPermJobs)
+	c, _ := testCampaign(t, d, "One")
+	list := pilotList(t, d, "active")
+	args := launchArgs(c, list, map[string]any{"scheduled_at": time.Now().Add(time.Hour).Format(time.RFC3339)})
+	var out launchCampaignOut
+	decode(t, call(t, cs, "launch_campaign", args), &out)
+	var cancelled jobControlOut
+	decode(t, call(t, cs, "cancel_job", map[string]any{"job_id": out.JobID}), &cancelled)
+	if cancelled.PreviousStatus != "scheduled" || cancelled.Status != "cancelled" {
+		t.Errorf("out: %+v", cancelled)
+	}
+	// the campaign is free for a new launch
+	call(t, cs, "launch_campaign", args)
+}
+
+func TestSenderDomainIsCheckedBeforeLaunch(t *testing.T) {
+	d, cs := launchSetup(t, models.MCPPermSendTest)
+	c, _ := testCampaign(t, d, "One")
+	list := pilotList(t, d, "active", "active")
+	setSender := func(from string) {
+		t.Helper()
+		if _, err := d.Exec(`UPDATE campaigns SET from_email = ? WHERE id = ?`, from, c.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setSender("news@foreign.test")
+	var pv previewLaunchOut
+	decode(t, call(t, cs, "preview_launch", launchArgs(c, list, nil)), &pv)
+	if pv.CanLaunch || len(pv.Blockers) != 1 || !strings.Contains(pv.Blockers[0], "foreign.test") || !strings.Contains(pv.Summary, "BLOCKED") {
+		t.Errorf("preview: %+v", pv)
+	}
+	for _, tool := range []string{"launch_campaign", "launch_pilot"} {
+		if msg := callErr(t, cs, tool, launchArgs(c, list, nil)); !strings.Contains(msg, "not managed in the panel") {
+			t.Errorf("%s: %s", tool, msg)
+		}
+	}
+	if jobCount(t, d) != 0 {
+		t.Fatal("a refused launch stored a job")
+	}
+
+	setSender("news@example.com")
+	for mode, want := range map[string]string{"sandbox": "nobody receives", "redirect": "not to the recipients", "bcc": "BCC addresses", "production": ""} {
+		if _, err := d.Exec(`UPDATE domains SET mode = ? WHERE domain = 'example.com'`, mode); err != nil {
+			t.Fatal(err)
+		}
+		pv = previewLaunchOut{}
+		decode(t, call(t, cs, "preview_launch", launchArgs(c, list, nil)), &pv)
+		w := strings.Join(pv.Warnings, " ")
+		if !pv.CanLaunch || want != "" && !strings.Contains(w, want) || want == "" && strings.Contains(w, "sender domain") {
+			t.Errorf("%s: can launch %v, warnings %v", mode, pv.CanLaunch, pv.Warnings)
+		}
+	}
+	if _, err := d.Exec(`UPDATE domains SET mode = 'sandbox'`); err != nil {
 		t.Fatal(err)
 	}
-	setJob(t, d, id, "paused")
-	decode(t, call(t, cs, "get_job", map[string]any{"job_id": id}), &job)
-	if job.LaunchedThroughMCP {
-		t.Error("a panel job is shown as launched through MCP")
+	var pilot launchPilotOut
+	decode(t, call(t, cs, "launch_pilot", launchArgs(c, list, nil)), &pilot)
+	if !strings.Contains(pilot.Note, "sandbox") {
+		t.Errorf("pilot note: %s", pilot.Note)
 	}
-	if msg := callErr(t, cs, "resume_job", map[string]any{"job_id": id, "expected_remaining": 3}); !strings.Contains(msg, "launched in the panel") {
-		t.Errorf("panel job: %s", msg)
+	setJob(t, d, pilot.JobID, "completed")
+	var full launchCampaignOut
+	decode(t, call(t, cs, "launch_campaign", launchArgs(c, list, nil)), &full)
+	if !strings.Contains(full.Note, "sandbox") {
+		t.Errorf("launch note: %s", full.Note)
 	}
-	if jobStatus(t, d, id) != "paused" {
-		t.Error("a refused resume changed the status")
+}
+
+// sentPilot launches a pilot and makes it look sent by the worker: templates
+// frozen, every item in the given status.
+func sentPilot(t *testing.T, d *sql.DB, cs *sdk.ClientSession, c *models.Campaign, list, itemStatus string) string {
+	t.Helper()
+	var out launchPilotOut
+	decode(t, call(t, cs, "launch_pilot", launchArgs(c, list, nil)), &out)
+	vs, err := repository.NewCampaignRepository(d).GetVariants(c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range repository.ActiveVariants(vs) {
+		tpl, err := repository.NewTemplateRepository(d).GetByID(v.TemplateID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		html := tracking.NumberLinks(tpl.HTML)
+		if err := repository.NewJobRepository(d).FreezeVariantTemplate(
+			&models.JobVariantSnapshot{JobID: out.JobID, VariantID: v.ID, VariantName: v.Name, HTML: html},
+			&models.JobVariantTemplate{VariantID: v.ID, TemplateID: tpl.ID, Subject: tpl.Subject, Preheader: tpl.Preheader, HTML: html, Text: tpl.Text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := d.Exec(`UPDATE send_job_items SET status = ? WHERE job_id = ?`, itemStatus, out.JobID); err != nil {
+		t.Fatal(err)
+	}
+	setJob(t, d, out.JobID, "completed")
+	return out.JobID
+}
+
+func TestPilotWarnings(t *testing.T) {
+	d, cs := launchSetup(t, models.MCPPermSendTest, models.MCPPermCampaigns)
+	c := trackedCampaign(t, d, "One {{Company}}", "Two")
+	list := pilotList(t, d, "active", "active", "active", "active")
+	preview := func(list string) (previewLaunchOut, string) {
+		t.Helper()
+		var out previewLaunchOut
+		decode(t, call(t, cs, "preview_launch", launchArgs(c, list, map[string]any{"ab_test": map[string]any{"metric": "opens"}})), &out)
+		return out, strings.Join(out.Warnings, " | ")
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := d.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO global_variables (key, value, description) VALUES ('Company', 'ACME', ''), ('Unused', '1', '')`)
+
+	// a pilot cancelled before anything was sent is not a pilot
+	insertJob(t, d, "dropped", c.ID, "cancelled", "u1", true)
+	if out, w := preview(list); out.LastPilot != nil || !strings.Contains(w, "no pilot has sent") {
+		t.Errorf("cancelled pilot: %+v %s", out.LastPilot, w)
+	}
+
+	id := sentPilot(t, d, cs, c, list, "sent")
+	out, w := preview(list)
+	if out.LastPilot == nil || out.LastPilot.JobID != id || w != "" {
+		t.Fatalf("clean pilot: %+v %q", out.LastPilot, w)
+	}
+	// set again with the same content: new version IDs, the same email
+	exec(`UPDATE campaigns SET updated_at = ?`, time.Now().Add(time.Hour))
+	vs, _ := repository.NewCampaignRepository(d).GetVariants(c.ID)
+	call(t, cs, "set_campaign_variants", map[string]any{"campaign_id": c.ID, "variants": []any{
+		map[string]any{"template_id": vs[0].TemplateID}, map[string]any{"template_id": vs[1].TemplateID}}})
+	if _, w := preview(list); w != "" {
+		t.Errorf("unchanged email: %q", w)
+	}
+	exec(`UPDATE global_variables SET value = '2' WHERE key = 'Unused'`)
+	if _, w := preview(list); w != "" {
+		t.Errorf("a global variable the email does not use: %q", w)
+	}
+	other := pilotListID(t, d, "other", "active", "active", "active")
+	if _, w := preview(other); !strings.Contains(w, "another list") {
+		t.Errorf("other list: %q", w)
+	}
+	exec(`UPDATE send_job_items SET status = 'queued' WHERE id = (SELECT id FROM send_job_items WHERE job_id = ? LIMIT 1)`, id)
+	if out, w := preview(list); !strings.Contains(w, "1 email(s) of the latest pilot are not delivered yet") || out.LastPilot.Queued != 1 {
+		t.Errorf("queued: %q", w)
+	}
+	exec(`UPDATE send_job_items SET status = 'sent' WHERE job_id = ?`, id)
+
+	// what differs from the email of the pilot is named
+	exec(`UPDATE global_variables SET value = 'Other' WHERE key = 'Company'`)
+	exec(`UPDATE campaigns SET from_name = 'New', variables = '{"Promo":"X"}' WHERE id = ?`, c.ID)
+	if _, w := preview(list); w != "changed after the latest pilot: sender, campaign variables, global variables" {
+		t.Errorf("settings: %q", w)
+	}
+	exec(`UPDATE global_variables SET value = 'ACME' WHERE key = 'Company'`)
+	exec(`UPDATE campaigns SET from_name = 'News', variables = '{ "Promo": "SPRING10" }' WHERE id = ?`, c.ID)
+	if _, w := preview(list); w != "" {
+		t.Errorf("changed back: %q", w)
+	}
+	exec(`UPDATE templates SET html = html || '<p>more</p>' WHERE id = ?`, vs[1].TemplateID)
+	if _, w := preview(list); !strings.Contains(w, "version B") || strings.Contains(w, "version A") {
+		t.Errorf("template: %q", w)
+	}
+
+	// another template swapped in, not edited for a long time
+	tpl := testTemplate(t, d, "Old one")
+	exec(`UPDATE templates SET updated_at = ? WHERE id = ?`, time.Now().Add(-1000*time.Hour), tpl)
+	call(t, cs, "set_campaign_variants", map[string]any{"campaign_id": c.ID, "variants": []any{
+		map[string]any{"template_id": tpl}, map[string]any{"template_id": vs[1].TemplateID}}})
+	if _, w := preview(list); !strings.Contains(w, "version A") {
+		t.Errorf("swapped template: %q", w)
+	}
+
+	// a newer pilot that failed completely
+	insertJob(t, d, "broken", c.ID, "failed", "u1", true)
+	exec(`UPDATE send_jobs SET created_at = ? WHERE id = 'broken'`, time.Now().Add(time.Hour))
+	exec(`INSERT INTO recipients (id, list_id, email) VALUES ('br', 'jl', 'br@example.org')`)
+	exec(`INSERT INTO send_job_items (id, job_id, recipient_id, status) VALUES ('bi', 'broken', 'br', 'failed')`)
+	if out, w := preview(list); out.LastPilot.JobID != id || !strings.Contains(w, "newer pilot (job broken) failed") {
+		t.Errorf("newer failed pilot: %+v %q", out.LastPilot, w)
+	}
+}
+
+func TestListFiltersRefuseUnknownValues(t *testing.T) {
+	_, cs := launchSetup(t)
+	for _, c := range []struct{ tool, field, bad, good string }{
+		{"list_jobs", "status", "runing", "running"},
+		{"list_sends", "status", "delivered", "sent"},
+		{"list_sends", "kind", "pilot", "test"},
+		{"list_domains", "mode", "prod", "production"},
+	} {
+		res, err := cs.CallTool(t.Context(), &sdk.CallToolParams{Name: c.tool, Arguments: map[string]any{c.field: c.bad}})
+		msg := ""
+		if err != nil {
+			msg = err.Error()
+		} else if res.IsError {
+			msg = res.Content[0].(*sdk.TextContent).Text
+		}
+		if !strings.Contains(msg, c.field) || !strings.Contains(msg, c.good) {
+			t.Errorf("%s %s=%s: %q", c.tool, c.field, c.bad, msg)
+		}
+		call(t, cs, c.tool, map[string]any{c.field: c.good})
+		call(t, cs, c.tool, map[string]any{})
+	}
+	res, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tl := range res.Tools {
+		if tl.Name == "list_jobs" {
+			raw, _ := json.Marshal(tl.InputSchema)
+			if !strings.Contains(string(raw), `"enum":["draft","scheduled"`) {
+				t.Errorf("schema: %s", raw)
+			}
+		}
 	}
 }
 
@@ -988,7 +1076,7 @@ func TestSendABWinnerOnPausedJobAndAudit(t *testing.T) {
 	decode(t, call(t, cs, "get_job", map[string]any{"job_id": id}), &job)
 	setJob(t, d, id, "paused")
 	var out jobActionOut
-	decode(t, call(t, cs, "send_ab_winner", map[string]any{"job_id": id, "variant_id": job.AB.Variants[0].VariantID, "expected_held": 6}), &out)
+	decode(t, call(t, cs, "send_ab_winner", map[string]any{"job_id": id, "variant_id": job.AB.Variants[0].VariantID}), &out)
 	if out.Status != "paused" || !strings.Contains(out.Note, "resume_job") || strings.Contains(out.Note, "now") {
 		t.Errorf("out: %+v", out)
 	}

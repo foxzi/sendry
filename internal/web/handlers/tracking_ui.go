@@ -6,8 +6,10 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/foxzi/sendry/internal/web/audit"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
+	"github.com/foxzi/sendry/internal/web/repository"
 	"github.com/foxzi/sendry/internal/web/tracking"
 )
 
@@ -86,15 +88,21 @@ func (h *Handlers) TrackingSettingsSave(w http.ResponseWriter, r *http.Request) 
 	}
 	s.BaseURL = base
 
+	oldBase, err := h.settings.GetSetting(repository.SettingTrackingBaseURL)
+	if err != nil {
+		h.logger.Error("failed to load tracking settings", "error", err)
+		h.error(w, r, http.StatusInternalServerError, "Failed to load tracking settings")
+		return
+	}
 	if err := h.settings.SaveTrackingSettings(s); err != nil {
 		h.logger.Error("failed to save tracking settings", "error", err)
 		h.error(w, r, http.StatusInternalServerError, "Failed to save tracking settings")
 		return
 	}
+	changes := audit.Changes{}
+	changes.Add("base_url", oldBase, s.BaseURL)
 	h.settings.LogAction(r, middleware.GetUserID(r), middleware.GetUserEmail(r), "update", "tracking_settings", "tracking",
-		auditJSON(map[string]any{
-			"base_url": s.BaseURL,
-		}))
+		auditJSON(map[string]any{"changes": changes}))
 	http.Redirect(w, r, "/settings/tracking?saved=1", http.StatusSeeOther)
 }
 
