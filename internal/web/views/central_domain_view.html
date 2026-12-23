@@ -264,16 +264,19 @@
                         <div class="dns-publish-row">
                         {{if .HasChanges}}
                         <button type="button" class="btn btn-primary" data-dns-open="dns-publish-{{.Key}}" data-i18n="infra.dns_preview_open">Choose records and publish</button>
-                        <span class="text-muted" data-i18n="infra.dns_publish_hint">Opens a preview: you see what changes in each record and tick the ones to publish. Nothing is published until you confirm.</span>
+                        <span class="text-muted" data-i18n="infra.dns_publish_hint">Opens a preview: you see what changes in each record, can edit the values and tick the ones to publish. Nothing is published until you confirm.</span>
                         {{else if .NeedsManualFix}}
                         <span class="text-muted" data-i18n="infra.dns_publish_manual">Nothing to publish, but a record marked "Skipped" has to be fixed by hand, see its note above.</span>
                         {{else}}
                         <span class="text-muted" data-i18n="infra.dns_publish_nothing">All records are up to date, nothing to publish.</span>
                         {{end}}
+                        {{if and .HasEditable (not .HasChanges)}}
+                        <button type="button" class="btn btn-secondary" data-dns-open="dns-publish-{{.Key}}" data-i18n="infra.dns_edit_open">Edit records</button>
+                        {{end}}
                         </div>
-                        {{if .HasChanges}}
+                        {{if .HasEditable}}
                         <dialog class="dns-dialog" id="dns-publish-{{.Key}}" aria-labelledby="dns-publish-title-{{.Key}}">
-                            <form method="POST" action="/domains/{{$.Domain.ID}}/dns-publish">
+                            <form method="POST" action="/domains/{{$.Domain.ID}}/dns-publish" autocomplete="off">
                                 <input type="hidden" name="provider" value="{{.Key}}">
                                 <header class="dns-dialog-head">
                                     <div>
@@ -283,18 +286,41 @@
                                     <button type="button" class="dns-dialog-close" data-dns-close aria-label="Close" data-i18n-aria="common.close">&times;</button>
                                 </header>
                                 <div class="dns-dialog-body">
+                                    {{$provider := .Key}}
                                     {{range .Plan}}
-                                    <section class="dns-rec{{if .Optional}} dns-rec-optional{{end}}">
-                                        {{if .Changes}}
+                                    <section class="dns-rec{{if .Optional}} dns-rec-optional{{end}}"{{if .Editable}} data-dns-kind="{{.Kind}}"{{end}}>
+                                        {{if .Editable}}
                                         <label class="dns-rec-head">
-                                            <input type="checkbox" name="record" value="{{.Kind}}"{{if not .Optional}} checked{{end}}>
+                                            <input type="checkbox" name="record" value="{{.Kind}}"{{if not .Changes}} disabled{{else if not .Optional}} checked{{end}}>
                                             <strong>{{.Kind}}</strong>
                                             <code>{{.Name}}</code>
                                             {{template "dns_plan_badge" .}}
                                         </label>
-                                        <input type="hidden" name="seen_{{.Kind}}" value="{{.Current}}">
+                                        <input type="hidden" name="seen_{{.Kind}}" value="{{.Current}}" data-dns-current>
+                                        {{if .Variants}}
+                                        <fieldset class="dns-rec-forms">
+                                            <legend data-i18n="infra.dns_spf_form">Allow the servers by</legend>
+                                            {{range .Variants}}
+                                            <label><input type="radio" name="spf_form" value="{{.Key}}" data-dns-form data-value="{{.Proposed}}"{{if .Selected}} checked{{end}}>
+                                                {{if eq .Key "include"}}<span><span data-i18n="infra.dns_spf_form_include">a link to</span> <code>include:{{$.SPFInclude}}</code></span>
+                                                {{else if eq .Key "ips"}}<span data-i18n="infra.dns_spf_form_ips">IP addresses of the MTA servers</span>
+                                                {{else}}<span><span data-i18n="infra.dns_spf_form_plain">only the domain's own hosts</span> <code>a mx</code></span>{{end}}</label>
+                                            {{end}}
+                                        </fieldset>
+                                        {{range .Variants}}<p class="dns-rec-hint" data-dns-hint="{{.Key}}"{{if not .Selected}} hidden{{end}}><span data-i18n="infra.dns_note_{{.Note}}">{{.Hint}}</span>{{if and (eq .Key "ips") $.SPFUnknownServers}} {{template "spf_unknown_servers" $.SPFUnknownServers}}{{end}}</p>
+                                        {{end}}
+                                        {{else}}
                                         <p class="dns-rec-hint"{{if .Note}} data-i18n="infra.dns_note_{{.Note}}"{{end}}>{{.Hint}}</p>
+                                        {{if and (eq .Kind "SPF") $.SPFUnknownServers}}<p class="dns-rec-hint">{{template "spf_unknown_servers" $.SPFUnknownServers}}</p>{{end}}
+                                        {{end}}
                                         <div class="dns-diff">{{range .Diff}}{{if eq .Op "add"}}<ins{{if .Full}} title="{{.Full}}"{{end}}>{{.Text}}</ins>{{else if eq .Op "del"}}<del{{if .Full}} title="{{.Full}}"{{end}}>{{.Text}}</del>{{else}}<span{{if .Full}} title="{{.Full}}"{{end}}>{{.Text}}</span>{{end}} {{end}}</div>
+                                        <div class="dns-rec-edit">
+                                            <div class="dns-rec-edit-head">
+                                                <label for="dns-value-{{$provider}}-{{.Kind}}" data-i18n="infra.dns_value_edit">Value to publish, can be edited</label>
+                                                <button type="button" class="btn btn-sm btn-secondary" data-dns-reset hidden data-i18n="infra.dns_value_reset">Restore the suggested value</button>
+                                            </div>
+                                            <textarea id="dns-value-{{$provider}}-{{.Kind}}" name="value_{{.Kind}}" rows="2" spellcheck="false" autocapitalize="off" required>{{.Proposed}}</textarea>
+                                        </div>
                                         {{else}}
                                         <div class="dns-rec-head">
                                             <span class="dns-rec-mark" aria-hidden="true">{{if eq .Action "noop"}}&#10003;{{else}}&ndash;{{end}}</span>
@@ -331,28 +357,7 @@
                 {{end}}
             </table>
             </div>
-            <script>
-            (function () {
-                function sync(dialog) {
-                    var n = dialog.querySelectorAll('input[name="record"]:checked').length;
-                    dialog.querySelector('[data-dns-count]').textContent = n;
-                    dialog.querySelector('button[type="submit"]').disabled = n === 0;
-                }
-                document.querySelectorAll('dialog.dns-dialog').forEach(function (dialog) {
-                    sync(dialog);
-                    dialog.addEventListener('change', function () { sync(dialog); });
-                    dialog.addEventListener('click', function (e) {
-                        // a click on the backdrop lands on the dialog itself
-                        if (e.target === dialog || e.target.closest('[data-dns-close]')) dialog.close();
-                    });
-                });
-                document.querySelectorAll('[data-dns-open]').forEach(function (btn) {
-                    btn.addEventListener('click', function () {
-                        document.getElementById(btn.getAttribute('data-dns-open')).showModal();
-                    });
-                });
-            })();
-            </script>
+            <script src="/static/js/dns-publish.js"></script>
             {{end}}
             {{if .DNSCheckError}}
             <div class="alert alert-error"><span data-i18n="common.error">Error</span>: {{.DNSCheckError}}</div>
@@ -413,10 +418,14 @@
                 <td>
                     <div><strong data-i18n="infra.host">Host:</strong> <code>{{.Domain.Domain}}</code></div>
                     <div><strong data-i18n="infra.type">Type:</strong> TXT</div>
-                    <div><strong data-i18n="infra.value">Value:</strong> <code>{{.SPFValue}}</code></div>
+                    <div><strong data-i18n="infra.value">Value:</strong> <code>{{.SPF.Expected}}</code></div>
                     {{if .SPFInclude}}
                     <div class="text-muted"><span data-i18n="infra.using_global_variable">Using global variable</span> <code>spf_include={{.SPFInclude}}</code></div>
                     {{end}}
+                    {{range .SPF.Variants}}{{if eq .Key "ips"}}
+                    <div style="margin-top: 0.5rem;"><strong data-i18n="infra.spf_or_ips">Or with the server addresses:</strong> <code>{{.Expected}}</code></div>
+                    {{end}}{{end}}
+                    {{if .SPFUnknownServers}}<div class="text-muted">{{template "spf_unknown_servers" .SPFUnknownServers}}</div>{{end}}
                 </td>
             </tr>
             <tr>
@@ -470,3 +479,5 @@
 {{else if eq .Action "update"}}<span class="badge badge-failed" data-i18n="infra.dns_action_differs">Differs</span>
 {{else if eq .Action "noop"}}<span class="badge badge-success" data-i18n="infra.dns_action_noop">Up to date</span>
 {{else}}<span class="badge badge-draft" data-i18n="infra.dns_action_skip">Skipped</span>{{if not .Note}} <div class="text-muted">{{.Reason}}</div>{{end}}{{end}}{{end}}
+
+{{define "spf_unknown_servers"}}<span data-i18n="infra.spf_unknown_servers" data-i18n-arg-servers="{{.}}">The panel does not know the public IP of these servers, so it is not in the record with addresses: {{.}}.</span>{{end}}

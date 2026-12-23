@@ -60,3 +60,36 @@ func TestManager_ServerInfoMissingEndpoint(t *testing.T) {
 		t.Errorf("status = %+v, want online without addresses", st)
 	}
 }
+
+func TestManager_OutgoingIPs(t *testing.T) {
+	serve := func(body string, calls *int) *httptest.Server {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			*calls++
+			if body == "" {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write([]byte(body))
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	var pub, nat, old int
+	m := NewManager([]config.SendryServer{
+		{Name: "pub", BaseURL: serve(`{"ipv4":"203.0.113.10","ipv6":"fd00::5"}`, &pub).URL},
+		{Name: "nat", BaseURL: serve(`{"ipv4":"10.0.0.1"}`, &nat).URL},
+		{Name: "old", BaseURL: serve("", &old).URL},
+	})
+	for range 2 {
+		ips, unknown := m.OutgoingIPs(context.Background())
+		if len(ips) != 1 || ips[0] != "203.0.113.10" {
+			t.Errorf("ips = %v", ips)
+		}
+		if len(unknown) != 2 || unknown[0] != "nat" || unknown[1] != "old" {
+			t.Errorf("unknown = %v", unknown)
+		}
+	}
+	if pub != 1 || nat != 1 || old != 1 {
+		t.Errorf("calls = %d %d %d, want one each: answers and failures are cached", pub, nat, old)
+	}
+}

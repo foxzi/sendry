@@ -1017,8 +1017,75 @@ label.dns-rec-head {
 
 /* Hint and diff line up with the record name, past the checkbox */
 .dns-rec-hint,
+.dns-rec-forms,
+.dns-rec-edit,
 .dns-diff {
     margin: 0.375rem 0 0 1.625rem;
+}
+
+.dns-rec-forms {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.25rem;
+    margin-top: 0.625rem;
+    padding: 0;
+    border: 0;
+    font-size: 0.875rem;
+}
+
+.dns-rec-forms legend {
+    padding: 0;
+    margin-bottom: 0.25rem;
+    font-weight: 500;
+}
+
+.dns-rec-forms label {
+    display: flex;
+    align-items: baseline;
+    gap: 0.375rem;
+    cursor: pointer;
+}
+
+.dns-rec-edit {
+    margin-top: 0.625rem;
+}
+
+.dns-rec-edit-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem 0.75rem;
+    min-height: 2rem;
+    font-size: 0.875rem;
+}
+
+/* .btn sets display, which would win over the attribute */
+.dns-rec-edit-head [hidden] {
+    display: none;
+}
+
+.dns-rec-edit textarea {
+    display: block;
+    width: 100%;
+    max-height: 12rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-card);
+    color: var(--text);
+    font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+    font-size: 0.8125rem;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+    resize: vertical;
+    field-sizing: content;
+}
+
+.dns-rec-edit textarea:focus-visible,
+.dns-rec-forms input:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
 }
 
 .dns-rec-hint {
@@ -1099,9 +1166,12 @@ label.dns-rec-head {
         padding: 0 1rem;
     }
     .dns-rec-hint,
+    .dns-rec-forms,
+    .dns-rec-edit,
     .dns-diff {
         margin-left: 0;
-    }}
+    }
+}
 
 /* Grid */
 .grid-2 {

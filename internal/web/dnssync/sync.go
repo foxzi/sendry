@@ -18,6 +18,9 @@ type Syncer struct {
 	// plan for that record. On false the record is left alone; a non-empty
 	// reason is reported as the record's error.
 	Confirm func(SyncResult) (ok bool, reason string)
+	// Values are written by Apply instead of the proposed ones, as they are:
+	// nothing is merged into them. The caller validates them.
+	Values map[RecordType]string
 }
 
 func (s *Syncer) zone(ctx context.Context, name string) (*dnsprovider.Zone, error) {
@@ -36,8 +39,9 @@ type SyncResult struct {
 	Current  string // value at the provider now; several values are joined by newlines
 	Proposed string // value publishing writes: Expected, or Current merged with it for SPF
 	Action   Action
-	Note     string // why this action, see the Note constants
-	Optional bool   // a replacement that needs an explicit choice, see Decision
+	Note     string          // why this action, see the Note constants
+	Optional bool            // a replacement that needs an explicit choice, see Decision
+	Variants []VariantResult // the forms to choose from, when there are several
 	Reason   string
 	Applied  bool   // true if Apply was called and succeeded
 	Error    string // non-empty on failure
@@ -47,6 +51,11 @@ type SyncResult struct {
 // not repair (several SPF records, several keys under a DKIM selector).
 func (r SyncResult) NeedsManualFix() bool {
 	return r.Action == ActionSkip && r.Note != ""
+}
+
+// Editable tells whether the record can be written at all.
+func (r SyncResult) Editable() bool {
+	return r.Action != ActionSkip
 }
 
 // Changes tells whether publishing would create or replace the record.
@@ -108,7 +117,8 @@ func (s *Syncer) planOne(ctx context.Context, e PlanEntry) (res SyncResult, zone
 	}
 
 	existingID, res.Current = pickMatchingRecord(records, e)
-	d := Evaluate(e.Kind, e.Expected, res.Current)
+	d, variants := e.Evaluate(res.Current)
+	res.Variants = variants
 	res.Action, res.Proposed, res.Note, res.Reason, res.Optional = d.Action, d.Proposed, d.Note, d.Reason, d.Optional
 	return res, zone, existingID, nil
 }
@@ -135,6 +145,10 @@ func (s *Syncer) Apply(ctx context.Context, entries []PlanEntry) ([]SyncResult, 
 			res.Error = err.Error()
 			results = append(results, res)
 			continue
+		}
+		if v := NormalizeTXT(s.Values[e.Kind]); v != "" && res.Editable() {
+			res.Proposed, res.Note, res.Optional = v, "", false
+			res.Action, res.Reason = DecideAction(v, res.Current)
 		}
 		if res.Changes() && s.Confirm != nil {
 			if ok, why := s.Confirm(res); !ok {

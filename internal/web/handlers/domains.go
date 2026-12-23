@@ -628,9 +628,13 @@ func (h *Handlers) CentralDomainsView(w http.ResponseWriter, r *http.Request) {
 		h.logger.Error("failed to load global variables", "error", err)
 	}
 	spfInclude := strings.TrimSpace(globalVars["spf_include"])
-	spfValue := "v=spf1 a mx ~all"
-	if spfInclude != "" {
-		spfValue = fmt.Sprintf("v=spf1 a mx include:%s ~all", spfInclude)
+	serverIPs, unknownServers := h.sendry.OutgoingIPs(r.Context())
+	recommended := dnssync.WithSPFServers(dnssync.BuildRecommended(domain, spfInclude), spfInclude, serverIPs, len(unknownServers) == 0)
+	var spf dnssync.PlanEntry
+	for _, e := range recommended {
+		if e.Kind == dnssync.RecordSPF {
+			spf = e
+		}
 	}
 
 	// Compare with what the servers report; ?refresh=1 skips the cache.
@@ -659,8 +663,10 @@ func (h *Handlers) CentralDomainsView(w http.ResponseWriter, r *http.Request) {
 		"CheckedAt":   checkedAt,
 		"ImportNoKey": r.URL.Query().Get("imported") == "nokey",
 		"ConfigHash":  domain.ConfigHash(),
-		"SPFValue":    spfValue,
+		"SPF":         spf,
 		"SPFInclude":  spfInclude,
+		// Servers missing from the SPF form with addresses.
+		"SPFUnknownServers": strings.Join(unknownServers, ", "),
 	}
 	if q := r.URL.Query(); q.Has("published") {
 		// Only the known record kinds are shown back from the address.
@@ -690,7 +696,6 @@ func (h *Handlers) CentralDomainsView(w http.ResponseWriter, r *http.Request) {
 		// the records are public, so any resolver sees the same answer.
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
-		recommended := dnssync.BuildRecommended(domain, spfInclude)
 		hostingDone := make(chan *dnsHosting, 1)
 		go func() {
 			hostingDone <- checkDNSHosting(ctx, domain.Domain, h.dnsProviders, recommended, net.DefaultResolver.LookupNS)
@@ -717,8 +722,8 @@ func (h *Handlers) CentralDomainsView(w http.ResponseWriter, r *http.Request) {
 
 // CentralDomainsPublishDNS publishes the records chosen in the preview
 // (form values "record") to the zone at the chosen DNS provider (namedot
-// only, see dnsPublishProviders): missing ones are created, SPF gets the
-// missing terms added, DKIM and DMARC are replaced.
+// only, see dnsPublishProviders). The value written is the one from the
+// preview's edit field ("value_<kind>"), without it the recommended one.
 func (h *Handlers) CentralDomainsPublishDNS(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	domain, err := h.domains.GetByID(id)
@@ -761,6 +766,23 @@ func (h *Handlers) CentralDomainsPublishDNS(w http.ResponseWriter, r *http.Reque
 	}
 	recommended := dnssync.BuildRecommended(domain, strings.TrimSpace(globalVars["spf_include"]))
 
+	// Only the records ticked in the preview are published. All values are
+	// checked first, so a typo in one leaves nothing half published.
+	selected := make(map[string]bool)
+	values := make(map[dnssync.RecordType]string)
+	for _, kind := range r.Form["record"] {
+		selected[kind] = true
+		if !r.Form.Has("value_" + kind) {
+			continue
+		}
+		value := r.FormValue("value_" + kind)
+		if err := dnssync.ValidateValue(dnssync.RecordType(kind), value); err != nil {
+			back(0, fmt.Sprintf("%s: %v", kind, err))
+			return
+		}
+		values[dnssync.RecordType(kind)] = value
+	}
+
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	zone, err := provider.ResolveZone(ctx, domain.Domain)
@@ -769,13 +791,9 @@ func (h *Handlers) CentralDomainsPublishDNS(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	// Only the records ticked in the preview are published, and only if
-	// they still hold the value the preview was built from.
-	selected := make(map[string]bool)
-	for _, kind := range r.Form["record"] {
-		selected[kind] = true
-	}
-	syncer := &dnssync.Syncer{Provider: provider, Zone: zone}
+	// A record is written only if it still holds the value the preview was
+	// built from.
+	syncer := &dnssync.Syncer{Provider: provider, Zone: zone, Values: values}
 	syncer.Confirm = func(res dnssync.SyncResult) (bool, string) {
 		if !selected[string(res.Kind)] {
 			return false, ""

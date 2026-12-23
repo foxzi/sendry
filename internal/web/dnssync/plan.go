@@ -32,6 +32,7 @@ type PlanEntry struct {
 	Type     string // DNS record type, e.g. TXT
 	Name     string // FQDN
 	Expected string
+	Variants []Variant // all accepted forms when there are several; the first is Expected
 	Action   Action
 	Reason   string // optional human-readable reason, especially for Skip/Noop
 }
@@ -45,9 +46,9 @@ func BuildRecommended(domain *models.Domain, spfInclude string) []PlanEntry {
 	entries := make([]PlanEntry, 0, 3)
 
 	// SPF
-	spfValue := "v=spf1 a mx ~all"
+	spfValue := spfWith()
 	if s := strings.TrimSpace(spfInclude); s != "" {
-		spfValue = fmt.Sprintf("v=spf1 a mx include:%s ~all", s)
+		spfValue = spfWith("include:" + s)
 	}
 	entries = append(entries, PlanEntry{
 		Kind:     RecordSPF,

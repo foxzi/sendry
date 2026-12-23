@@ -379,7 +379,12 @@ func (s *Server) addCheckDomainDNS(srv *sdk.Server, _ *models.MCPAuth) {
 		if err != nil {
 			return nil, checkDNSOut{}, errorf("DNS check failed: %v", err)
 		}
-		recommended := dnssync.BuildRecommended(dom, strings.TrimSpace(vars["spf_include"]))
+		spfInclude := strings.TrimSpace(vars["spf_include"])
+		recommended := dnssync.BuildRecommended(dom, spfInclude)
+		if s.sendry != nil {
+			ips, unknown := s.sendry.OutgoingIPs(ctx)
+			recommended = dnssync.WithSPFServers(recommended, spfInclude, ips, len(unknown) == 0)
+		}
 		return nil, dnsOut(ctx, res, recommended, lookup), nil
 	})
 }
