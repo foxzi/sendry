@@ -407,39 +407,31 @@ func (s *Server) buildEmailData(req *SendRequest, from *mail.Address) []byte {
 		// Remove any CRLF characters to prevent header injection
 		k = sanitizeHeaderValue(k)
 		v = sanitizeHeaderValue(v)
-		if k != "" {
+		if k != "" && !email.IsMIMEHeader(k) {
 			buf.WriteString(fmt.Sprintf("%s: %s\r\n", k, v))
 		}
 	}
 
 	// MIME headers
+	buf.WriteString("MIME-Version: 1.0\r\n")
 	if req.HTML != "" {
 		boundary := uuid.New().String()
-		buf.WriteString("MIME-Version: 1.0\r\n")
 		buf.WriteString(fmt.Sprintf("Content-Type: multipart/alternative; boundary=\"%s\"\r\n", boundary))
 		buf.WriteString("\r\n")
 
 		// Plain text part
 		if req.Body != "" {
 			buf.WriteString(fmt.Sprintf("--%s\r\n", boundary))
-			buf.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
-			buf.WriteString("\r\n")
-			buf.WriteString(req.Body)
-			buf.WriteString("\r\n")
+			email.WriteTextPart(&buf, "text/plain", req.Body)
 		}
 
 		// HTML part
 		buf.WriteString(fmt.Sprintf("--%s\r\n", boundary))
-		buf.WriteString("Content-Type: text/html; charset=utf-8\r\n")
-		buf.WriteString("\r\n")
-		buf.WriteString(req.HTML)
-		buf.WriteString("\r\n")
+		email.WriteTextPart(&buf, "text/html", req.HTML)
 
 		buf.WriteString(fmt.Sprintf("--%s--\r\n", boundary))
 	} else {
-		buf.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
-		buf.WriteString("\r\n")
-		buf.WriteString(req.Body)
+		email.WriteTextPart(&buf, "text/plain", req.Body)
 	}
 
 	return buf.Bytes()

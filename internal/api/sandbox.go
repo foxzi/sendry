@@ -1,8 +1,17 @@
 package api
 
 import (
+	"bytes"
+	"encoding/base64"
+	"io"
+	"mime"
+	"mime/multipart"
+	"mime/quotedprintable"
 	"net/http"
+	"net/mail"
+	"net/textproto"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -392,16 +401,68 @@ func parseEmailData(data []byte) (headers map[string]string, body string, html s
 		headers[currentHeader] = currentValue
 	}
 
-	// Simple body extraction (not handling MIME properly for simplicity)
-	body = bodySection
-	if contentType, ok := headers["Content-Type"]; ok {
-		if contains(contentType, "text/html") {
-			html = bodySection
-			body = ""
+	// Headers above are kept as written; the body is decoded by a MIME parser
+	msg, err := mail.ReadMessage(bytes.NewReader(data))
+	if err != nil {
+		return headers, bodySection, ""
+	}
+	body, html = textParts(textproto.MIMEHeader(msg.Header), msg.Body, 0)
+	if body == "" && html == "" {
+		body = bodySection
+	}
+	return headers, body, html
+}
+
+// maxMIMEDepth limits nested multiparts of a captured message
+const maxMIMEDepth = 10
+
+// textParts returns the first plain text and the first HTML of a MIME entity,
+// decoded. Attachments are skipped.
+func textParts(header textproto.MIMEHeader, r io.Reader, depth int) (text, html string) {
+	mediaType, params, err := mime.ParseMediaType(header.Get("Content-Type"))
+	if err != nil {
+		mediaType = "text/plain"
+	}
+
+	if strings.HasPrefix(mediaType, "multipart/") {
+		if depth >= maxMIMEDepth {
+			return "", ""
+		}
+		mr := multipart.NewReader(r, params["boundary"])
+		for {
+			part, err := mr.NextRawPart()
+			if err != nil {
+				return text, html
+			}
+			t, h := textParts(part.Header, part, depth+1)
+			if text == "" {
+				text = t
+			}
+			if html == "" {
+				html = h
+			}
 		}
 	}
 
-	return headers, body, html
+	if disposition, _, _ := mime.ParseMediaType(header.Get("Content-Disposition")); disposition == "attachment" {
+		return "", ""
+	}
+	if mediaType != "text/plain" && mediaType != "text/html" {
+		return "", ""
+	}
+
+	switch strings.ToLower(strings.TrimSpace(header.Get("Content-Transfer-Encoding"))) {
+	case "base64":
+		r = base64.NewDecoder(base64.StdEncoding, r)
+	case "quoted-printable":
+		r = quotedprintable.NewReader(r)
+	}
+	// A damaged body is shown up to the damage
+	decoded, _ := io.ReadAll(r)
+	if mediaType == "text/html" {
+		return "", string(decoded)
+	}
+	return string(decoded), ""
 }
 
 func splitHeadersBody(s string) []string {
@@ -460,17 +521,4 @@ func trimSpace(s string) string {
 		end--
 	}
 	return s[start:end]
-}
-
-func contains(s, substr string) bool {
-	return len(s) >= len(substr) && (s == substr || len(substr) == 0 || findSubstring(s, substr) >= 0)
-}
-
-func findSubstring(s, substr string) int {
-	for i := 0; i <= len(s)-len(substr); i++ {
-		if s[i:i+len(substr)] == substr {
-			return i
-		}
-	}
-	return -1
 }

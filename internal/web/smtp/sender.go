@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/foxzi/sendry/internal/email"
 )
 
 type Encryption string
@@ -128,24 +130,17 @@ func buildRFC822(m Message) []byte {
 	b.WriteString("MIME-Version: 1.0\r\n")
 
 	if m.Text == "" {
-		b.WriteString("Content-Type: text/html; charset=UTF-8\r\n")
-		b.WriteString("Content-Transfer-Encoding: 8bit\r\n")
-		b.WriteString("\r\n")
-		b.WriteString(m.HTML)
+		email.WriteTextPart(&b, "text/html", m.HTML)
 		return []byte(b.String())
 	}
 
 	boundary := "sendry-mp-" + randomBoundary()
 	b.WriteString("Content-Type: multipart/alternative; boundary=\"" + boundary + "\"\r\n\r\n")
 	b.WriteString("--" + boundary + "\r\n")
-	b.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
-	b.WriteString("Content-Transfer-Encoding: 8bit\r\n\r\n")
-	b.WriteString(m.Text)
-	b.WriteString("\r\n--" + boundary + "\r\n")
-	b.WriteString("Content-Type: text/html; charset=UTF-8\r\n")
-	b.WriteString("Content-Transfer-Encoding: 8bit\r\n\r\n")
-	b.WriteString(m.HTML)
-	b.WriteString("\r\n--" + boundary + "--\r\n")
+	email.WriteTextPart(&b, "text/plain", m.Text)
+	b.WriteString("--" + boundary + "\r\n")
+	email.WriteTextPart(&b, "text/html", m.HTML)
+	b.WriteString("--" + boundary + "--\r\n")
 	return []byte(b.String())
 }
 
