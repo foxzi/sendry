@@ -2,11 +2,13 @@ package repository
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/foxzi/sendry/internal/web/db"
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/google/uuid"
 	"github.com/mattn/go-sqlite3"
@@ -16,9 +18,9 @@ import (
 // already has the name.
 var ErrTemplateNameTaken = errors.New("template name already taken")
 
-// ErrTemplateConflict is returned by UpdatePlain when the template is no
-// longer the plain-HTML version that was read: it was saved by someone else
-// meanwhile or turned into a builder template.
+// ErrTemplateConflict is returned by UpdatePlain and UpdateRead when the
+// template is no longer the version that was read: it was saved by someone else
+// meanwhile (for UpdatePlain also: turned into a builder template).
 var ErrTemplateConflict = errors.New("template changed since it was read")
 
 // nameTaken maps a unique violation of the template name to ErrTemplateNameTaken.
@@ -65,16 +67,32 @@ func (r *TemplateRepository) Create(t *models.Template, createdBy string) error 
 	}
 
 	// Insert first version
-	_, err = tx.Exec(`
-		INSERT INTO template_versions (template_id, version, subject, preheader, html, text, variables, change_note, created_by, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.ID, 1, t.Subject, t.Preheader, t.HTML, t.Text, t.Variables, "Initial version", createdBy, t.CreatedAt,
-	)
-	if err != nil {
-		return fmt.Errorf("failed to create template version: %w", err)
+	if err := insertVersion(tx, t, 1, "Initial version", createdBy, t.CreatedAt); err != nil {
+		return err
 	}
 
 	return tx.Commit()
+}
+
+// insertVersion records the content of t as a version of it, with the blocks
+// of a builder template, which a restore needs.
+func insertVersion(tx *sql.Tx, t *models.Template, version int, note, by string, at time.Time) error {
+	sections, container := "", ""
+	if t.HasSections() {
+		raw, err := json.Marshal(t.Container())
+		if err != nil {
+			return err
+		}
+		sections, container = t.Sections, string(raw)
+	}
+	if _, err := tx.Exec(`
+		INSERT INTO template_versions (template_id, version, subject, preheader, html, text, variables, change_note, created_by, created_at, sections, container)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.ID, version, t.Subject, t.Preheader, t.HTML, t.Text, t.Variables, note, by, at, sections, container,
+	); err != nil {
+		return fmt.Errorf("failed to create template version: %w", err)
+	}
+	return nil
 }
 
 // GetByID returns a template by ID
@@ -212,6 +230,19 @@ func (r *TemplateRepository) List(filter models.TemplateListFilter) ([]models.Te
 
 // Update updates a template and creates a new version
 func (r *TemplateRepository) Update(t *models.Template, changeNote, updatedBy string) error {
+	return r.update(t, 0, changeNote, updatedBy)
+}
+
+// UpdateRead is Update of a template that must still be at the version it was
+// read at (t.CurrentVersion); otherwise it saves nothing and returns
+// ErrTemplateConflict.
+func (r *TemplateRepository) UpdateRead(t *models.Template, changeNote, updatedBy string) error {
+	return r.update(t, t.CurrentVersion, changeNote, updatedBy)
+}
+
+// update saves t as a new version; guard, when not 0, is the version the
+// stored row must have.
+func (r *TemplateRepository) update(t *models.Template, guard int, changeNote, updatedBy string) error {
 	tx, err := r.db.Begin()
 	if err != nil {
 		return err
@@ -223,6 +254,9 @@ func (r *TemplateRepository) Update(t *models.Template, changeNote, updatedBy st
 	err = tx.QueryRow("SELECT current_version FROM templates WHERE id = ?", t.ID).Scan(&currentVersion)
 	if err != nil {
 		return fmt.Errorf("template not found: %w", err)
+	}
+	if guard != 0 && currentVersion != guard {
+		return ErrTemplateConflict
 	}
 
 	newVersion := currentVersion + 1
@@ -240,13 +274,8 @@ func (r *TemplateRepository) Update(t *models.Template, changeNote, updatedBy st
 	}
 
 	// Insert new version
-	_, err = tx.Exec(`
-		INSERT INTO template_versions (template_id, version, subject, preheader, html, text, variables, change_note, created_by, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.ID, newVersion, t.Subject, t.Preheader, t.HTML, t.Text, t.Variables, changeNote, updatedBy, t.UpdatedAt,
-	)
-	if err != nil {
-		return fmt.Errorf("failed to create template version: %w", err)
+	if err := insertVersion(tx, t, newVersion, changeNote, updatedBy, t.UpdatedAt); err != nil {
+		return err
 	}
 
 	return tx.Commit()
@@ -281,13 +310,8 @@ func (r *TemplateRepository) UpdatePlain(t *models.Template, changeNote, updated
 	} else if n == 0 {
 		return ErrTemplateConflict
 	}
-	_, err = tx.Exec(`
-		INSERT INTO template_versions (template_id, version, subject, preheader, html, text, variables, change_note, created_by, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.ID, newVersion, t.Subject, t.Preheader, t.HTML, t.Text, t.Variables, changeNote, updatedBy, now,
-	)
-	if err != nil {
-		return fmt.Errorf("failed to create template version: %w", err)
+	if err := insertVersion(tx, t, newVersion, changeNote, updatedBy, now); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
@@ -305,7 +329,7 @@ func (r *TemplateRepository) Delete(id string) error {
 // GetVersions returns all versions of a template
 func (r *TemplateRepository) GetVersions(templateID string) ([]models.TemplateVersion, error) {
 	rows, err := r.db.Query(`
-		SELECT id, template_id, version, subject, preheader, html, text, variables, change_note, created_by, created_at
+		SELECT id, template_id, version, subject, preheader, html, text, variables, change_note, created_by, created_at, sections != ''
 		FROM template_versions WHERE template_id = ? ORDER BY version DESC`, templateID,
 	)
 	if err != nil {
@@ -316,7 +340,7 @@ func (r *TemplateRepository) GetVersions(templateID string) ([]models.TemplateVe
 	versions := []models.TemplateVersion{}
 	for rows.Next() {
 		var v models.TemplateVersion
-		err := rows.Scan(&v.ID, &v.TemplateID, &v.Version, &v.Subject, &v.Preheader, &v.HTML, &v.Text, &v.Variables, &v.ChangeNote, &v.CreatedBy, &v.CreatedAt)
+		err := rows.Scan(&v.ID, &v.TemplateID, &v.Version, &v.Subject, &v.Preheader, &v.HTML, &v.Text, &v.Variables, &v.ChangeNote, &v.CreatedBy, &v.CreatedAt, &v.HasBlocks)
 		if err != nil {
 			return nil, err
 		}
@@ -329,9 +353,9 @@ func (r *TemplateRepository) GetVersions(templateID string) ([]models.TemplateVe
 func (r *TemplateRepository) GetVersion(templateID string, version int) (*models.TemplateVersion, error) {
 	v := &models.TemplateVersion{}
 	err := r.db.QueryRow(`
-		SELECT id, template_id, version, subject, preheader, html, text, variables, change_note, created_by, created_at
+		SELECT id, template_id, version, subject, preheader, html, text, variables, change_note, created_by, created_at, sections, container, sections != ''
 		FROM template_versions WHERE template_id = ? AND version = ?`, templateID, version,
-	).Scan(&v.ID, &v.TemplateID, &v.Version, &v.Subject, &v.Preheader, &v.HTML, &v.Text, &v.Variables, &v.ChangeNote, &v.CreatedBy, &v.CreatedAt)
+	).Scan(&v.ID, &v.TemplateID, &v.Version, &v.Subject, &v.Preheader, &v.HTML, &v.Text, &v.Variables, &v.ChangeNote, &v.CreatedBy, &v.CreatedAt, &v.Sections, &v.Container, &v.HasBlocks)
 
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -345,9 +369,19 @@ func (r *TemplateRepository) GetVersion(templateID string, version int) (*models
 // SetSections stores the sections of a template without creating a version:
 // used by the migration from block links, which does not change the HTML.
 func (r *TemplateRepository) SetSections(templateID, sections string) error {
-	_, err := r.db.Exec("UPDATE templates SET sections = ?, use_blocks = ? WHERE id = ?",
-		sections, sections != "" && sections != "[]", templateID)
-	return err
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("UPDATE templates SET sections = ?, use_blocks = ? WHERE id = ?",
+		sections, sections != "" && sections != "[]", templateID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(db.VersionBlocksBackfill+" AND template_id = ?", templateID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ClearBlockRefs drops the legacy block links of a template
@@ -415,6 +449,30 @@ func (r *TemplateRepository) GetFolders() ([]string, error) {
 		folders = append(folders, f)
 	}
 	return folders, nil
+}
+
+// BlockUsage counts, by block id, the templates that have a section copied from
+// the block.
+func (r *TemplateRepository) BlockUsage() (map[string]int, error) {
+	rows, err := r.db.Query(`
+		SELECT json_extract(s.value, '$.source_block_id') AS block_id, COUNT(DISTINCT t.id)
+		FROM templates t, json_each(CASE WHEN json_valid(t.sections) THEN t.sections ELSE '[]' END) s
+		WHERE s.type = 'object' AND COALESCE(json_extract(s.value, '$.source_block_id'), '') != ''
+		GROUP BY block_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
 }
 
 // TemplateSummary is a template without its body, for pickers

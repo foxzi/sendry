@@ -9,7 +9,7 @@ import (
 
 // Default per-token request limits of the MCP endpoint.
 const (
-	RateLimitPerMinute = 60
+	RateLimitPerMinute = 120
 	RateLimitPerHour   = 1000
 )
 

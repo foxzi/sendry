@@ -166,6 +166,7 @@ sendry-web cleanup --days 90 --dry-run    # preview what would be deleted
 
 - Create and edit email templates in the block builder
 - Version history with diff comparison
+- Restoring an earlier version from the version history (saved as a new version)
 - Preview with variable substitution
 
 Library blocks are starting points. A block added to an email is copied into the

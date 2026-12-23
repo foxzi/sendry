@@ -17,6 +17,14 @@ type SendRepository struct {
 	db *sql.DB
 }
 
+// TemplateSentByAPI reports whether an API integration has ever sent the
+// template.
+func (r *SendRepository) TemplateSentByAPI(templateID string) (bool, error) {
+	var sent bool
+	err := r.db.QueryRow("SELECT EXISTS (SELECT 1 FROM sends WHERE template_id = ? AND kind = 'api')", templateID).Scan(&sent)
+	return sent, err
+}
+
 func NewSendRepository(db *sql.DB) *SendRepository {
 	return &SendRepository{db: db}
 }

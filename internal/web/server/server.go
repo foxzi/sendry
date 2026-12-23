@@ -168,6 +168,7 @@ func (s *Server) setupRoutes() http.Handler {
 	protected.HandleFunc("DELETE /templates/{id}", h.TemplateDelete)
 	protected.HandleFunc("POST /templates/{id}/copy", h.TemplateCopy)
 	protected.HandleFunc("GET /templates/{id}/versions", h.TemplateVersions)
+	protected.HandleFunc("POST /templates/{id}/versions/{version}/restore", h.TemplateVersionRestore)
 	protected.HandleFunc("GET /templates/{id}/diff", h.TemplateDiff)
 	protected.HandleFunc("GET /templates/{id}/export", h.TemplateExport)
 	protected.HandleFunc("GET /templates/{id}/test", h.TemplateTestPage)

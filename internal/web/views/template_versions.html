@@ -40,6 +40,11 @@
                     <td>{{.CreatedAt.Format "2006-01-02 15:04:05"}}</td>
                     <td>
                         <a href="/templates/{{$.Template.ID}}/preview?version={{.Version}}" class="btn btn-sm" target="_blank" data-i18n="template_preview">Preview</a>
+                        {{if .RestorableTo $.Template}}
+                        <form method="post" action="/templates/{{$.Template.ID}}/versions/{{.Version}}/restore" style="display:inline;" onsubmit="return confirm(I18n.t('tpl.confirm_restore_version'))">
+                            <button type="submit" class="btn btn-sm" data-i18n="tpl.restore_version">Restore</button>
+                        </form>
+                        {{end}}
                     </td>
                 </tr>
                 {{end}}

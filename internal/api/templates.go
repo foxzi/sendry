@@ -482,39 +482,31 @@ func (s *TemplateServer) buildEmailData(from *mail.Address, to []string, cc []st
 	for k, v := range headers {
 		k = sanitizeHeaderValue(k)
 		v = sanitizeHeaderValue(v)
-		if k != "" {
+		if k != "" && !email.IsMIMEHeader(k) {
 			buf.WriteString(fmt.Sprintf("%s: %s\r\n", k, v))
 		}
 	}
 
 	// MIME headers
+	buf.WriteString("MIME-Version: 1.0\r\n")
 	if html != "" {
 		boundary := uuid.New().String()
-		buf.WriteString("MIME-Version: 1.0\r\n")
 		buf.WriteString(fmt.Sprintf("Content-Type: multipart/alternative; boundary=\"%s\"\r\n", boundary))
 		buf.WriteString("\r\n")
 
 		// Plain text part
 		if text != "" {
 			buf.WriteString(fmt.Sprintf("--%s\r\n", boundary))
-			buf.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
-			buf.WriteString("\r\n")
-			buf.WriteString(text)
-			buf.WriteString("\r\n")
+			email.WriteTextPart(&buf, "text/plain", text)
 		}
 
 		// HTML part
 		buf.WriteString(fmt.Sprintf("--%s\r\n", boundary))
-		buf.WriteString("Content-Type: text/html; charset=utf-8\r\n")
-		buf.WriteString("\r\n")
-		buf.WriteString(html)
-		buf.WriteString("\r\n")
+		email.WriteTextPart(&buf, "text/html", html)
 
 		buf.WriteString(fmt.Sprintf("--%s--\r\n", boundary))
 	} else {
-		buf.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
-		buf.WriteString("\r\n")
-		buf.WriteString(text)
+		email.WriteTextPart(&buf, "text/plain", text)
 	}
 
 	return buf.Bytes()

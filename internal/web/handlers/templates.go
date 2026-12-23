@@ -3,12 +3,14 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/foxzi/sendry/internal/web/audit"
+	"github.com/foxzi/sendry/internal/web/blocks"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/repository"
@@ -133,6 +135,44 @@ func (h *Handlers) TemplateCopy(w http.ResponseWriter, r *http.Request) {
 	h.settings.LogAction(r, middleware.GetUserID(r), middleware.GetUserEmail(r),
 		"copy", "template", cp.ID, auditJSON(map[string]any{"name": cp.Name, "copied_from": r.PathValue("id")}))
 	http.Redirect(w, r, "/templates/"+cp.ID+"/builder", http.StatusSeeOther)
+}
+
+// TemplateVersionRestore returns the content of a template to an earlier
+// version, as a new version (POST /templates/{id}/versions/{version}/restore).
+func (h *Handlers) TemplateVersionRestore(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	number, _ := strconv.Atoi(r.PathValue("version"))
+	t, err := h.templates.GetByID(id)
+	if err != nil || t == nil {
+		h.error(w, r, http.StatusNotFound, "Template not found")
+		return
+	}
+	v, err := h.templates.GetVersion(id, number)
+	if err != nil || v == nil {
+		h.error(w, r, http.StatusNotFound, "Version not found")
+		return
+	}
+	old := *t
+	if err := blocks.Restore(t, v, h.cfg.Server.PublicURL, h.cfg.Server.PublicUploadURL); errors.Is(err, blocks.ErrNoVersionBlocks) {
+		h.errorKey(w, r, http.StatusConflict, "err.version_no_blocks", "This version was saved before versions kept the blocks of the email, it cannot be restored.")
+		return
+	} else if err != nil {
+		h.error(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := h.templates.UpdateRead(t, fmt.Sprintf("Restored version %d", number), middleware.GetUserEmail(r)); errors.Is(err, repository.ErrTemplateConflict) {
+		h.errorKey(w, r, http.StatusConflict, "err.template_changed", "The template was changed meanwhile. Open the version history again.")
+		return
+	} else if err != nil {
+		h.logger.Error("failed to restore template version", "error", err)
+		h.error(w, r, http.StatusInternalServerError, "Failed to save template")
+		return
+	}
+	h.settings.LogAction(r, middleware.GetUserID(r), middleware.GetUserEmail(r), "restore", "template", id, auditJSON(map[string]any{
+		"name": t.Name, "restored_version": number, "changes": audit.Template(&old, t), "content_changed": old.HTML != t.HTML,
+		"from_version": old.CurrentVersion, "version": t.CurrentVersion,
+	}))
+	http.Redirect(w, r, "/templates/"+id+"/versions", http.StatusSeeOther)
 }
 
 func (h *Handlers) TemplateVersions(w http.ResponseWriter, r *http.Request) {
@@ -577,16 +617,6 @@ func (h *Handlers) testSendViaSMTP(w http.ResponseWriter, r *http.Request, t *mo
 	h.settings.LogAction(r, userID, email, "test_send", "template", t.ID,
 		auditJSON(map[string]any{"to": to, "smtp_id": smtpID}))
 	http.Redirect(w, r, "/templates/"+t.ID+"?test_sent=1", http.StatusSeeOther)
-}
-
-var identifierRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
-func sanitizeIdentifier(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" || !identifierRE.MatchString(s) {
-		return ""
-	}
-	return s
 }
 
 // templateSampleJSON is the pretty JSON of sample values for every variable
