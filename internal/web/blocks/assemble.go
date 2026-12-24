@@ -250,11 +250,40 @@ func ApplyWrapper(inner string, opts WrapperOpts) (string, error) {
 	wrapper = strings.ReplaceAll(wrapper, "{{CONTAINER_PADDING_H}}", fmt.Sprintf("%d", padH))
 	wrapper = strings.ReplaceAll(wrapper, "{{CONTAINER_BG}}", containerBG)
 	wrapper = strings.ReplaceAll(wrapper, "{{PAGE_BG}}", pageBG)
+	inner, styles := extractStyles(inner)
+	if idx := strings.Index(wrapper, "</head>"); idx != -1 && styles != "" {
+		wrapper = wrapper[:idx] + styles + wrapper[idx:]
+	}
 	const placeholder = "{{BLOCKS}}"
 	if idx := strings.Index(wrapper, placeholder); idx != -1 {
 		return wrapper[:idx] + inner + wrapper[idx+len(placeholder):], nil
 	}
 	return inner, nil
+}
+
+// styleRE finds <style> elements. Comments are matched first, so that a style
+// inside an Outlook conditional comment stays part of the comment.
+var styleRE = regexp.MustCompile(`(?is)<!--.*?-->|<style\b[^>]*>.*?</style\s*>[ \t]*(?:\r?\n)?`)
+
+// extractStyles takes the <style> elements of the blocks out of the body, for
+// the head of the email: Gmail ignores styles in the body. Repeated ones are
+// kept once. A style with template actions stays where it is: its variables
+// may exist only there, for example inside {{range}}.
+func extractStyles(inner string) (rest, styles string) {
+	var sb strings.Builder
+	seen := map[string]bool{}
+	rest = styleRE.ReplaceAllStringFunc(inner, func(m string) string {
+		if strings.HasPrefix(m, "<!--") || strings.Contains(m, "{{") {
+			return m
+		}
+		style := strings.TrimSpace(m)
+		if !seen[style] {
+			seen[style] = true
+			sb.WriteString("  " + style + "\n")
+		}
+		return ""
+	})
+	return rest, sb.String()
 }
 
 func spacerRow(height int, color string) string {

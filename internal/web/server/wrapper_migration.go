@@ -12,7 +12,10 @@ import (
 	"github.com/foxzi/sendry/internal/web/views"
 )
 
-const wrapperRebuildVersion = "1"
+// wrapperRebuildVersion is raised when the assembly of emails changes, so that
+// every builder template is assembled again once at the next start.
+// 2: styles of the blocks are in the head.
+const wrapperRebuildVersion = "2"
 
 const wrapperRebuildSettingKey = "wrapper_rebuild_version"
 

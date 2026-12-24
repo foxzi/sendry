@@ -11,6 +11,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/foxzi/sendry/internal/web/audit"
 	"github.com/foxzi/sendry/internal/web/blocks"
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/repository"
@@ -34,6 +35,7 @@ func (s *Server) sectionTools() []tool {
 		{name: "list_media", perm: models.MCPPermRead, add: s.addListMedia},
 		{name: "update_template_section", perm: models.MCPPermTemplates, add: s.addUpdateTemplateSection},
 		{name: "set_template_sections", perm: models.MCPPermTemplates, add: s.addSetTemplateSections},
+		{name: "update_block", perm: models.MCPPermTemplates, add: s.addUpdateBlock},
 		{name: "create_builder_template", perm: models.MCPPermTemplates, add: s.addCreateBuilderTemplate},
 		{name: "restore_template_version", perm: models.MCPPermTemplates, add: s.addRestoreTemplateVersion},
 	}
@@ -195,7 +197,7 @@ func replaceOnce(html string, edits []replacement) (string, error) {
 		case 1:
 			html = strings.Replace(html, old, repl, 1)
 		case 0:
-			return "", fmt.Errorf("replace %d: the old text is not in the section HTML; copy it exactly from get_template_sections", i+1)
+			return "", fmt.Errorf("replace %d: the old text is not in the section HTML; copy it exactly from get_template_sections (get_block for a library block)", i+1)
 		default:
 			return "", fmt.Errorf("replace %d: the old text occurs %d times; include more of the text around it", i+1, n)
 		}
@@ -779,6 +781,90 @@ func (s *Server) addGetBlock(srv *sdk.Server, _ *models.MCPAuth) {
 		}
 		return nil, getBlockOut{blockOut: describeBlock(b, usage), HTML: b.HTML,
 			Settings: sectionLook{Background: b.Background, BorderRadius: b.BorderRadius, PaddingV: b.PaddingV, PaddingH: b.PaddingH}}, nil
+	})
+}
+
+type updateBlockIn struct {
+	ID           string        `json:"id" jsonschema:"block ID, from list_blocks"`
+	Replace      []replacement `json:"replace,omitempty" jsonschema:"edits of the block HTML from get_block, applied in order; the rest of the HTML stays untouched"`
+	Name         *string       `json:"name,omitempty" jsonschema:"new name of the block"`
+	Category     *string       `json:"category,omitempty" jsonschema:"new category, best one of the categories in list_blocks"`
+	Background   *string       `json:"background,omitempty" jsonschema:"CSS colour of the block, empty for none"`
+	BorderRadius *int          `json:"border_radius,omitempty" jsonschema:"0-64 px"`
+	PaddingV     *int          `json:"padding_v,omitempty" jsonschema:"0-200 px"`
+	PaddingH     *int          `json:"padding_h,omitempty" jsonschema:"0-200 px"`
+}
+
+type blockSavedOut struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Added   []string `json:"variables_added,omitempty" jsonschema:"variables that were not in the block before"`
+	Removed []string `json:"variables_removed,omitempty" jsonschema:"variables that are gone from the block; if that was not asked for, something was lost in the edit"`
+}
+
+func setBlockText(field string, dst, v *string) error {
+	if v == nil {
+		return nil
+	}
+	n := strings.TrimSpace(*v)
+	if n == "" {
+		return fmt.Errorf("%s must not be empty", field)
+	}
+	if utf8.RuneCountInString(n) > maxNameLen {
+		return fmt.Errorf("%s is longer than %d characters", field, maxNameLen)
+	}
+	*dst = n
+	return nil
+}
+
+func (s *Server) addUpdateBlock(srv *sdk.Server, auth *models.MCPAuth) {
+	sdk.AddTool(srv, &sdk.Tool{
+		Name:        "update_block",
+		Description: "Change one library block of the block builder: pieces of its HTML (replace: old text, new text), its name, category or look. Existing templates have their own copies of the block and do not change; only emails made from the block later get the new version. To change an existing email use update_template_section. Read the block with get_block first. Blocks have no version history: the audit log of the panel keeps what was changed, so edit only what the person asked for. Leave tags, styles, variables and <!--[if mso]> comments as they are unless the person asked for that.",
+		Annotations: writeTool("Update library block", false),
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in updateBlockIn) (*sdk.CallToolResult, blockSavedOut, error) {
+		old, err := s.blocks.GetByID(strings.TrimSpace(in.ID))
+		if err != nil {
+			return nil, blockSavedOut{}, s.internal("get block", err)
+		}
+		if old == nil {
+			return nil, blockSavedOut{}, fmt.Errorf("block %q not found", in.ID)
+		}
+		b := *old
+		if len(in.Replace) > 0 {
+			if b.HTML, err = replaceOnce(b.HTML, in.Replace); err != nil {
+				return nil, blockSavedOut{}, err
+			}
+			if err := checkSectionHTML(b.HTML); err != nil {
+				return nil, blockSavedOut{}, err
+			}
+			if err := emailtpl.ValidateHTML("block", b.HTML); err != nil {
+				return nil, blockSavedOut{}, fmt.Errorf("the block HTML is not a valid template: %v", err)
+			}
+		}
+		if err := errors.Join(
+			setBlockText("name", &b.Name, in.Name),
+			setBlockText("category", &b.Category, in.Category),
+			setColor("background", &b.Background, in.Background),
+			setInt("border_radius", &b.BorderRadius, in.BorderRadius, 0, 64),
+			setInt("padding_v", &b.PaddingV, in.PaddingV, 0, 200),
+			setInt("padding_h", &b.PaddingH, in.PaddingH, 0, 200),
+		); err != nil {
+			return nil, blockSavedOut{}, err
+		}
+		if b == *old {
+			return nil, blockSavedOut{}, errors.New("nothing to change: the block already looks like this")
+		}
+		if err := s.blocks.UpdateRead(old, &b); err != nil {
+			if errors.Is(err, repository.ErrBlockConflict) {
+				return nil, blockSavedOut{}, errors.New("the block changed while it was being edited; read it again and redo the edit")
+			}
+			return nil, blockSavedOut{}, s.internal("save block", err)
+		}
+		s.auditEntity(ctx, auth, "block", "update", b.ID, map[string]any{"name": b.Name, "changes": audit.Block(old, &b)})
+		out := blockSavedOut{ID: b.ID, Name: b.Name}
+		out.Added, out.Removed = variableDiff(&models.Template{HTML: old.HTML}, &models.Template{HTML: b.HTML})
+		return nil, out, nil
 	})
 }
 

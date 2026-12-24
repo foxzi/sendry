@@ -42,7 +42,8 @@ versions; create_template and update_template write plain-HTML templates, previe
 Most templates are made in the block builder (built_from_blocks): their HTML is assembled from sections, table rows in the order of the
 email. Read them with get_template_sections; edit one section with update_template_section, the list with set_template_sections; make a
 new one with create_builder_template, best by copying the sections of a template that is already sent. A section is a copy of a library
-block (list_blocks, get_block): editing it changes only that template. update_template changes the subject, preheader, name, folder and
+block (list_blocks, get_block): editing it changes only that template. update_block changes the library block itself: existing
+templates keep their copies, only emails made from it later are affected. update_template changes the subject, preheader, name, folder and
 description of any template. restore_template_version undoes an edit.
 Rules for section HTML: change texts, href, src and alt; do not change tags, attributes and styles, do not add <style>, <script>, flex, grid or
 a layout of <div>, keep the <!--[if mso]> comments. Take image addresses from list_media or from the sample. The values of variables come from the
