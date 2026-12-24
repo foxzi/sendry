@@ -59,6 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MTA API: addresses in send and template-send requests must have one `@` and no spaces, brackets or quotes; a quoted local part like `"x> NOTIFY=SUCCESS"@example.com` was unquoted by `net/mail` and smuggled SMTP parameters into MAIL FROM / RCPT TO
 
 ### Fixed
+- sendry-web: the styles of the blocks (mobile layout and font sizes) are put in the `<head>` of the email instead of the body, where Gmail ignores them; identical ones are kept once. All builder templates are assembled again once at the first start after the update, each gets a new version
 - MTA API, sendry-web SMTP servers: text and HTML of a message are sent in base64. Before, a line over 998 bytes was split by mail servers on the way, sometimes inside a non-Latin letter, and the whole email was shown as garbage. `MIME-Version`, `Content-Type` and `Content-Transfer-Encoding` given in `headers` are ignored, since the message has its own
 - MTA API: `GET /api/v1/sandbox/messages/{id}` returns the decoded text and HTML of multipart, base64 and quoted-printable messages in `body` and `html` instead of the raw source
 - sendry-web: variables that stand only in a condition (`{{if eq .PaymentState "paid"}}`, `{{if not .X}}`, `{{else if .Y}}`) are listed by MCP `get_template` and get a sample value in previews and test emails; the values a variable is compared with are listed too, and `preview_template` names the variables it filled with sample values
