@@ -206,7 +206,7 @@ func TestToolNamesFollowPermissions(t *testing.T) {
 		t.Errorf("read+infra: %v", got)
 	}
 	want := []string{"list_campaigns", "get_campaign", "list_jobs", "get_job", "list_templates", "get_template", "list_domains", "check_domain_dns", "list_recipient_lists", "list_sends", "create_template", "update_template", "preview_template",
-		"get_template_sections", "list_blocks", "get_block", "list_media", "update_template_section", "set_template_sections", "create_builder_template", "restore_template_version"}
+		"get_template_sections", "list_blocks", "get_block", "list_media", "update_template_section", "set_template_sections", "update_block", "create_builder_template", "restore_template_version"}
 	got := s.ToolNames([]string{models.MCPPermRead, models.MCPPermTemplates})
 	slices.Sort(want)
 	slices.Sort(got)

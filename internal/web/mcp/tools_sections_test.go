@@ -273,3 +273,68 @@ func TestPreviewShowsBranchOfComparedVariable(t *testing.T) {
 		t.Error("bad json")
 	}
 }
+
+func TestUpdateBlock(t *testing.T) {
+	d, cs, tpl := sectionSetup(t)
+	repo := repository.NewBlockRepository(d)
+	b := &models.EmailBlock{Name: "Banner", Category: "promo", HTML: "<style>\r\n .a{ padding:16px; }\r\n</style>\r\n<tr><td class=\"a\">Hi {{Name}}</td></tr>", PreviewText: "hi", PaddingV: 10}
+	if err := repo.Create(b); err != nil {
+		t.Fatal(err)
+	}
+	edit := func(more map[string]any) map[string]any {
+		args := map[string]any{"id": b.ID}
+		for k, v := range more {
+			args[k] = v
+		}
+		return args
+	}
+	rep := func(old, repl string) map[string]any {
+		return map[string]any{"replace": []map[string]any{{"old": old, "new": repl}}}
+	}
+	for _, c := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"id": "zzz", "name": "x"}, "not found"},
+		{edit(nil), "nothing to change"},
+		{edit(rep("nope", "x")), "not in the section"},
+		{edit(rep("Hi", "<script>x</script>")), "<script>"},
+		{edit(rep("{{Name}}", "{{if .Name}}")), "not a valid template"},
+		{edit(map[string]any{"category": " "}), "must not be empty"},
+		{edit(map[string]any{"padding_h": 500}), "from 0 to 200"},
+	} {
+		if msg := callErr(t, cs, "update_block", c.args); !strings.Contains(msg, c.want) {
+			t.Errorf("%v: %s", c.args, msg)
+		}
+	}
+	if got, _ := repo.GetByID(b.ID); got.HTML != b.HTML || got.PaddingV != 10 {
+		t.Fatalf("a refused edit was saved: %+v", got)
+	}
+
+	args := edit(rep("16px", "16px 24px"))
+	args["padding_v"] = 0
+	var out blockSavedOut
+	decode(t, call(t, cs, "update_block", args), &out)
+	got, _ := repo.GetByID(b.ID)
+	if got.HTML != strings.Replace(b.HTML, "16px", "16px 24px", 1) || got.PaddingV != 0 || got.Name != "Banner" || got.PreviewText != "hi" || len(out.Added)+len(out.Removed) != 0 {
+		t.Errorf("saved: %+v, out %+v", got, out)
+	}
+	decode(t, call(t, cs, "update_block", edit(rep("{{Name}}", "{{Total}}"))), &out)
+	if !slices.Equal(out.Added, []string{"Total"}) || !slices.Equal(out.Removed, []string{"Name"}) {
+		t.Errorf("variables: %+v", out)
+	}
+
+	// The block was read before the edits above.
+	stale := *b
+	stale.Name = "Stale"
+	if err := repo.UpdateRead(b, &stale); err != repository.ErrBlockConflict {
+		t.Errorf("stale update: %v", err)
+	}
+	if same, _ := stored(t, d, tpl.ID); same.CurrentVersion != 1 {
+		t.Errorf("a template changed: v%d", same.CurrentVersion)
+	}
+	var n int
+	if err := d.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE entity_type = 'block' AND entity_id = ? AND details LIKE '%16px 24px%'`, b.ID).Scan(&n); err != nil || n == 0 {
+		t.Errorf("audit: %d %v", n, err)
+	}
+}

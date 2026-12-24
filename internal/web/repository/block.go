@@ -2,6 +2,7 @@ package repository
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -113,6 +114,30 @@ func (r *BlockRepository) Update(b *models.EmailBlock) error {
 	)
 	if err != nil {
 		return fmt.Errorf("failed to update block: %w", err)
+	}
+	return nil
+}
+
+// ErrBlockConflict is returned by UpdateRead when the block changed after it
+// was read.
+var ErrBlockConflict = errors.New("block was changed in the meantime")
+
+// UpdateRead is Update of a block that must still be as it was read (old).
+func (r *BlockRepository) UpdateRead(old, b *models.EmailBlock) error {
+	b.UpdatedAt = time.Now()
+	res, err := r.db.Exec(`
+		UPDATE email_blocks SET name = ?, category = ?, html = ?, preview_text = ?, border_radius = ?, padding_v = ?, padding_h = ?, background = ?, updated_at = ?
+		WHERE id = ? AND name = ? AND category = ? AND html = ? AND border_radius = ? AND padding_v = ? AND padding_h = ? AND background = ?`,
+		b.Name, b.Category, b.HTML, b.PreviewText, b.BorderRadius, b.PaddingV, b.PaddingH, b.Background, b.UpdatedAt,
+		old.ID, old.Name, old.Category, old.HTML, old.BorderRadius, old.PaddingV, old.PaddingH, old.Background,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to update block: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("failed to update block: %w", err)
+	} else if n == 0 {
+		return ErrBlockConflict
 	}
 	return nil
 }
