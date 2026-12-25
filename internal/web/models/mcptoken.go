@@ -34,6 +34,8 @@ const (
 	MCPPermInfraView  = "infra_view"  // servers, blacklists, domain cards, DKIM keys (public part), sandbox
 	MCPPermInfra      = "infra"       // MTA queue and dead letter queue
 	MCPPermInfraWrite = "infra_write" // retry or delete one message of the MTA queue or DLQ, never purge
+	MCPPermDomains    = "domains"     // create and set up domains, create DKIM keys, deploy domains to the servers
+	MCPPermDNSPublish = "dns_publish" // publish SPF, DKIM and DMARC to the DNS provider: changes real zones
 
 	MCPPermAudit     = "audit_log"        // audit log, read only (admins)
 	MCPPermVariables = "global_variables" // global variables, read only (admins)
@@ -121,6 +123,8 @@ var MCPPermissions = []MCPPermissionDef{
 	{Key: MCPPermInfraView, Section: MCPSectionServers, MinRole: RoleUser},
 	{Key: MCPPermInfra, Section: MCPSectionServers, MinRole: RoleUser},
 	{Key: MCPPermInfraWrite, Section: MCPSectionServers, MinRole: RoleUser},
+	{Key: MCPPermDomains, Section: MCPSectionServers, MinRole: RoleUser},
+	{Key: MCPPermDNSPublish, Section: MCPSectionServers, MinRole: RoleUser},
 
 	{Key: MCPPermAudit, Section: MCPSectionAdmin, MinRole: RoleAdmin},
 	{Key: MCPPermVariables, Section: MCPSectionAdmin, MinRole: RoleAdmin},

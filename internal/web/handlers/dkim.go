@@ -1,15 +1,12 @@
 package handlers
 
 import (
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/x509"
-	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
 
+	"github.com/foxzi/sendry/internal/web/domainops"
 	"github.com/foxzi/sendry/internal/web/models"
 )
 
@@ -83,44 +80,11 @@ func (h *Handlers) DKIMCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Generate RSA key
-	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	key, err := domainops.NewDKIMKey(domain, selector)
 	if err != nil {
-		h.logger.Error("failed to generate RSA key", "error", err)
+		h.logger.Error("failed to generate DKIM key", "error", err)
 		h.error(w, r, http.StatusInternalServerError, "Failed to generate key")
 		return
-	}
-
-	// Encode private key to PEM
-	privateKeyPEM := pem.EncodeToMemory(&pem.Block{
-		Type:  "RSA PRIVATE KEY",
-		Bytes: x509.MarshalPKCS1PrivateKey(privateKey),
-	})
-
-	// Generate public key for DNS record
-	publicKeyDER, err := x509.MarshalPKIXPublicKey(&privateKey.PublicKey)
-	if err != nil {
-		h.logger.Error("failed to marshal public key", "error", err)
-		h.error(w, r, http.StatusInternalServerError, "Failed to generate public key")
-		return
-	}
-	publicKeyPEM := pem.EncodeToMemory(&pem.Block{
-		Type:  "PUBLIC KEY",
-		Bytes: publicKeyDER,
-	})
-
-	// Create DNS record value
-	pubKeyBase64 := strings.ReplaceAll(string(publicKeyPEM), "-----BEGIN PUBLIC KEY-----", "")
-	pubKeyBase64 = strings.ReplaceAll(pubKeyBase64, "-----END PUBLIC KEY-----", "")
-	pubKeyBase64 = strings.ReplaceAll(pubKeyBase64, "\n", "")
-	dnsRecord := fmt.Sprintf("v=DKIM1; k=rsa; p=%s", pubKeyBase64)
-
-	// Save to database
-	key := &models.DKIMKey{
-		Domain:     domain,
-		Selector:   selector,
-		PrivateKey: string(privateKeyPEM),
-		DNSRecord:  dnsRecord,
 	}
 
 	if err := h.dkim.Create(key); err != nil {
@@ -200,44 +164,11 @@ func (h *Handlers) CentralDKIMCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Generate RSA key
-	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	key, err := domainops.NewDKIMKey(domain, selector)
 	if err != nil {
-		h.logger.Error("failed to generate RSA key", "error", err)
+		h.logger.Error("failed to generate DKIM key", "error", err)
 		h.error(w, r, http.StatusInternalServerError, "Failed to generate key")
 		return
-	}
-
-	// Encode private key to PEM
-	privateKeyPEM := pem.EncodeToMemory(&pem.Block{
-		Type:  "RSA PRIVATE KEY",
-		Bytes: x509.MarshalPKCS1PrivateKey(privateKey),
-	})
-
-	// Generate public key for DNS record
-	publicKeyDER, err := x509.MarshalPKIXPublicKey(&privateKey.PublicKey)
-	if err != nil {
-		h.logger.Error("failed to marshal public key", "error", err)
-		h.error(w, r, http.StatusInternalServerError, "Failed to generate public key")
-		return
-	}
-	publicKeyPEM := pem.EncodeToMemory(&pem.Block{
-		Type:  "PUBLIC KEY",
-		Bytes: publicKeyDER,
-	})
-
-	// Create DNS record value
-	pubKeyBase64 := strings.ReplaceAll(string(publicKeyPEM), "-----BEGIN PUBLIC KEY-----", "")
-	pubKeyBase64 = strings.ReplaceAll(pubKeyBase64, "-----END PUBLIC KEY-----", "")
-	pubKeyBase64 = strings.ReplaceAll(pubKeyBase64, "\n", "")
-	dnsRecord := fmt.Sprintf("v=DKIM1; k=rsa; p=%s", pubKeyBase64)
-
-	// Save to database
-	key := &models.DKIMKey{
-		Domain:     domain,
-		Selector:   selector,
-		PrivateKey: string(privateKeyPEM),
-		DNSRecord:  dnsRecord,
 	}
 
 	if err := h.dkim.Create(key); err != nil {

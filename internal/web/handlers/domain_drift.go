@@ -61,6 +61,10 @@ func (c *serverDomainsCache) invalidate(server string) {
 	c.mu.Unlock()
 }
 
+// ForgetServerDomains drops what the pages remember of a server's domains,
+// after they were changed there outside the handlers.
+func (h *Handlers) ForgetServerDomains(server string) { h.serverDomainsCache.invalidate(server) }
+
 func (c *serverDomainsCache) store(server string, list []*sendry.Domain) {
 	c.mu.Lock()
 	c.entries[server] = newServerDomainsEntry(list, nil)

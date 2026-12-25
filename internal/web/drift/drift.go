@@ -35,7 +35,7 @@ type settings struct {
 	RateRecipients int
 }
 
-// panelSettings mirrors deployDomainToServer of the panel: DKIM is sent only when a
+// panelSettings mirrors domainops.Deployer: DKIM is sent only when a
 // linked key exists, with that key's selector.
 func panelSettings(d *models.Domain, key func() *models.DKIMKey) settings {
 	s := settings{
@@ -106,6 +106,12 @@ func diff(want, got settings) []string {
 		out = append(out, "bcc_to")
 	}
 	return out
+}
+
+// Diff lists the settings a deployment of the panel's domain would change on
+// a server that has it. key is as in Compare.
+func Diff(d *models.Domain, key func() *models.DKIMKey, onServer *sendry.Domain) []string {
+	return diff(panelSettings(d, key), serverSettings(onServer))
 }
 
 // State is a domain's state on one server.
