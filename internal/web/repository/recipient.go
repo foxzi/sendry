@@ -303,7 +303,7 @@ func (r *RecipientRepository) ListRecipients(filter models.RecipientFilter) ([]m
 		args = append(args, filter.Tag)
 	}
 
-	query += " ORDER BY created_at DESC"
+	query += " ORDER BY created_at DESC, id"
 
 	if filter.Limit > 0 {
 		query += " LIMIT ?"

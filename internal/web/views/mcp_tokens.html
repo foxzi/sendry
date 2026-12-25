@@ -176,7 +176,7 @@
     var byKey = function (key) { return boxes.filter(function (b) { return b.value === key; })[0]; };
     var presets = {
         read: [],
-        prepare: ['templates', 'recipients', 'campaigns', 'send_test', 'send_test_any'],
+        prepare: ['templates', 'recipients', 'campaigns', 'pilot', 'test_email', 'send_test_any'],
         all: boxes.map(function (b) { return b.value; })
     };
     var chosen = function () {
@@ -215,7 +215,7 @@
     });
     boxes.forEach(function (b) {
         b.addEventListener('change', function () {
-            var test = byKey('send_test'), any = byKey('send_test_any');
+            var test = byKey('test_email'), any = byKey('send_test_any');
             if (test && any) {
                 if (b === any && any.checked) test.checked = true;
                 if (b === test && !test.checked) any.checked = false;

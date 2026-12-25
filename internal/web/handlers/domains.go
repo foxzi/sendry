@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -12,7 +11,10 @@ import (
 	"time"
 
 	"github.com/foxzi/sendry/internal/web/audit"
+	"github.com/foxzi/sendry/internal/web/dnsprovider"
 	"github.com/foxzi/sendry/internal/web/dnssync"
+	"github.com/foxzi/sendry/internal/web/domainops"
+	"github.com/foxzi/sendry/internal/web/drift"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/sendry"
@@ -728,7 +730,7 @@ func (h *Handlers) CentralDomainsView(w http.ResponseWriter, r *http.Request) {
 
 // CentralDomainsPublishDNS publishes the records chosen in the preview
 // (form values "record") to the zone at the chosen DNS provider (namedot
-// only, see dnsPublishProviders). The value written is the one from the
+// only, see dnsprovider.CanPublish). The value written is the one from the
 // preview's edit field ("value_<kind>"), without it the recommended one.
 func (h *Handlers) CentralDomainsPublishDNS(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
@@ -740,15 +742,12 @@ func (h *Handlers) CentralDomainsPublishDNS(w http.ResponseWriter, r *http.Reque
 	if domain.DKIMKeyID != "" {
 		domain.DKIMKey, _ = h.dkim.GetByID(domain.DKIMKeyID)
 	}
-	provider := h.findDNSPublishProvider(r.FormValue("provider"))
+	provider := dnsprovider.FindPublisher(h.dnsProviders, r.FormValue("provider"))
 	if provider == nil {
 		h.error(w, r, http.StatusBadRequest, "Publishing to this DNS provider is not available")
 		return
 	}
-	display := providerDisplayNames[provider.Name()]
-	if display == "" {
-		display = provider.Name()
-	}
+	display := dnsprovider.DisplayName(provider.Name())
 
 	// stale lists the kinds of the records that changed after the preview.
 	var stale []string
@@ -1020,83 +1019,10 @@ func (h *Handlers) CentralDomainsSync(w http.ResponseWriter, r *http.Request) {
 // deployDomainToServer sends a domain to a server and records the result, in
 // the deployments of the domain and in the audit log.
 func (h *Handlers) deployDomainToServer(r *http.Request, domain *models.Domain, serverName string) {
-	err := h.sendDomainToServer(r, domain, serverName)
-	status, errText := "deployed", ""
-	if err != nil {
-		status, errText = "failed", err.Error()
-	}
-	h.domains.CreateDeployment(domain.ID, serverName, status, domain.ConfigHash(), errText)
+	d := domainops.Deployer{Sendry: h.sendry, Domains: h.domains, DKIM: h.dkim, Logger: h.logger}
+	err := d.Deploy(r.Context(), domain, serverName)
 	h.serverDomainsCache.invalidate(serverName)
 	h.logAudit(r, "deploy", "domain", domain.ID, auditOutcome(map[string]any{"name": domain.Domain, "server": serverName}, err))
-}
-
-func (h *Handlers) sendDomainToServer(r *http.Request, domain *models.Domain, serverName string) error {
-	client, err := h.sendry.GetClient(serverName)
-	if err != nil {
-		return err
-	}
-
-	// Build request
-	req := &sendry.DomainCreateRequest{
-		Domain:      domain.Domain,
-		Mode:        domain.Mode,
-		DefaultFrom: domain.DefaultFrom,
-	}
-
-	if domain.DKIMEnabled && domain.DKIMKeyID != "" {
-		key, _ := h.dkim.GetByID(domain.DKIMKeyID)
-		if key == nil {
-			h.logger.Error("DKIM key not found, skipping DKIM for domain", "domain", domain.Domain, "key_id", domain.DKIMKeyID)
-		} else {
-			dkimResp, err := client.UploadDKIM(r.Context(), key.Domain, key.Selector, key.PrivateKey)
-			if err != nil {
-				h.logger.Error("failed to deploy DKIM key", "domain", domain.Domain, "error", err)
-			} else {
-				h.dkim.CreateDeployment(key.ID, serverName, "deployed", "")
-				req.DKIM = &sendry.DKIMConfig{
-					Enabled:  true,
-					Selector: key.Selector,
-					KeyFile:  dkimResp.KeyFile,
-				}
-			}
-		}
-	}
-
-	// The MTA replaces the whole domain config: without DKIM in the request a
-	// server that signs the domain stops signing it. DKIM is on in the panel
-	// but there is no key to send (none linked, e.g. after an import, or it
-	// could not be uploaded), so do not touch the server.
-	if domain.DKIMEnabled && req.DKIM == nil {
-		return errors.New("DKIM is enabled but no DKIM key could be deployed; link a key to the domain")
-	}
-
-	if domain.RateLimitHour > 0 || domain.RateLimitDay > 0 || domain.RateLimitRecipients > 0 {
-		req.RateLimit = &sendry.RateLimitCfg{
-			MessagesPerHour:      domain.RateLimitHour,
-			MessagesPerDay:       domain.RateLimitDay,
-			RecipientsPerMessage: domain.RateLimitRecipients,
-		}
-	}
-
-	req.RedirectTo = domain.RedirectTo
-	req.BCCTo = domain.BCCTo
-
-	// Try to update first, then create
-	updateReq := &sendry.DomainUpdateRequest{
-		Mode:        req.Mode,
-		DefaultFrom: req.DefaultFrom,
-		DKIM:        req.DKIM,
-		RateLimit:   req.RateLimit,
-		RedirectTo:  req.RedirectTo,
-		BCCTo:       req.BCCTo,
-	}
-
-	_, err = client.UpdateDomain(r.Context(), domain.Domain, updateReq)
-	if err != nil {
-		// Domain doesn't exist, create it
-		_, err = client.CreateDomain(r.Context(), req)
-	}
-	return err
 }
 
 // domainFromServer gives the settings of a domain as a server has them, in
@@ -1104,7 +1030,7 @@ func (h *Handlers) sendDomainToServer(r *http.Request, domain *models.Domain, se
 func domainFromServer(sd *sendry.Domain) *models.Domain {
 	d := &models.Domain{
 		Domain:      sd.Domain,
-		Mode:        modeOrDefault(sd.Mode),
+		Mode:        drift.ModeOrDefault(sd.Mode),
 		DefaultFrom: sd.DefaultFrom,
 		RedirectTo:  sd.RedirectTo,
 		BCCTo:       sd.BCCTo,

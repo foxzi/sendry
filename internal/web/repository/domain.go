@@ -129,6 +129,26 @@ func (r *DomainRepository) GetByDomain(domainName string) (*models.Domain, error
 	return domain, nil
 }
 
+// NamesByDKIMKey returns the names of the domains that sign with each DKIM
+// key, by key ID.
+func (r *DomainRepository) NamesByDKIMKey() (map[string][]string, error) {
+	rows, err := r.db.Query("SELECT dkim_key_id, domain FROM domains WHERE COALESCE(dkim_key_id, '') != '' ORDER BY domain")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := map[string][]string{}
+	for rows.Next() {
+		var key, name string
+		if err := rows.Scan(&key, &name); err != nil {
+			return nil, err
+		}
+		out[key] = append(out[key], name)
+	}
+	return out, rows.Err()
+}
+
 // ListByDKIMKey returns the domains that sign with the given DKIM key. Only
 // ID and Domain are filled.
 func (r *DomainRepository) ListByDKIMKey(keyID string) ([]models.Domain, error) {

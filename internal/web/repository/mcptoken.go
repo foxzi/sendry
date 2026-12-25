@@ -135,6 +135,14 @@ const mcpTokenColumns = `id, user_id, name, token_hash, token_prefix, permission
 
 type rowScanner interface{ Scan(dest ...any) error }
 
+// parseMCPPermissions reads the stored permissions; keys of groups that were
+// split later become the current ones, the row itself is not rewritten.
+func parseMCPPermissions(stored string) []string {
+	var perms []string
+	_ = json.Unmarshal([]byte(stored), &perms)
+	return models.ExpandMCPPermissions(perms)
+}
+
 func scanMCPToken(s rowScanner) (*models.MCPToken, error) {
 	t := &models.MCPToken{}
 	var perms string
@@ -145,7 +153,7 @@ func scanMCPToken(s rowScanner) (*models.MCPToken, error) {
 	if expires.Valid {
 		t.ExpiresAt = &expires.Time
 	}
-	_ = json.Unmarshal([]byte(perms), &t.Permissions)
+	t.Permissions = parseMCPPermissions(perms)
 	if lastUsed.Valid {
 		t.LastUsedAt = &lastUsed.Time
 	}
@@ -203,7 +211,7 @@ func (r *MCPTokenRepository) ListAll(search string, includeRevoked bool) ([]*mod
 			&expires, &lastUsed, &revoked, &o.OwnerEmail, &o.OwnerName); err != nil {
 			return nil, err
 		}
-		_ = json.Unmarshal([]byte(perms), &o.Permissions)
+		o.Permissions = parseMCPPermissions(perms)
 		if expires.Valid {
 			o.ExpiresAt = &expires.Time
 		}

@@ -106,6 +106,17 @@ type ServerAddress struct {
 	IPv4   bool
 }
 
+// PublicIPv4 is the address a DNSBL check is for, "" when there is none. A
+// private one cannot be listed and the MTA checks only IPv4.
+func PublicIPv4(addrs []ServerAddress) string {
+	for _, a := range addrs {
+		if a.IPv4 && a.Public {
+			return a.IP
+		}
+	}
+	return ""
+}
+
 // fillServerInfo adds the hostname and addresses of an online server,
 // from the cache when it is fresh. A failed request keeps the last answer.
 func (m *Manager) fillServerInfo(ctx context.Context, status *ServerStatus, client *Client) {

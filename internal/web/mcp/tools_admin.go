@@ -13,7 +13,7 @@ import (
 	"github.com/foxzi/sendry/internal/web/models"
 )
 
-// The admin_read group: the audit log and the global variables, read only.
+// The admin section: the audit log and the global variables, read only, a group each.
 // Both are admin-only sections of the panel, so the group needs the admin
 // role; it is checked on every request (the token's groups are narrowed to
 // the user's current role), so a token loses these tools the moment its owner
@@ -21,8 +21,8 @@ import (
 
 func (s *Server) adminReadTools() []tool {
 	return []tool{
-		{name: "list_audit_log", perm: models.MCPPermAdminRead, add: s.addListAuditLog},
-		{name: "list_global_variables", perm: models.MCPPermAdminRead, add: s.addListGlobalVariables},
+		{name: "list_audit_log", perm: models.MCPPermAudit, add: s.addListAuditLog},
+		{name: "list_global_variables", perm: models.MCPPermVariables, add: s.addListGlobalVariables},
 	}
 }
 

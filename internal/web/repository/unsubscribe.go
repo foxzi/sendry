@@ -55,16 +55,27 @@ func (r *UnsubscribeRepository) AddIfActive(u *models.Unsubscribe) (changed bool
 }
 
 func (r *UnsubscribeRepository) add(u *models.Unsubscribe, onlyActive bool) (changed bool, err error) {
-	email := NormalizeEmail(u.Email)
-	if u.CreatedAt.IsZero() {
-		u.CreatedAt = time.Now().UTC()
-	}
-
 	tx, err := r.db.Begin()
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
+	changed, err = addUnsubscribe(tx, u, onlyActive)
+	if err != nil || (onlyActive && !changed) {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return changed, r.updateListCounts(u.ListID)
+}
+
+// addUnsubscribe is the body of Add and AddIfActive inside a transaction.
+func addUnsubscribe(tx *sql.Tx, u *models.Unsubscribe, onlyActive bool) (changed bool, err error) {
+	email := NormalizeEmail(u.Email)
+	if u.CreatedAt.IsZero() {
+		u.CreatedAt = time.Now().UTC()
+	}
 
 	var recipientID string
 	err = tx.QueryRow(
@@ -116,11 +127,7 @@ func (r *UnsubscribeRepository) add(u *models.Unsubscribe, onlyActive bool) (cha
 	if err != nil {
 		return false, fmt.Errorf("failed to write unsubscribe journal: %w", err)
 	}
-
-	if err := tx.Commit(); err != nil {
-		return false, err
-	}
-	return changed, r.updateListCounts(u.ListID)
+	return changed, nil
 }
 
 // Remove resubscribes email in listID: status back to active (only if it is

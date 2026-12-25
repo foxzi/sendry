@@ -188,7 +188,7 @@ func (h *Handlers) ServerView(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The last DNSBL check of the server's current outgoing address
-	if ip := dnsblAddress(status.Addresses); ip != "" {
+	if ip := sendry.PublicIPv4(status.Addresses); ip != "" {
 		data["CheckIP"] = ip
 		if c, err := h.dnsbl.Get(name, ip); err != nil {
 			h.logger.Error("failed to load DNSBL check", "error", err, "server", name)
@@ -500,17 +500,6 @@ func errMsg(err error) string {
 	return ""
 }
 
-// dnsblAddress is the address a DNSBL check is for: the public IPv4.
-// A private one cannot be listed and the MTA checks only IPv4.
-func dnsblAddress(addrs []sendry.ServerAddress) string {
-	for _, a := range addrs {
-		if a.IPv4 && a.Public {
-			return a.IP
-		}
-	}
-	return ""
-}
-
 // ServerDNSBLCheck checks the server's outgoing IPv4 in DNSBL, keeps the
 // result (or the error) with the time and goes back to the server page
 func (h *Handlers) ServerDNSBLCheck(w http.ResponseWriter, r *http.Request) {
@@ -520,7 +509,7 @@ func (h *Handlers) ServerDNSBLCheck(w http.ResponseWriter, r *http.Request) {
 		h.error(w, r, http.StatusNotFound, "Server not found")
 		return
 	}
-	ip := dnsblAddress(status.Addresses)
+	ip := sendry.PublicIPv4(status.Addresses)
 	if ip == "" {
 		h.error(w, r, http.StatusBadRequest, "The server has no public IPv4 address to check")
 		return

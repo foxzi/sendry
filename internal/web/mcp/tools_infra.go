@@ -436,7 +436,7 @@ type listListsOut struct {
 func (s *Server) addListRecipientLists(srv *sdk.Server, _ *models.MCPAuth) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "list_recipient_lists",
-		Description: "List recipient lists with counters only (total, active, inactive). Addresses of recipients are never returned.",
+		Description: "List recipient lists with counters only (total, active, inactive). It returns no addresses: list_recipients does, with the right to see them.",
 		Annotations: readOnly("List recipient lists"),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in listListsIn) (*sdk.CallToolResult, listListsOut, error) {
 		list, total, err := s.recipient.ListLists(models.RecipientListFilter{Search: in.Search, Limit: clampLimit(in.Limit), Offset: max(in.Offset, 0)})

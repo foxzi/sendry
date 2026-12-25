@@ -31,7 +31,7 @@ type providerZone struct {
 
 	// Plan is what publishing would do with each recommended record;
 	// filled only when the zone is found at a provider the panel
-	// publishes to (dnsPublishProviders).
+	// publishes to (dnsprovider.CanPublish).
 	Plan []dnssync.SyncResult
 }
 
@@ -69,15 +69,6 @@ func (p providerZone) HasChanges() bool {
 // nsLookupFunc matches net.Resolver.LookupNS; tests replace it.
 type nsLookupFunc func(ctx context.Context, name string) ([]*net.NS, error)
 
-var providerDisplayNames = map[string]string{
-	"cloudflare": "Cloudflare",
-	"namedot":    "namedot",
-}
-
-// dnsPublishProviders are the providers the panel may publish records to;
-// with the others it only reports whether the zone is in the account.
-var dnsPublishProviders = map[string]bool{"namedot": true}
-
 // checkDNSHosting looks up NS records and asks every provider for the zone
 // and, where found and publishing is allowed, what publishing the
 // recommended records would change;
@@ -97,10 +88,7 @@ func checkDNSHosting(ctx context.Context, domain string, providers []dnsprovider
 		wg.Add(1)
 		go func(i int, p dnsprovider.Provider) {
 			defer wg.Done()
-			pz := providerZone{Key: p.Name(), Provider: providerDisplayNames[p.Name()]}
-			if pz.Provider == "" {
-				pz.Provider = p.Name()
-			}
+			pz := providerZone{Key: p.Name(), Provider: dnsprovider.DisplayName(p.Name())}
 			zone, err := p.ResolveZone(ctx, domain)
 			switch {
 			case errors.Is(err, dnsprovider.ErrZoneNotFound):
@@ -108,7 +96,7 @@ func checkDNSHosting(ctx context.Context, domain string, providers []dnsprovider
 				pz.Error = err.Error()
 			case zone != nil:
 				pz.Found, pz.Zone = true, zone.Name
-				if dnsPublishProviders[p.Name()] {
+				if dnsprovider.CanPublish(p.Name()) {
 					pz.Plan, _ = (&dnssync.Syncer{Provider: p, Zone: zone}).Plan(ctx, recommended)
 				}
 			}
@@ -144,18 +132,4 @@ func findNS(ctx context.Context, domain string, lookupNS nsLookupFunc) (zone str
 		return name, hosts, ""
 	}
 	return "", nil, "no NS records found"
-}
-
-// findDNSPublishProvider returns the configured provider with the given
-// Name() if the panel may publish records to it.
-func (h *Handlers) findDNSPublishProvider(key string) dnsprovider.Provider {
-	if !dnsPublishProviders[key] {
-		return nil
-	}
-	for _, p := range h.dnsProviders {
-		if p.Name() == key {
-			return p
-		}
-	}
-	return nil
 }
