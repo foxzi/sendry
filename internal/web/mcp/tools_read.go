@@ -30,7 +30,7 @@ func (s *Server) tools() []tool {
 		{name: "get_template", perm: models.MCPPermRead, add: s.addGetTemplate},
 	}
 	for _, group := range [][]tool{
-		s.infraTools(), s.templateTools(), s.sectionTools(), s.recipientTools(), s.campaignTools(), s.sendTestTools(),
+		s.infraTools(), s.infraViewTools(), s.templateTools(), s.sectionTools(), s.recipientTools(), s.campaignTools(), s.sendTestTools(),
 		s.jobTools(), s.launchTools(), s.deleteTools(), s.infraWriteTools(), s.adminReadTools(),
 	} {
 		out = append(out, group...)

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/foxzi/sendry/internal/web/drift"
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/sendry"
 )
@@ -25,16 +26,19 @@ const (
 	serverDomainsTimeout = 3 * time.Second
 )
 
-// Deployment states shown for a domain on a server.
+// Deployment states shown for a domain on a server, see package drift.
 const (
-	stateSynced      = "synced"       // the server has what the panel deployed
-	stateOutdated    = "outdated"     // the panel's settings changed after the deployment
-	stateFailed      = "failed"       // the last deployment failed
-	stateMissing     = "missing"      // the panel deployed it, the server does not have it
-	stateDiffers     = "differs"      // the server has it with other settings
-	stateUnknown     = "unknown"      // the server could not be asked
-	stateNotDeployed = "not_deployed" // the panel never deployed it there
+	stateSynced      = drift.Synced
+	stateOutdated    = drift.Outdated
+	stateFailed      = drift.Failed
+	stateMissing     = drift.Missing
+	stateDiffers     = drift.Differs
+	stateUnknown     = drift.Unknown
+	stateNotDeployed = drift.NotDeployed
 )
+
+// deploymentState is a domain's state on one server.
+type deploymentState = drift.State
 
 type serverDomainsEntry struct {
 	domains   map[string]*sendry.Domain
@@ -132,143 +136,21 @@ func (h *Handlers) fetchServerDomains(ctx context.Context, server string) server
 	return newServerDomainsEntry(resp.Domains, nil)
 }
 
-// domainSettings is the part of a domain's config that the panel deploys,
-// in one shape for both sides of the comparison.
-type domainSettings struct {
-	Mode           string
-	DefaultFrom    string
-	RedirectTo     []string
-	BCCTo          []string
-	DKIM           bool
-	DKIMSelector   string
-	RateHour       int
-	RateDay        int
-	RateRecipients int
-}
-
-// panelDomainSettings mirrors deployDomainToServer: DKIM is sent only when a
-// linked key exists, with that key's selector.
-func (h *Handlers) panelDomainSettings(d *models.Domain) domainSettings {
-	s := domainSettings{
-		Mode:           modeOrDefault(d.Mode),
-		DefaultFrom:    d.DefaultFrom,
-		RedirectTo:     d.RedirectTo,
-		BCCTo:          d.BCCTo,
-		RateHour:       d.RateLimitHour,
-		RateDay:        d.RateLimitDay,
-		RateRecipients: d.RateLimitRecipients,
-	}
-	if d.DKIMEnabled && d.DKIMKeyID != "" {
-		key := d.DKIMKey
-		if key == nil {
-			key, _ = h.dkim.GetByID(d.DKIMKeyID)
-		}
-		if key != nil {
-			s.DKIM = true
-			s.DKIMSelector = key.Selector
-		}
-	}
-	return s
-}
-
-func serverDomainSettings(d *sendry.Domain) domainSettings {
-	s := domainSettings{
-		Mode:        modeOrDefault(d.Mode),
-		DefaultFrom: d.DefaultFrom,
-		RedirectTo:  d.RedirectTo,
-		BCCTo:       d.BCCTo,
-	}
-	if d.DKIM != nil && d.DKIM.Enabled {
-		s.DKIM = true
-		s.DKIMSelector = d.DKIM.Selector
-	}
-	if d.RateLimit != nil {
-		s.RateHour = d.RateLimit.MessagesPerHour
-		s.RateDay = d.RateLimit.MessagesPerDay
-		s.RateRecipients = d.RateLimit.RecipientsPerMessage
-	}
-	return s
-}
-
-func modeOrDefault(mode string) string {
-	if mode == "" {
-		return "production"
-	}
-	return mode
-}
-
-// diffSettings lists the settings that differ, as i18n key suffixes
-// (infra.diff.<name>).
-func diffSettings(want, got domainSettings) []string {
-	var diff []string
-	if want.Mode != got.Mode {
-		diff = append(diff, "mode")
-	}
-	if want.DKIM != got.DKIM || want.DKIMSelector != got.DKIMSelector {
-		diff = append(diff, "dkim")
-	}
-	if want.RateHour != got.RateHour || want.RateDay != got.RateDay || want.RateRecipients != got.RateRecipients {
-		diff = append(diff, "rate_limit")
-	}
-	if want.DefaultFrom != got.DefaultFrom {
-		diff = append(diff, "default_from")
-	}
-	if !slices.Equal(want.RedirectTo, got.RedirectTo) {
-		diff = append(diff, "redirect_to")
-	}
-	if !slices.Equal(want.BCCTo, got.BCCTo) {
-		diff = append(diff, "bcc_to")
-	}
-	return diff
-}
-
-// deploymentState is a domain's state on one server.
-type deploymentState struct {
-	Status    string
-	Diff      []string
-	CheckedAt time.Time
-	Error     string
-}
-
-// NeedsSync reports whether a redeploy would fix the state.
-func (s deploymentState) NeedsSync() bool {
-	return s.Status == stateOutdated || s.Status == stateMissing || s.Status == stateDiffers
-}
-
 // deploymentStates computes the domain's state on every server it was
 // deployed to, keyed by server name.
 func (h *Handlers) deploymentStates(d *models.Domain, snap map[string]serverDomainsEntry) map[string]deploymentState {
 	states := make(map[string]deploymentState, len(d.Deployments))
-	hash := d.ConfigHash()
-	var want *domainSettings
+	key := sync.OnceValue(func() *models.DKIMKey {
+		if d.DKIMKey != nil || d.DKIMKeyID == "" {
+			return d.DKIMKey
+		}
+		k, _ := h.dkim.GetByID(d.DKIMKeyID)
+		return k
+	})
 	for _, dep := range d.Deployments {
 		e, checked := snap[dep.ServerName]
-		st := deploymentState{CheckedAt: e.fetchedAt}
-		switch {
-		case dep.Status == "failed":
-			st.Status = stateFailed
-			st.Error = dep.Error
-		case dep.Status == "outdated" || dep.ConfigHash != hash:
-			st.Status = stateOutdated
-		case !checked || e.err != nil:
-			st.Status = stateUnknown
-			if e.err != nil {
-				st.Error = e.err.Error()
-			}
-		case e.domains[d.Domain] == nil:
-			st.Status = stateMissing
-		default:
-			if want == nil {
-				w := h.panelDomainSettings(d)
-				want = &w
-			}
-			st.Diff = diffSettings(*want, serverDomainSettings(e.domains[d.Domain]))
-			if len(st.Diff) > 0 {
-				st.Status = stateDiffers
-			} else {
-				st.Status = stateSynced
-			}
-		}
+		st := drift.Compare(d, dep, key, drift.Answer{Asked: checked, Domain: e.domains[d.Domain], Err: e.err})
+		st.CheckedAt = e.fetchedAt
 		states[dep.ServerName] = st
 	}
 	return states

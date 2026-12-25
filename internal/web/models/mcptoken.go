@@ -31,6 +31,7 @@ const (
 	MCPPermRecipRemove = "recipients_remove" // remove recipients from lists and unsubscribe them
 	MCPPermDeleteLists = "delete_lists"      // delete recipient lists that the same user created through MCP
 
+	MCPPermInfraView  = "infra_view"  // servers, blacklists, domain cards, DKIM keys (public part), sandbox
 	MCPPermInfra      = "infra"       // MTA queue and dead letter queue
 	MCPPermInfraWrite = "infra_write" // retry or delete one message of the MTA queue or DLQ, never purge
 
@@ -117,6 +118,7 @@ var MCPPermissions = []MCPPermissionDef{
 	{Key: MCPPermRecipRemove, Section: MCPSectionAudience, MinRole: RoleUser},
 	{Key: MCPPermDeleteLists, Section: MCPSectionAudience, MinRole: RoleUser},
 
+	{Key: MCPPermInfraView, Section: MCPSectionServers, MinRole: RoleUser},
 	{Key: MCPPermInfra, Section: MCPSectionServers, MinRole: RoleUser},
 	{Key: MCPPermInfraWrite, Section: MCPSectionServers, MinRole: RoleUser},
 

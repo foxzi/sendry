@@ -13,6 +13,7 @@ import (
 
 	"github.com/foxzi/sendry/internal/web/audit"
 	"github.com/foxzi/sendry/internal/web/dnssync"
+	"github.com/foxzi/sendry/internal/web/drift"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/sendry"
@@ -1104,7 +1105,7 @@ func (h *Handlers) sendDomainToServer(r *http.Request, domain *models.Domain, se
 func domainFromServer(sd *sendry.Domain) *models.Domain {
 	d := &models.Domain{
 		Domain:      sd.Domain,
-		Mode:        modeOrDefault(sd.Mode),
+		Mode:        drift.ModeOrDefault(sd.Mode),
 		DefaultFrom: sd.DefaultFrom,
 		RedirectTo:  sd.RedirectTo,
 		BCCTo:       sd.BCCTo,
