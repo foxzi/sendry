@@ -36,8 +36,8 @@ const (
 
 func (s *Server) sendTestTools() []tool {
 	return []tool{
-		{name: "send_test_email", perm: models.MCPPermSendTest, add: s.addSendTestEmail},
-		{name: "launch_pilot", perm: models.MCPPermSendTest, add: s.addLaunchPilot},
+		{name: "send_test_email", perm: models.MCPPermTestEmail, add: s.addSendTestEmail},
+		{name: "launch_pilot", perm: models.MCPPermPilot, add: s.addLaunchPilot},
 	}
 }
 

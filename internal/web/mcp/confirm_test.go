@@ -130,7 +130,7 @@ func TestUpdateTemplateOfScheduledPanelLaunch(t *testing.T) {
 }
 
 func TestSendTestEmailHidesSecretVariables(t *testing.T) {
-	d, cs, mta := sendTestSetup(t, nil, models.MCPPermSendTest, models.MCPPermSendTestAny)
+	d, cs, mta := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot, models.MCPPermSendTestAny)
 	for k, v := range map[string]string{"api_token": "hunter2", "company": "Acme", "plain": "sk_live_hunter3"} {
 		if _, err := d.Exec(`INSERT INTO global_variables (key, value) VALUES (?, ?)`, k, v); err != nil {
 			t.Fatal(err)

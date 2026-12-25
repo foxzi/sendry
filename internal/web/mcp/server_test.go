@@ -217,7 +217,7 @@ func TestToolNamesFollowPermissions(t *testing.T) {
 
 func TestToolNamesRecipientsGroup(t *testing.T) {
 	s := &Server{}
-	want := []string{"create_recipient_list", "add_recipients", "import_recipients_csv"}
+	want := []string{"create_recipient_list", "add_recipients", "import_recipients_csv", "update_recipient_list", "update_recipient"}
 	got := s.ToolNames([]string{models.MCPPermRecip})
 	slices.Sort(want)
 	slices.Sort(got)

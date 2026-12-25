@@ -42,14 +42,14 @@ func TestToolNamesJobsGroup(t *testing.T) {
 		t.Errorf("jobs: %v", got)
 	}
 	for _, n := range want {
-		if slices.Contains(s.ToolNames([]string{models.MCPPermRead, models.MCPPermCampaigns, models.MCPPermSendTest, models.MCPPermPII}), n) {
+		if slices.Contains(s.ToolNames([]string{models.MCPPermRead, models.MCPPermCampaigns, models.MCPPermTestEmail, models.MCPPermPilot, models.MCPPermPII}), n) {
 			t.Errorf("%s exposed without jobs", n)
 		}
 	}
 }
 
 func TestJobToolsNeedPermission(t *testing.T) {
-	_, cs, _ := sendTestSetup(t, nil, models.MCPPermSendTest, models.MCPPermCampaigns)
+	_, cs, _ := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot, models.MCPPermCampaigns)
 	names := listToolNames(t, cs)
 	for _, n := range []string{"pause_job", "cancel_job"} {
 		if slices.Contains(names, n) {
@@ -178,7 +178,7 @@ func TestCancelAnyJob(t *testing.T) {
 }
 
 func TestCancelPilotLaunchedThroughMCP(t *testing.T) {
-	d, cs, _ := sendTestSetup(t, nil, models.MCPPermSendTest, models.MCPPermJobs)
+	d, cs, _ := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot, models.MCPPermJobs)
 	c, _ := testCampaign(t, d, "One")
 	list := pilotList(t, d, "active", "active")
 	var launched launchPilotOut

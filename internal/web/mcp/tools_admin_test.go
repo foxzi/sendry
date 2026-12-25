@@ -12,30 +12,30 @@ import (
 )
 
 func TestAdminReadDefinition(t *testing.T) {
-	def, ok := models.MCPPermissionDefByKey(models.MCPPermAdminRead)
-	if !ok || def.MinRole != models.RoleAdmin || def.Always {
-		t.Errorf("admin_read: %+v", def)
+	s := &Server{}
+	for key, tool := range map[string]string{models.MCPPermAudit: "list_audit_log", models.MCPPermVariables: "list_global_variables"} {
+		def, ok := models.MCPPermissionDefByKey(key)
+		if !ok || def.MinRole != models.RoleAdmin || def.Always {
+			t.Errorf("%s: %+v", key, def)
+		}
+		if models.MCPPermissionAllowedForRole(key, models.RoleUser) || !models.MCPPermissionAllowedForRole(key, models.RoleAdmin) {
+			t.Errorf("%s: role gate wrong", key)
+		}
+		if got := s.ToolNames([]string{key}); !slices.Equal(got, []string{tool}) {
+			t.Errorf("%s tools: %v", key, got)
+		}
 	}
-	for _, key := range []string{models.MCPPermDelete, models.MCPPermInfraWrite} {
+	for _, key := range []string{models.MCPPermDeleteTemplates, models.MCPPermDeleteLists, models.MCPPermDeleteCampaigns, models.MCPPermInfraWrite} {
 		if d, _ := models.MCPPermissionDefByKey(key); d.MinRole != models.RoleUser {
 			t.Errorf("%s: %+v", key, d)
 		}
-	}
-	if models.MCPPermissionAllowedForRole(models.MCPPermAdminRead, models.RoleUser) || !models.MCPPermissionAllowedForRole(models.MCPPermAdminRead, models.RoleAdmin) {
-		t.Error("role gate wrong")
-	}
-	s := &Server{}
-	got := s.ToolNames([]string{models.MCPPermAdminRead})
-	slices.Sort(got)
-	if want := []string{"list_audit_log", "list_global_variables"}; !slices.Equal(got, want) {
-		t.Errorf("tools: %v", got)
 	}
 }
 
 func TestAdminReadToolsFollowTheRoleOnEveryRequest(t *testing.T) {
 	d, srv := setup(t)
 	addUser(t, d, "adm", "admin")
-	cs := sessionFor(t, d, srv.URL, "adm", models.MCPPermAdminRead)
+	cs := sessionFor(t, d, srv.URL, "adm", models.MCPPermAudit, models.MCPPermVariables)
 	if names := listToolNames(t, cs); !slices.Contains(names, "list_audit_log") || !slices.Contains(names, "list_global_variables") {
 		t.Fatalf("admin: %v", names)
 	}
@@ -66,7 +66,7 @@ func TestAdminReadToolsFollowTheRoleOnEveryRequest(t *testing.T) {
 func TestAdminReadNotForUserRole(t *testing.T) {
 	d, srv := setup(t)
 	// a token can hold the key (stored), but a user gets no tool
-	cs := connect(t, srv.URL, issue(t, d, models.MCPPermAdminRead).Token)
+	cs := connect(t, srv.URL, issue(t, d, models.MCPPermAudit, models.MCPPermVariables).Token)
 	for _, n := range listToolNames(t, cs) {
 		if n == "list_audit_log" || n == "list_global_variables" {
 			t.Errorf("%s offered to a user", n)
@@ -96,8 +96,8 @@ func TestListAuditLogFiltersPagesAndMasks(t *testing.T) {
 	if _, err := d.Exec(`UPDATE audit_log SET created_at = '2020-01-01 10:00:00' WHERE entity_id = 't2'`); err != nil {
 		t.Fatal(err)
 	}
-	plain := sessionFor(t, d, srv.URL, "adm", models.MCPPermAdminRead)
-	full := sessionFor(t, d, srv.URL, "adm", models.MCPPermAdminRead, models.MCPPermPII)
+	plain := sessionFor(t, d, srv.URL, "adm", models.MCPPermAudit, models.MCPPermVariables)
+	full := sessionFor(t, d, srv.URL, "adm", models.MCPPermAudit, models.MCPPermVariables, models.MCPPermPII)
 
 	var out listAuditOut
 	decode(t, call(t, plain, "list_audit_log", nil), &out)
@@ -167,7 +167,7 @@ func TestListAuditLogCapsLimitAndDetails(t *testing.T) {
 	for i := 0; i < 130; i++ {
 		seedAudit(t, settings, models.AuditLogEntry{UserID: "u1", Action: "update", EntityType: "template", EntityID: "t", Details: big})
 	}
-	cs := sessionFor(t, d, srv.URL, "adm", models.MCPPermAdminRead)
+	cs := sessionFor(t, d, srv.URL, "adm", models.MCPPermAudit, models.MCPPermVariables)
 	var out listAuditOut
 	decode(t, call(t, cs, "list_audit_log", map[string]any{"limit": 100000}), &out)
 	if len(out.Entries) != 100 || !out.HasMore || out.Total != 130 {
@@ -195,8 +195,8 @@ func TestListGlobalVariables(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	plain := sessionFor(t, d, srv.URL, "adm", models.MCPPermAdminRead)
-	full := sessionFor(t, d, srv.URL, "adm", models.MCPPermAdminRead, models.MCPPermPII)
+	plain := sessionFor(t, d, srv.URL, "adm", models.MCPPermAudit, models.MCPPermVariables)
+	full := sessionFor(t, d, srv.URL, "adm", models.MCPPermAudit, models.MCPPermVariables, models.MCPPermPII)
 	raw := call(t, plain, "list_global_variables", nil)
 	for _, leak := range []string{"hunter2", "sk_live", "help@acme.com", "\\n"} {
 		if strings.Contains(raw, leak) {

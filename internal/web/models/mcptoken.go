@@ -12,28 +12,68 @@ const MCPTokenPrefix = "smcp_"
 
 // MCP permission groups. A token holds a set of them; the keys are stored as strings.
 const (
-	MCPPermRead      = "read"       // view stats, domains, templates, list counters, campaigns
-	MCPPermInfra     = "infra"      // MTA queue and dead letter queue
-	MCPPermTemplates = "templates"  // edit templates
-	MCPPermRecip     = "recipients" // lists, recipients, CSV import
-	MCPPermCampaigns = "campaigns"  // create and edit campaigns, no sending
-	MCPPermSendTest  = "send_test"  // test email and pilot launch
-	// test email to any address, not only the owner and panel users; implies send_test
-	MCPPermSendTestAny = "send_test_any"
-	MCPPermJobs        = "jobs"        // pause or cancel any send
-	MCPPermLaunch      = "launch"      // full launches, resume, retry, A/B winner: real sends to whole lists
-	MCPPermDelete      = "delete"      // delete templates, lists and campaigns that the same user created through MCP
-	MCPPermInfraWrite  = "infra_write" // retry or delete one message of the MTA queue or DLQ, never purge
-	MCPPermAdminRead   = "admin_read"  // audit log and global variables, read only (admins)
-	MCPPermPII         = "pii"         // see recipient addresses, not only counters
+	MCPPermRead = "read" // view stats, domains, templates, list counters, campaigns
+
+	MCPPermCampaigns       = "campaigns"        // create and edit campaigns, no sending
+	MCPPermPilot           = "pilot"            // pilot launch: a real send to at most 10 recipients
+	MCPPermJobs            = "jobs"             // pause or cancel any send
+	MCPPermLaunch          = "launch"           // full launches, resume, retry, A/B winner: real sends to whole lists
+	MCPPermDeleteCampaigns = "delete_campaigns" // delete campaigns that the same user created through MCP
+
+	MCPPermTemplates = "templates"  // edit templates and library blocks
+	MCPPermTestEmail = "test_email" // test email of a template
+	// test email to any address, not only the owner and panel users; implies test_email
+	MCPPermSendTestAny     = "send_test_any"
+	MCPPermDeleteTemplates = "delete_templates" // delete templates that the same user created through MCP
+
+	MCPPermPII         = "pii"               // see recipient addresses, not only counters
+	MCPPermRecip       = "recipients"        // create and rename lists, add and edit recipients, CSV import
+	MCPPermRecipRemove = "recipients_remove" // remove recipients from lists and unsubscribe them
+	MCPPermDeleteLists = "delete_lists"      // delete recipient lists that the same user created through MCP
+
+	MCPPermInfra      = "infra"       // MTA queue and dead letter queue
+	MCPPermInfraWrite = "infra_write" // retry or delete one message of the MTA queue or DLQ, never purge
+
+	MCPPermAudit     = "audit_log"        // audit log, read only (admins)
+	MCPPermVariables = "global_variables" // global variables, read only (admins)
 )
 
-// Sections the permission groups are shown in on the token form.
+// legacyMCPPermissions maps the groups that were split to the groups that now
+// cover the same tools. Tokens issued before the split keep the old keys in the
+// database and are expanded when read; new tokens cannot be given an old key.
+var legacyMCPPermissions = map[string][]string{
+	"send_test":  {MCPPermPilot, MCPPermTestEmail},
+	"delete":     {MCPPermDeleteCampaigns, MCPPermDeleteTemplates, MCPPermDeleteLists},
+	"admin_read": {MCPPermAudit, MCPPermVariables},
+}
+
+// ExpandMCPPermissions replaces the old keys of a stored token with the
+// current ones, without duplicates. Other keys are kept as they are.
+func ExpandMCPPermissions(stored []string) []string {
+	out := make([]string, 0, len(stored))
+	for _, p := range stored {
+		keys, old := legacyMCPPermissions[p]
+		if !old {
+			keys = []string{p}
+		}
+		for _, k := range keys {
+			if !slices.Contains(out, k) {
+				out = append(out, k)
+			}
+		}
+	}
+	return out
+}
+
+// Sections the permission groups are shown in on the token form. They follow
+// the sections of the panel menu.
 const (
-	MCPSectionData    = "data"
-	MCPSectionContent = "content"
-	MCPSectionSending = "sending"
-	MCPSectionServers = "servers"
+	MCPSectionGeneral   = "general"
+	MCPSectionCampaigns = "campaigns"
+	MCPSectionTemplates = "templates"
+	MCPSectionAudience  = "audience"
+	MCPSectionServers   = "servers"
+	MCPSectionAdmin     = "admin"
 )
 
 // MCPPermissionDef describes one permission group.
@@ -53,24 +93,35 @@ type MCPPermissionDef struct {
 // tracking settings, global variables and the test-email page behind
 // AdminOnly; everything these groups cover (templates, audience, campaigns,
 // test sends, runs, recipient addresses, deletes, queue actions) is open to
-// the "user" role, so those groups are available to both roles. admin_read
-// covers the audit log and global variables, which are admin-only sections,
-// so it needs the admin role. Raise MinRole to RoleAdmin here when a group
-// starts covering an admin-only section. Order is display order.
+// the "user" role, so those groups are available to both roles. audit_log
+// and global_variables cover admin-only sections, so they need the admin
+// role. Raise MinRole to RoleAdmin here when a group starts covering an
+// admin-only section. Order is display order: by section, and inside a
+// section from the harmless to the dangerous.
 var MCPPermissions = []MCPPermissionDef{
-	{Key: MCPPermRead, Section: MCPSectionData, MinRole: RoleUser, Always: true},
+	{Key: MCPPermRead, Section: MCPSectionGeneral, MinRole: RoleUser, Always: true},
+
+	{Key: MCPPermCampaigns, Section: MCPSectionCampaigns, MinRole: RoleUser},
+	{Key: MCPPermPilot, Section: MCPSectionCampaigns, MinRole: RoleUser},
+	{Key: MCPPermJobs, Section: MCPSectionCampaigns, MinRole: RoleUser},
+	{Key: MCPPermLaunch, Section: MCPSectionCampaigns, MinRole: RoleUser},
+	{Key: MCPPermDeleteCampaigns, Section: MCPSectionCampaigns, MinRole: RoleUser},
+
+	{Key: MCPPermTemplates, Section: MCPSectionTemplates, MinRole: RoleUser},
+	{Key: MCPPermTestEmail, Section: MCPSectionTemplates, MinRole: RoleUser},
+	{Key: MCPPermSendTestAny, Section: MCPSectionTemplates, MinRole: RoleUser},
+	{Key: MCPPermDeleteTemplates, Section: MCPSectionTemplates, MinRole: RoleUser},
+
+	{Key: MCPPermPII, Section: MCPSectionAudience, MinRole: RoleUser},
+	{Key: MCPPermRecip, Section: MCPSectionAudience, MinRole: RoleUser},
+	{Key: MCPPermRecipRemove, Section: MCPSectionAudience, MinRole: RoleUser},
+	{Key: MCPPermDeleteLists, Section: MCPSectionAudience, MinRole: RoleUser},
+
 	{Key: MCPPermInfra, Section: MCPSectionServers, MinRole: RoleUser},
-	{Key: MCPPermTemplates, Section: MCPSectionContent, MinRole: RoleUser},
-	{Key: MCPPermRecip, Section: MCPSectionContent, MinRole: RoleUser},
-	{Key: MCPPermCampaigns, Section: MCPSectionContent, MinRole: RoleUser},
-	{Key: MCPPermSendTest, Section: MCPSectionSending, MinRole: RoleUser},
-	{Key: MCPPermSendTestAny, Section: MCPSectionSending, MinRole: RoleUser},
-	{Key: MCPPermJobs, Section: MCPSectionSending, MinRole: RoleUser},
-	{Key: MCPPermLaunch, Section: MCPSectionSending, MinRole: RoleUser},
-	{Key: MCPPermDelete, Section: MCPSectionContent, MinRole: RoleUser},
 	{Key: MCPPermInfraWrite, Section: MCPSectionServers, MinRole: RoleUser},
-	{Key: MCPPermAdminRead, Section: MCPSectionData, MinRole: RoleAdmin},
-	{Key: MCPPermPII, Section: MCPSectionData, MinRole: RoleUser},
+
+	{Key: MCPPermAudit, Section: MCPSectionAdmin, MinRole: RoleAdmin},
+	{Key: MCPPermVariables, Section: MCPSectionAdmin, MinRole: RoleAdmin},
 }
 
 func roleRank(r UserRole) int {
@@ -120,7 +171,7 @@ type MCPPermissionSection struct {
 // sections of the token form; empty sections are left out.
 func MCPPermissionSectionsForRole(role UserRole) []MCPPermissionSection {
 	var out []MCPPermissionSection
-	for _, key := range []string{MCPSectionData, MCPSectionContent, MCPSectionSending, MCPSectionServers} {
+	for _, key := range []string{MCPSectionGeneral, MCPSectionCampaigns, MCPSectionTemplates, MCPSectionAudience, MCPSectionServers, MCPSectionAdmin} {
 		sec := MCPPermissionSection{Key: key}
 		for _, d := range MCPPermissionsForRole(role) {
 			if d.Section == key {
@@ -135,7 +186,7 @@ func MCPPermissionSectionsForRole(role UserRole) []MCPPermissionSection {
 }
 
 // NormalizeMCPPermissions validates keys, adds the always-on groups and
-// send_test when send_test_any is given (the tool belongs to it), drops
+// test_email when send_test_any is given (the tool belongs to it), drops
 // duplicates and returns the keys in display order. It does not look at roles.
 func NormalizeMCPPermissions(perms []string) ([]string, error) {
 	for _, p := range perms {
@@ -145,7 +196,7 @@ func NormalizeMCPPermissions(perms []string) ([]string, error) {
 	}
 	out := make([]string, 0, len(MCPPermissions))
 	for _, d := range MCPPermissions {
-		implied := d.Key == MCPPermSendTest && slices.Contains(perms, MCPPermSendTestAny)
+		implied := d.Key == MCPPermTestEmail && slices.Contains(perms, MCPPermSendTestAny)
 		if d.Always || implied || slices.Contains(perms, d.Key) {
 			out = append(out, d.Key)
 		}

@@ -306,3 +306,40 @@ func TestMCPToken_DeletedUserTokensStop(t *testing.T) {
 		t.Errorf("tokens left after user delete: %d", n)
 	}
 }
+
+// A token issued before the groups were split keeps exactly the rights it had.
+func TestMCPToken_OldPermissionKeys(t *testing.T) {
+	db := setupTestDB(t)
+	addMCPTestUser(t, db, "u1", "admin")
+	repo := NewMCPTokenRepository(db)
+	res := newMCPToken(t, repo, "u1", nil, time.Hour)
+	for stored, want := range map[string][]string{
+		`["read","templates","send_test"]`:     {"read", "pilot", "templates", "test_email"},
+		`["read","send_test","send_test_any"]`: {"read", "pilot", "test_email", "send_test_any"},
+		`["read","delete"]`:                    {"read", "delete_campaigns", "delete_templates", "delete_lists"},
+		`["read","admin_read"]`:                {"read", "audit_log", "global_variables"},
+		`["read","test_email"]`:                {"read", "test_email"},
+	} {
+		if _, err := db.Exec(`UPDATE mcp_tokens SET permissions = ? WHERE id = ?`, stored, res.ID); err != nil {
+			t.Fatal(err)
+		}
+		auth, err := repo.Authenticate(res.Token)
+		if err != nil || !slices.Equal(auth.Permissions, want) {
+			t.Errorf("%s: %v %v", stored, auth, err)
+		}
+		all, err := repo.ListAll("", false)
+		if err != nil || len(all) != 1 || len(all[0].Permissions) != len(want) {
+			t.Errorf("%s: admin list %v %v", stored, all, err)
+		}
+	}
+	// the role still narrows them
+	if _, err := db.Exec(`UPDATE mcp_tokens SET permissions = '["read","admin_read"]'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE users SET role = 'user' WHERE id = 'u1'`); err != nil {
+		t.Fatal(err)
+	}
+	if auth, err := repo.Authenticate(res.Token); err != nil || !slices.Equal(auth.Permissions, []string{"read"}) {
+		t.Errorf("as user: %v %v", auth, err)
+	}
+}

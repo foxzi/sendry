@@ -136,24 +136,26 @@ func testSends(t *testing.T, d *sql.DB) []models.SendWithDetails {
 	return rows
 }
 
-func TestToolNamesSendTestGroup(t *testing.T) {
+func TestToolNamesTestAndPilotGroups(t *testing.T) {
 	s := &Server{}
-	want := []string{"send_test_email", "launch_pilot"}
-	got := s.ToolNames([]string{models.MCPPermSendTest})
-	slices.Sort(want)
-	slices.Sort(got)
-	if !slices.Equal(got, want) {
-		t.Errorf("send_test: %v", got)
-	}
-	for _, n := range want {
-		if slices.Contains(s.ToolNames([]string{models.MCPPermRead, models.MCPPermCampaigns, models.MCPPermJobs, models.MCPPermPII}), n) {
-			t.Errorf("%s exposed without send_test", n)
+	for key, tool := range map[string]string{models.MCPPermTestEmail: "send_test_email", models.MCPPermPilot: "launch_pilot"} {
+		if got := s.ToolNames([]string{key}); !slices.Equal(got, []string{tool}) {
+			t.Errorf("%s: %v", key, got)
+		}
+		var others []string
+		for _, d := range models.MCPPermissions {
+			if d.Key != key {
+				others = append(others, d.Key)
+			}
+		}
+		if slices.Contains(s.ToolNames(others), tool) {
+			t.Errorf("%s exposed without %s", tool, key)
 		}
 	}
 }
 
 func TestSendTestEmailToOwnerByDefault(t *testing.T) {
-	d, cs, mta := sendTestSetup(t, func(s *Server) { s.WithPublicURL("https://panel.example.com") }, models.MCPPermSendTest)
+	d, cs, mta := sendTestSetup(t, func(s *Server) { s.WithPublicURL("https://panel.example.com") }, models.MCPPermTestEmail, models.MCPPermPilot)
 	tpl := testTemplate(t, d, "Promo")
 
 	var out sendTestOut
@@ -199,7 +201,7 @@ func TestSendTestEmailToOwnerByDefault(t *testing.T) {
 
 // The template by name, its own subject replaced, sample values for the rest.
 func TestSendTestEmailByNameWithSubject(t *testing.T) {
-	d, cs, mta := sendTestSetup(t, nil, models.MCPPermSendTest)
+	d, cs, mta := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot)
 	testTemplate(t, d, "Promo")
 	call(t, cs, "send_test_email", map[string]any{"template_name": "Promo", "from": "news@example.com", "subject": "Look: {{Promo}}", "variables": map[string]any{"Promo": "X"}})
 	call(t, cs, "send_test_email", map[string]any{"template_name": "Promo", "from": "news@example.com"})
@@ -210,7 +212,7 @@ func TestSendTestEmailByNameWithSubject(t *testing.T) {
 }
 
 func TestSendTestEmailServer(t *testing.T) {
-	d, cs, mta := sendTestSetup(t, nil, models.MCPPermSendTest)
+	d, cs, mta := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot)
 	tpl := testTemplate(t, d, "Promo")
 	server := func(extra map[string]any) string {
 		var out sendTestOut
@@ -244,7 +246,7 @@ func TestSendTestEmailServer(t *testing.T) {
 }
 
 func TestSendTestEmailRecipientRestriction(t *testing.T) {
-	d, cs, mta := sendTestSetup(t, nil, models.MCPPermSendTest)
+	d, cs, mta := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot)
 	tpl := testTemplate(t, d, "Promo")
 	send := func(to ...string) string {
 		return callErr(t, cs, "send_test_email", testArgs(tpl, map[string]any{"to": to}))
@@ -270,7 +272,7 @@ func TestSendTestEmailRecipientRestriction(t *testing.T) {
 }
 
 func TestSendTestEmailPanelUsersNeedAddressesRight(t *testing.T) {
-	d, cs, mta := sendTestSetup(t, nil, models.MCPPermSendTest, models.MCPPermPII)
+	d, cs, mta := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot, models.MCPPermPII)
 	tpl := testTemplate(t, d, "Promo")
 	var out sendTestOut
 	decode(t, call(t, cs, "send_test_email", testArgs(tpl, map[string]any{"to": []string{"u1@example.com", "colleague@example.com"}})), &out)
@@ -301,7 +303,7 @@ func TestSendTestEmailAnyAddress(t *testing.T) {
 }
 
 func TestSendTestEmailRefusals(t *testing.T) {
-	d, cs, mta := sendTestSetup(t, nil, models.MCPPermSendTest)
+	d, cs, mta := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot)
 	tpl := testTemplate(t, d, "Promo")
 	for name, c := range map[string]struct {
 		args map[string]any
@@ -331,7 +333,7 @@ func TestSendTestEmailRefusals(t *testing.T) {
 
 func TestSendTestEmailNoMTA(t *testing.T) {
 	d, srv := setup(t)
-	cs := connect(t, srv.URL, issue(t, d, models.MCPPermSendTest).Token)
+	cs := connect(t, srv.URL, issue(t, d, models.MCPPermTestEmail, models.MCPPermPilot).Token)
 	c, ids := testCampaign(t, d, "Hi")
 	if msg := callErr(t, cs, "send_test_email", testArgs(ids[0], nil)); !strings.Contains(msg, "no MTA server") {
 		t.Errorf("no MTA: %s", msg)
@@ -342,7 +344,7 @@ func TestSendTestEmailNoMTA(t *testing.T) {
 }
 
 func TestSendTestEmailMTAFailureIsRecordedAndHidden(t *testing.T) {
-	d, cs, mta := sendTestSetup(t, nil, models.MCPPermSendTest)
+	d, cs, mta := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot)
 	tpl := testTemplate(t, d, "Promo")
 	mta.fail = true
 	var out sendTestOut
@@ -431,7 +433,7 @@ func pilotListID(t *testing.T, d *sql.DB, list string, statuses ...string) strin
 }
 
 func TestLaunchPilotMirrorsPanelPilot(t *testing.T) {
-	d, cs, mta := sendTestSetup(t, nil, models.MCPPermSendTest)
+	d, cs, mta := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot)
 	c, _ := testCampaign(t, d, "One", "Two")
 	list := pilotList(t, d, "active", "active", "active", "unsubscribed", "active", "bounced")
 
@@ -493,7 +495,7 @@ func TestLaunchPilotMirrorsPanelPilot(t *testing.T) {
 }
 
 func TestLaunchPilotLimitsAndDefaults(t *testing.T) {
-	d, cs, _ := sendTestSetup(t, nil, models.MCPPermSendTest)
+	d, cs, _ := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot)
 	c, _ := testCampaign(t, d, "One")
 	statuses := make([]string, 30)
 	for i := range statuses {
@@ -517,7 +519,7 @@ func TestLaunchPilotLimitsAndDefaults(t *testing.T) {
 }
 
 func TestLaunchPilotRefusals(t *testing.T) {
-	d, cs, _ := sendTestSetup(t, nil, models.MCPPermSendTest)
+	d, cs, _ := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot)
 	c, _ := testCampaign(t, d, "One")
 	list := pilotList(t, d, "active")
 	empty := &models.Campaign{Name: "Empty", FromEmail: "news@example.com"}
@@ -594,8 +596,8 @@ func pilotCount(t *testing.T, d *sql.DB) int {
 }
 
 func TestLaunchPilotQuotaIsPerUserAcrossTokensAndSurvivesRestart(t *testing.T) {
-	d, cs1, mta := sendTestSetup(t, nil, models.MCPPermSendTest)
-	cs2 := connect(t, serverURL(t, d, mta), issue(t, d, models.MCPPermSendTest).Token)
+	d, cs1, mta := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot)
+	cs2 := connect(t, serverURL(t, d, mta), issue(t, d, models.MCPPermTestEmail, models.MCPPermPilot).Token)
 	sessions := []*sdk.ClientSession{cs1, cs2, cs1}
 	for i, cs := range sessions {
 		cid, lid := pilotTarget(t, d, i)
@@ -611,7 +613,7 @@ func TestLaunchPilotQuotaIsPerUserAcrossTokensAndSurvivesRestart(t *testing.T) {
 		t.Errorf("jobs: %d", pilotCount(t, d))
 	}
 	// a restart (a new Server) and a brand-new token change nothing: the count is in the database
-	cs3 := connect(t, serverURL(t, d, mta), issue(t, d, models.MCPPermSendTest).Token)
+	cs3 := connect(t, serverURL(t, d, mta), issue(t, d, models.MCPPermTestEmail, models.MCPPermPilot).Token)
 	if msg := callErr(t, cs3, "launch_pilot", map[string]any{"campaign_id": cid, "list_id": lid}); !strings.Contains(msg, "pilot limit reached") {
 		t.Errorf("after restart: %s", msg)
 	}
@@ -619,7 +621,7 @@ func TestLaunchPilotQuotaIsPerUserAcrossTokensAndSurvivesRestart(t *testing.T) {
 	if _, err := d.Exec(`INSERT INTO users (id, email, name, role, password_hash) VALUES ('u3', 'u3@example.com', '', 'user', 'x')`); err != nil {
 		t.Fatal(err)
 	}
-	res, err := repository.NewMCPTokenRepository(d).Create(repository.MCPTokenCreateOptions{UserID: "u3", Name: "t3", Permissions: []string{models.MCPPermSendTest}})
+	res, err := repository.NewMCPTokenRepository(d).Create(repository.MCPTokenCreateOptions{UserID: "u3", Name: "t3", Permissions: []string{models.MCPPermTestEmail, models.MCPPermPilot}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -637,7 +639,7 @@ func serverURL(t *testing.T, d *sql.DB, mta *recordingMTA) string {
 }
 
 func TestRefusedPilotsSpendNoQuota(t *testing.T) {
-	d, cs, _ := sendTestSetup(t, nil, models.MCPPermSendTest)
+	d, cs, _ := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot)
 	cid, lid := pilotTarget(t, d, 0)
 	for i := 0; i < 2*PilotsPerHour; i++ {
 		callErr(t, cs, "launch_pilot", map[string]any{"campaign_id": cid, "list_id": "nope"})
@@ -653,7 +655,7 @@ func TestRefusedPilotsSpendNoQuota(t *testing.T) {
 }
 
 func TestLaunchPilotOneAtATimeUnderConcurrency(t *testing.T) {
-	d, cs, _ := sendTestSetup(t, nil, models.MCPPermSendTest)
+	d, cs, _ := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot)
 	c, _ := testCampaign(t, d, "Subject")
 	const n = 6
 	var wg sync.WaitGroup
@@ -679,7 +681,7 @@ func TestLaunchPilotOneAtATimeUnderConcurrency(t *testing.T) {
 }
 
 func TestLaunchPilotRefusesListsTouchedThroughMCP(t *testing.T) {
-	d, cs, _ := sendTestSetup(t, nil, models.MCPPermSendTest, models.MCPPermRecip)
+	d, cs, _ := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot, models.MCPPermRecip)
 	c, _ := testCampaign(t, d, "Subject")
 	var created createListOut
 	decode(t, call(t, cs, "create_recipient_list", map[string]any{"name": "mine"}), &created)
@@ -700,7 +702,7 @@ func TestLaunchPilotRefusesListsTouchedThroughMCP(t *testing.T) {
 }
 
 func TestLaunchPilotListRestsAfterAnyPilot(t *testing.T) {
-	d, cs, _ := sendTestSetup(t, nil, models.MCPPermSendTest)
+	d, cs, _ := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot)
 	c, _ := testCampaign(t, d, "Subject")
 	list := pilotList(t, d, "active")
 	// a pilot started from the panel 10 minutes ago
@@ -724,7 +726,7 @@ func TestLaunchPilotListRestsAfterAnyPilot(t *testing.T) {
 }
 
 func TestLaunchPilotListSmallerThanLimit(t *testing.T) {
-	d, cs, _ := sendTestSetup(t, nil, models.MCPPermSendTest)
+	d, cs, _ := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot)
 	c, _ := testCampaign(t, d, "Subject")
 	list := pilotList(t, d, "active", "bounced", "active")
 	var out launchPilotOut
@@ -740,7 +742,7 @@ func TestLaunchPilotListSmallerThanLimit(t *testing.T) {
 
 func TestSendTestEmailInvalidOwnerAddress(t *testing.T) {
 	var srv *Server
-	d, cs, mta := sendTestSetup(t, func(s *Server) { srv = s; s.testQuota = newQuota(1, time.Hour) }, models.MCPPermSendTest)
+	d, cs, mta := sendTestSetup(t, func(s *Server) { srv = s; s.testQuota = newQuota(1, time.Hour) }, models.MCPPermTestEmail, models.MCPPermPilot)
 	tpl := testTemplate(t, d, "Promo")
 	if _, err := d.Exec(`UPDATE users SET email = 'not-an-address' WHERE id = 'u1'`); err != nil {
 		t.Fatal(err)
@@ -766,8 +768,8 @@ func TestSendTestQuotaSharedByTokensAndNotSpentByRefusals(t *testing.T) {
 	if err := repository.NewDomainRepository(d).Create(&models.Domain{Domain: "example.com", Mode: "production"}); err != nil {
 		t.Fatal(err)
 	}
-	cs1 := connect(t, srv.URL, issue(t, d, models.MCPPermSendTest).Token)
-	cs2 := connect(t, srv.URL, issue(t, d, models.MCPPermSendTest).Token) // same user u1
+	cs1 := connect(t, srv.URL, issue(t, d, models.MCPPermTestEmail, models.MCPPermPilot).Token)
+	cs2 := connect(t, srv.URL, issue(t, d, models.MCPPermTestEmail, models.MCPPermPilot).Token) // same user u1
 	tpl := testTemplate(t, d, "Promo")
 	for i := 0; i < 5; i++ {
 		callErr(t, cs1, "send_test_email", testArgs(tpl, map[string]any{"to": []string{"victim@gmail.com"}}))
@@ -786,7 +788,7 @@ func TestSendTestQuotaSharedByTokensAndNotSpentByRefusals(t *testing.T) {
 }
 
 func TestSendTestEmailMixedCaseUserEmail(t *testing.T) {
-	d, cs, mta := sendTestSetup(t, nil, models.MCPPermSendTest, models.MCPPermPII)
+	d, cs, mta := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot, models.MCPPermPII)
 	tpl := testTemplate(t, d, "Promo")
 	var out sendTestOut
 	decode(t, call(t, cs, "send_test_email", testArgs(tpl, map[string]any{"to": []string{"COLLEAGUE@example.COM"}})), &out)

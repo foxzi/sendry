@@ -394,7 +394,7 @@ func TestListRecipientListsPilotAllowedAndNoReviewTool(t *testing.T) {
 	}
 
 	// a review is a person's act in the panel: no tool does it
-	all := []string{models.MCPPermRead, models.MCPPermPII, models.MCPPermInfra, models.MCPPermTemplates, models.MCPPermRecip, models.MCPPermSendTest}
+	all := []string{models.MCPPermRead, models.MCPPermPII, models.MCPPermInfra, models.MCPPermTemplates, models.MCPPermRecip, models.MCPPermTestEmail, models.MCPPermPilot}
 	for _, name := range (&Server{}).ToolNames(all) {
 		if strings.Contains(name, "review") && !strings.Contains(name, "preview") {
 			t.Errorf("tool %q can mark a list reviewed", name)

@@ -29,6 +29,12 @@ func (s *Server) recipientTools() []tool {
 		{name: "create_recipient_list", perm: models.MCPPermRecip, add: s.addCreateRecipientList},
 		{name: "add_recipients", perm: models.MCPPermRecip, add: s.addAddRecipients},
 		{name: "import_recipients_csv", perm: models.MCPPermRecip, add: s.addImportRecipientsCSV},
+		{name: "update_recipient_list", perm: models.MCPPermRecip, add: s.addUpdateRecipientList},
+		{name: "update_recipient", perm: models.MCPPermRecip, add: s.addUpdateRecipient},
+		{name: "list_recipients", perm: models.MCPPermPII, add: s.addListRecipients},
+		{name: "get_recipient", perm: models.MCPPermPII, add: s.addGetRecipient},
+		{name: "remove_recipients", perm: models.MCPPermRecipRemove, add: s.addRemoveRecipients},
+		{name: "unsubscribe_recipients", perm: models.MCPPermRecipRemove, add: s.addUnsubscribeRecipients},
 	}
 }
 
