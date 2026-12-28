@@ -118,7 +118,7 @@ func (r *BlockRepository) Update(b *models.EmailBlock) error {
 	return nil
 }
 
-// ErrBlockConflict is returned by UpdateRead when the block changed after it
+// ErrBlockConflict is returned by UpdateRead and DeleteRead when the block changed after it
 // was read.
 var ErrBlockConflict = errors.New("block was changed in the meantime")
 
@@ -136,6 +136,23 @@ func (r *BlockRepository) UpdateRead(old, b *models.EmailBlock) error {
 	}
 	if n, err := res.RowsAffected(); err != nil {
 		return fmt.Errorf("failed to update block: %w", err)
+	} else if n == 0 {
+		return ErrBlockConflict
+	}
+	return nil
+}
+
+// DeleteRead is Delete of a block that must still be as it was read (old).
+func (r *BlockRepository) DeleteRead(old *models.EmailBlock) error {
+	res, err := r.db.Exec(`
+		DELETE FROM email_blocks
+		WHERE id = ? AND name = ? AND category = ? AND html = ? AND border_radius = ? AND padding_v = ? AND padding_h = ? AND background = ?`,
+		old.ID, old.Name, old.Category, old.HTML, old.BorderRadius, old.PaddingV, old.PaddingH, old.Background)
+	if err != nil {
+		return fmt.Errorf("failed to delete block: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("failed to delete block: %w", err)
 	} else if n == 0 {
 		return ErrBlockConflict
 	}

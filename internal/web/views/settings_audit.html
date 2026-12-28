@@ -99,18 +99,6 @@
             </tbody>
         </table>
         </div>
-
-        {{if gt .TotalPages 1}}
-        <div class="pagination">
-            {{if gt .Page 1}}
-            <a href="/settings/audit?page={{sub .Page 1}}{{if .Filter.Action}}&action={{.Filter.Action}}{{end}}{{if .Filter.EntityType}}&entity_type={{.Filter.EntityType}}{{end}}" class="btn btn-sm"><span data-i18n="admin.prev">&laquo; Prev</span></a>
-            {{end}}
-            <span class="pagination-info"><span data-i18n="common.page">Page</span> {{.Page}} <span data-i18n="common.of">of</span> {{.TotalPages}} ({{.Total}} <span data-i18n="admin.total">total</span>)</span>
-            {{if lt .Page .TotalPages}}
-            <a href="/settings/audit?page={{add .Page 1}}{{if .Filter.Action}}&action={{.Filter.Action}}{{end}}{{if .Filter.EntityType}}&entity_type={{.Filter.EntityType}}{{end}}" class="btn btn-sm"><span data-i18n="admin.next">Next &raquo;</span></a>
-            {{end}}
-        </div>
-        {{end}}
         {{else}}
         <div class="empty-state">
             <p data-i18n="admin.no_audit_log_entries">No audit log entries</p>
@@ -118,8 +106,29 @@
         </div>
         {{end}}
     </div>
+    {{if and .Entries (gt .TotalPages 1)}}
+    <div class="pagination audit-pages">
+        {{if gt .Page 1}}
+        <a href="/settings/audit?page={{sub .Page 1}}{{if .Filter.Action}}&action={{.Filter.Action}}{{end}}{{if .Filter.EntityType}}&entity_type={{.Filter.EntityType}}{{end}}" class="btn btn-sm"><span data-i18n="admin.prev">&laquo; Prev</span></a>
+        {{end}}
+        <span class="pagination-info"><span data-i18n="common.page">Page</span> {{.Page}} <span data-i18n="common.of">of</span> {{.TotalPages}} ({{.Total}} <span data-i18n="admin.total">total</span>)</span>
+        {{if lt .Page .TotalPages}}
+        <a href="/settings/audit?page={{add .Page 1}}{{if .Filter.Action}}&action={{.Filter.Action}}{{end}}{{if .Filter.EntityType}}&entity_type={{.Filter.EntityType}}{{end}}" class="btn btn-sm"><span data-i18n="admin.next">Next &raquo;</span></a>
+        {{end}}
+    </div>
+    {{end}}
 </div>
 <style>
+/* Outside .card-body so that it sticks to the window for the whole table */
+.audit-pages {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin-top: 0;
+    padding: 0.75rem 1.5rem;
+    border-radius: 0 0 var(--radius) var(--radius);
+    background: linear-gradient(var(--cf-band), var(--cf-band)), var(--bg-card);
+}
 .audit-time {
     font-variant-numeric: tabular-nums;
 }

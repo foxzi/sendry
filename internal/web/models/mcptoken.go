@@ -20,11 +20,12 @@ const (
 	MCPPermLaunch          = "launch"           // full launches, resume, retry, A/B winner: real sends to whole lists
 	MCPPermDeleteCampaigns = "delete_campaigns" // delete campaigns that the same user created through MCP
 
-	MCPPermTemplates = "templates"  // edit templates and library blocks
+	MCPPermTemplates = "templates"  // edit templates and library blocks, upload images
 	MCPPermTestEmail = "test_email" // test email of a template
 	// test email to any address, not only the owner and panel users; implies test_email
 	MCPPermSendTestAny     = "send_test_any"
 	MCPPermDeleteTemplates = "delete_templates" // delete templates that the same user created through MCP
+	MCPPermDeleteBlocks    = "delete_blocks"    // delete any library block, after a confirmation
 
 	MCPPermPII         = "pii"               // see recipient addresses, not only counters
 	MCPPermRecip       = "recipients"        // create and rename lists, add and edit recipients, CSV import
@@ -114,6 +115,7 @@ var MCPPermissions = []MCPPermissionDef{
 	{Key: MCPPermTestEmail, Section: MCPSectionTemplates, MinRole: RoleUser},
 	{Key: MCPPermSendTestAny, Section: MCPSectionTemplates, MinRole: RoleUser},
 	{Key: MCPPermDeleteTemplates, Section: MCPSectionTemplates, MinRole: RoleUser},
+	{Key: MCPPermDeleteBlocks, Section: MCPSectionTemplates, MinRole: RoleUser},
 
 	{Key: MCPPermPII, Section: MCPSectionAudience, MinRole: RoleUser},
 	{Key: MCPPermRecip, Section: MCPSectionAudience, MinRole: RoleUser},

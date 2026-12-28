@@ -47,13 +47,17 @@ Most templates are made in the block builder (built_from_blocks): their HTML is 
 email. Read them with get_template_sections; edit one section with update_template_section, the list with set_template_sections; make a
 new one with create_builder_template, best by copying the sections of a template that is already sent. A section is a copy of a library
 block (list_blocks, get_block): editing it changes only that template. update_block changes the library block itself: existing
-templates keep their copies, only emails made from it later are affected. update_template changes the subject, preheader, name, folder and
+templates keep their copies, only emails made from it later are affected. create_block adds a block to the library, best as a copy of a
+section or block that is already used. With the delete_blocks right, delete_block removes a library block, never on your own initiative: it first
+refuses with a WARNING and a confirm_code, show it to the person and repeat the call only after their explicit yes. update_template changes the subject, preheader, name, folder and
 description of any template. restore_template_version undoes an edit.
 Rules for section HTML: change texts, href, src and alt; do not change tags, attributes and styles, do not add <style>, <script>, flex, grid or
-a layout of <div>, keep the <!--[if mso]> comments. Take image addresses from list_media or from the sample. The values of variables come from the
+a layout of <div>, keep the <!--[if mso]> comments. Take image addresses from list_media or from the sample; a new image is
+added with upload_media (from a public web address) or create_upload_link (a file on the person's computer). The values of variables come from the
 site that sends the email: never invent, rename or remove a variable; a value is inserted as text, HTML in it does not work.
 To change an existing email edit its template, do not create one beside it: sites send by template ID, and a new template has a new ID. Further tools show the MTA queue
-and dead letter queue, domains and their DNS check, recipient list counters and the send history.
+and dead letter queue, domains and their DNS check, recipient list counters and the send history: list_sends finds single emails that sites sent through the API and test emails,
+get_send shows one with its opens and clicks, get_send_stats counts them and their errors for a period.
 create_recipient_list, add_recipients and import_recipients_csv fill recipient lists; they never bring back an
 address that unsubscribed, bounced, complained or was blocked. update_recipient edits the name, variables and tags of one address, update_recipient_list
 renames a list. With the right to see addresses, list_recipients shows and searches the recipients of a list and get_recipient the card of an address.
@@ -118,8 +122,15 @@ type Server struct {
 	unsubs    *repository.UnsubscribeRepository
 	deleter   *repository.MCPDeleter
 	sends     *repository.SendRepository
+	apiKeys   *repository.APIKeyRepository
 	limiter   *rateLimiter
 	testQuota *quota // test emails per user, across the user's tokens
+
+	uploadDir   string       // server.upload_path: files of the media library
+	uploadQuota *quota       // image uploads per user
+	fetch       *http.Client // downloads images of upload_media; tests replace it
+	links       *uploadLinks
+
 	failedMu  sync.Mutex
 	failedAt  map[string]time.Time // client IP -> last audited auth failure
 	logger    *slog.Logger
@@ -136,28 +147,32 @@ type Server struct {
 // New creates the MCP server over the panel database.
 func New(db *sql.DB, logger *slog.Logger, version string) *Server {
 	return &Server{
-		tokens:    repository.NewMCPTokenRepository(db),
-		campaigns: repository.NewCampaignRepository(db),
-		jobs:      repository.NewJobRepository(db),
-		templates: repository.NewTemplateRepository(db),
-		blocks:    repository.NewBlockRepository(db),
-		media:     repository.NewMediaRepository(db),
-		tracking:  repository.NewTrackingRepository(db),
-		domains:   repository.NewDomainRepository(db),
-		dkim:      repository.NewDKIMRepository(db),
-		dnsbl:     repository.NewDNSBLRepository(db),
-		settings:  repository.NewSettingsRepository(db),
-		recipient: repository.NewRecipientRepository(db),
-		unsubs:    repository.NewUnsubscribeRepository(db),
-		deleter:   repository.NewMCPDeleter(db),
-		sends:     repository.NewSendRepository(db),
-		limiter:   newRateLimiter(RateLimitPerMinute, RateLimitPerHour),
-		testQuota: newQuota(TestEmailsPerHour, time.Hour),
-		failedAt:  map[string]time.Time{},
-		logger:    logger,
-		version:   version,
-		onDeploy:  func(string) {},
-		lookupTXT: net.DefaultResolver.LookupTXT,
+		tokens:      repository.NewMCPTokenRepository(db),
+		campaigns:   repository.NewCampaignRepository(db),
+		jobs:        repository.NewJobRepository(db),
+		templates:   repository.NewTemplateRepository(db),
+		blocks:      repository.NewBlockRepository(db),
+		media:       repository.NewMediaRepository(db),
+		tracking:    repository.NewTrackingRepository(db),
+		domains:     repository.NewDomainRepository(db),
+		dkim:        repository.NewDKIMRepository(db),
+		dnsbl:       repository.NewDNSBLRepository(db),
+		settings:    repository.NewSettingsRepository(db),
+		recipient:   repository.NewRecipientRepository(db),
+		unsubs:      repository.NewUnsubscribeRepository(db),
+		deleter:     repository.NewMCPDeleter(db),
+		sends:       repository.NewSendRepository(db),
+		apiKeys:     repository.NewAPIKeyRepository(db),
+		limiter:     newRateLimiter(RateLimitPerMinute, RateLimitPerHour),
+		testQuota:   newQuota(TestEmailsPerHour, time.Hour),
+		failedAt:    map[string]time.Time{},
+		uploadQuota: newQuota(UploadsPerHour, time.Hour),
+		fetch:       newFetchClient(),
+		links:       &uploadLinks{m: map[string]uploadLink{}},
+		logger:      logger,
+		version:     version,
+		onDeploy:    func(string) {},
+		lookupTXT:   net.DefaultResolver.LookupTXT,
 	}
 }
 
@@ -198,6 +213,12 @@ func (s *Server) WithPublicURL(u string) *Server {
 // point uploaded images at.
 func (s *Server) WithPublicUploadURL(u string) *Server {
 	s.uploadURL = u
+	return s
+}
+
+// WithUploadPath sets server.upload_path, the folder of the media library.
+func (s *Server) WithUploadPath(dir string) *Server {
+	s.uploadDir = dir
 	return s
 }
 
@@ -276,6 +297,8 @@ func (s *Server) Handler() http.Handler {
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		ctx := context.WithValue(r.Context(), authKey{}, auth)
 		ctx = context.WithValue(ctx, ipKey{}, s.settings.ClientIP(r))
+		ctx = context.WithValue(ctx, rawTokenKey{}, raw)
+		ctx = context.WithValue(ctx, originKey{}, s.requestOrigin(r))
 		ctx, cancel := context.WithTimeout(ctx, RequestTimeout)
 		defer cancel()
 		// The panel's write timeout is set for pages; the MCP request gets its own.

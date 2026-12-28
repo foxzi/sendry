@@ -47,20 +47,21 @@ const (
 
 // SendFilter for listing sends
 type SendFilter struct {
-	APIKeyID     string
-	Status       string
-	SenderDomain string
-	ServerName   string
-	TemplateID   string
-	Kind         string // "", api or test
-	FromDate     *time.Time
-	ToDate       *time.Time
-	Search       string // Search in from/to/subject
-	ErrorType    stats.ErrorType
-	Opened       string // engagement filter: "", "yes", "no"
-	Clicked      string // engagement filter: "", "yes", "no"
-	Limit        int
-	Offset       int
+	APIKeyID      string
+	Status        string
+	SenderDomain  string
+	ServerName    string
+	TemplateID    string
+	Kind          string     // "", api or test
+	FromDate      *time.Time // created at or after
+	ToDate        *time.Time // created before
+	Search        string     // Search in from/to/subject
+	SearchSubject bool       // Search looks in the subject only
+	ErrorType     stats.ErrorType
+	Opened        string // engagement filter: "", "yes", "no"
+	Clicked       string // engagement filter: "", "yes", "no"
+	Limit         int
+	Offset        int
 }
 
 // SendStats aggregated statistics
@@ -70,6 +71,8 @@ type SendStats struct {
 	Queued  int `json:"queued"`
 	Sent    int `json:"sent"`
 	Failed  int `json:"failed"`
+	Opened  int `json:"opened"`  // sends opened at least once, machine opens aside
+	Clicked int `json:"clicked"` // the same for clicks
 }
 
 // SendWithDetails includes additional info for display

@@ -96,64 +96,63 @@ func (r *SendRepository) GetByID(id string) (*models.Send, error) {
 	return s, nil
 }
 
+// sendWhere is the condition of a filter; prefix is the alias of the sends
+// table with a dot, if any. With ErrorType set it only picks the sends that
+// have an error: the type is not stored. Times are stored with the offset of
+// the server, so they are compared through datetime().
+func sendWhere(f models.SendFilter, prefix string) (string, []any) {
+	cond, args := "", []any{}
+	eq := func(col, v string) {
+		if v != "" {
+			cond += " AND " + prefix + col + " = ?"
+			args = append(args, v)
+		}
+	}
+	eq("api_key_id", f.APIKeyID)
+	eq("status", f.Status)
+	eq("sender_domain", f.SenderDomain)
+	eq("server_name", f.ServerName)
+	eq("template_id", f.TemplateID)
+	eq("kind", f.Kind)
+	if f.FromDate != nil {
+		cond += " AND datetime(" + prefix + "created_at) >= datetime(?)"
+		args = append(args, f.FromDate.UTC())
+	}
+	if f.ToDate != nil {
+		cond += " AND datetime(" + prefix + "created_at) < datetime(?)"
+		args = append(args, f.ToDate.UTC())
+	}
+	if f.Search != "" {
+		cols := []string{"subject", "from_address", "to_addresses"}
+		if f.SearchSubject {
+			cols = cols[:1]
+		}
+		for i, c := range cols {
+			cols[i] = "ulower(" + prefix + c + ") LIKE ? ESCAPE '\\'"
+			args = append(args, searchPattern(f.Search))
+		}
+		cond += " AND (" + strings.Join(cols, " OR ") + ")"
+	}
+	if f.ErrorType != "" {
+		cond += " AND COALESCE(" + prefix + "error_message, '') != ''"
+	}
+	for _, e := range []struct{ col, v string }{{"opened_at", f.Opened}, {"clicked_at", f.Clicked}} {
+		switch e.v {
+		case "yes":
+			cond += " AND " + prefix + e.col + " IS NOT NULL"
+		case "no":
+			cond += " AND " + prefix + e.col + " IS NULL"
+		}
+	}
+	return cond, args
+}
+
 // List returns sends with optional filtering.
 // Error type is not stored, so with ErrorType set the sends with an error are classified and paged in Go.
 func (r *SendRepository) List(filter models.SendFilter) ([]models.SendWithDetails, int, error) {
 	// Count total
-	countQuery := "SELECT COUNT(*) FROM sends WHERE 1=1"
-	args := []any{}
-
-	if filter.APIKeyID != "" {
-		countQuery += " AND api_key_id = ?"
-		args = append(args, filter.APIKeyID)
-	}
-	if filter.Status != "" {
-		countQuery += " AND status = ?"
-		args = append(args, filter.Status)
-	}
-	if filter.SenderDomain != "" {
-		countQuery += " AND sender_domain = ?"
-		args = append(args, filter.SenderDomain)
-	}
-	if filter.ServerName != "" {
-		countQuery += " AND server_name = ?"
-		args = append(args, filter.ServerName)
-	}
-	if filter.TemplateID != "" {
-		countQuery += " AND template_id = ?"
-		args = append(args, filter.TemplateID)
-	}
-	if filter.Kind != "" {
-		countQuery += " AND kind = ?"
-		args = append(args, filter.Kind)
-	}
-	if filter.FromDate != nil {
-		countQuery += " AND created_at >= ?"
-		args = append(args, *filter.FromDate)
-	}
-	if filter.ToDate != nil {
-		countQuery += " AND created_at <= ?"
-		args = append(args, *filter.ToDate)
-	}
-	if filter.Search != "" {
-		countQuery += " AND (ulower(from_address) LIKE ? ESCAPE '\\' OR ulower(to_addresses) LIKE ? ESCAPE '\\' OR ulower(subject) LIKE ? ESCAPE '\\')"
-		args = append(args, searchPattern(filter.Search), searchPattern(filter.Search), searchPattern(filter.Search))
-	}
-	if filter.ErrorType != "" {
-		countQuery += " AND COALESCE(error_message, '') != ''"
-	}
-	switch filter.Opened {
-	case "yes":
-		countQuery += " AND opened_at IS NOT NULL"
-	case "no":
-		countQuery += " AND opened_at IS NULL"
-	}
-	switch filter.Clicked {
-	case "yes":
-		countQuery += " AND clicked_at IS NOT NULL"
-	case "no":
-		countQuery += " AND clicked_at IS NULL"
-	}
+	cond, args := sendWhere(filter, "")
+	countQuery := "SELECT COUNT(*) FROM sends WHERE 1=1" + cond
 
 	var total int
 	if err := r.db.QueryRow(countQuery, args...).Scan(&total); err != nil {
@@ -173,59 +172,8 @@ func (r *SendRepository) List(filter models.SendFilter) ([]models.SendWithDetail
 		LEFT JOIN templates t ON s.template_id = t.id
 		WHERE 1=1`
 
-	queryArgs := []any{}
-	if filter.APIKeyID != "" {
-		query += " AND s.api_key_id = ?"
-		queryArgs = append(queryArgs, filter.APIKeyID)
-	}
-	if filter.Status != "" {
-		query += " AND s.status = ?"
-		queryArgs = append(queryArgs, filter.Status)
-	}
-	if filter.SenderDomain != "" {
-		query += " AND s.sender_domain = ?"
-		queryArgs = append(queryArgs, filter.SenderDomain)
-	}
-	if filter.ServerName != "" {
-		query += " AND s.server_name = ?"
-		queryArgs = append(queryArgs, filter.ServerName)
-	}
-	if filter.TemplateID != "" {
-		query += " AND s.template_id = ?"
-		queryArgs = append(queryArgs, filter.TemplateID)
-	}
-	if filter.Kind != "" {
-		query += " AND s.kind = ?"
-		queryArgs = append(queryArgs, filter.Kind)
-	}
-	if filter.FromDate != nil {
-		query += " AND s.created_at >= ?"
-		queryArgs = append(queryArgs, *filter.FromDate)
-	}
-	if filter.ToDate != nil {
-		query += " AND s.created_at <= ?"
-		queryArgs = append(queryArgs, *filter.ToDate)
-	}
-	if filter.Search != "" {
-		query += " AND (ulower(s.from_address) LIKE ? ESCAPE '\\' OR ulower(s.to_addresses) LIKE ? ESCAPE '\\' OR ulower(s.subject) LIKE ? ESCAPE '\\')"
-		queryArgs = append(queryArgs, searchPattern(filter.Search), searchPattern(filter.Search), searchPattern(filter.Search))
-	}
-	if filter.ErrorType != "" {
-		query += " AND COALESCE(s.error_message, '') != ''"
-	}
-	switch filter.Opened {
-	case "yes":
-		query += " AND s.opened_at IS NOT NULL"
-	case "no":
-		query += " AND s.opened_at IS NULL"
-	}
-	switch filter.Clicked {
-	case "yes":
-		query += " AND s.clicked_at IS NOT NULL"
-	case "no":
-		query += " AND s.clicked_at IS NULL"
-	}
-
+	cond, queryArgs := sendWhere(filter, "s.")
+	query += cond
 	query += " ORDER BY s.created_at DESC"
 
 	if filter.Limit > 0 && filter.ErrorType == "" {
@@ -305,48 +253,33 @@ func (r *SendRepository) UpdateStatus(id, status, errorMsg, serverMsgID string, 
 
 // GetStats returns aggregated statistics
 func (r *SendRepository) GetStats(filter models.SendFilter) (*models.SendStats, error) {
-	query := `
+	cond, args := sendWhere(filter, "")
+	st := &models.SendStats{}
+	err := r.db.QueryRow(`
 		SELECT
-			COUNT(*) as total,
-			SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending,
-			SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END) as queued,
-			SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END) as sent,
-			SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed
-		FROM sends WHERE 1=1`
-
-	args := []any{}
-	if filter.SenderDomain != "" {
-		query += " AND sender_domain = ?"
-		args = append(args, filter.SenderDomain)
-	}
-	if filter.ServerName != "" {
-		query += " AND server_name = ?"
-		args = append(args, filter.ServerName)
-	}
-	if filter.FromDate != nil {
-		query += " AND created_at >= ?"
-		args = append(args, *filter.FromDate)
-	}
-	if filter.ToDate != nil {
-		query += " AND created_at <= ?"
-		args = append(args, *filter.ToDate)
-	}
-
-	stats := &models.SendStats{}
-	err := r.db.QueryRow(query, args...).Scan(&stats.Total, &stats.Pending, &stats.Queued, &stats.Sent, &stats.Failed)
+			COUNT(*),
+			COUNT(CASE WHEN status = 'pending' THEN 1 END),
+			COUNT(CASE WHEN status = 'queued' THEN 1 END),
+			COUNT(CASE WHEN status = 'sent' THEN 1 END),
+			COUNT(CASE WHEN status = 'failed' THEN 1 END),
+			COUNT(opened_at),
+			COUNT(clicked_at)
+		FROM sends WHERE 1=1`+cond, args...,
+	).Scan(&st.Total, &st.Pending, &st.Queued, &st.Sent, &st.Failed, &st.Opened, &st.Clicked)
 	if err != nil {
 		return nil, err
 	}
-	return stats, nil
+	return st, nil
 }
 
 // ErrorCounts returns the number of sends per distinct error text and status
-func (r *SendRepository) ErrorCounts() ([]models.ErrorCount, error) {
+func (r *SendRepository) ErrorCounts(filter models.SendFilter) ([]models.ErrorCount, error) {
+	cond, args := sendWhere(filter, "")
 	rows, err := r.db.Query(`
 		SELECT error_message, status, COUNT(*)
 		FROM sends
-		WHERE COALESCE(error_message, '') != ''
-		GROUP BY error_message, status`,
+		WHERE COALESCE(error_message, '') != ''`+cond+`
+		GROUP BY error_message, status`, args...,
 	)
 	if err != nil {
 		return nil, err

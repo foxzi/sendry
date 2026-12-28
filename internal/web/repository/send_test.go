@@ -42,7 +42,7 @@ func TestSendRepository_ErrorCountsAndStats(t *testing.T) {
 	})
 	repo := NewSendRepository(db)
 
-	counts, err := repo.ErrorCounts()
+	counts, err := repo.ErrorCounts(models.SendFilter{})
 	if err != nil {
 		t.Fatalf("ErrorCounts() error = %v", err)
 	}
