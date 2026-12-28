@@ -216,6 +216,8 @@ Get queue statistics and list of messages.
 GET /api/v1/queue
 ```
 
+`messages` holds up to 100 messages still to be delivered (`pending`, `sending`, `deferred`). `stats` also counts the delivered and failed ones the server keeps for a while; see a single one with `GET /api/v1/status/{id}`, the failed ones in the DLQ.
+
 **Response:**
 ```json
 {

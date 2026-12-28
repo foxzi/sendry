@@ -477,15 +477,48 @@ func checkSingleDNSBL(ctx context.Context, reversedIP string, dnsbl DNSBLInfo) D
 		return result
 	}
 
-	// If we got IP addresses back, the IP is listed
-	if len(ips) > 0 {
-		result.Listed = true
-		for _, ip := range ips {
-			result.ReturnCodes = append(result.ReturnCodes, ip.String())
-		}
-	}
+	codes, refusal := InterpretDNSBLAnswer(ips)
+	result.Listed = len(codes) > 0
+	result.ReturnCodes = codes
+	result.Error = refusal
 
 	return result
+}
+
+// InterpretDNSBLAnswer splits the addresses a blacklist answered with into
+// listing codes and a reason why the answer says nothing about the IP.
+// Listing codes are in 127.0.0.0/8 (RFC 5782), except 127.255.255.0/24, where
+// Spamhaus reports that it refused the query. The reason is empty when there
+// is at least one listing code.
+func InterpretDNSBLAnswer(ips []net.IP) (codes []string, refusal string) {
+	for _, ip := range ips {
+		ip4 := ip.To4()
+		switch {
+		case ip4 == nil || ip4[0] != 127:
+			refusal = fmt.Sprintf("unexpected answer %s, not a blacklist code", ip)
+		case ip4[1] == 255 && ip4[2] == 255:
+			refusal = dnsblRefusal(ip4)
+		default:
+			codes = append(codes, ip.String())
+		}
+	}
+	if len(codes) > 0 {
+		return codes, ""
+	}
+	return nil, refusal
+}
+
+func dnsblRefusal(ip4 net.IP) string {
+	reason := "the blacklist refused the query"
+	switch ip4[3] {
+	case 252:
+		reason = "wrong blacklist zone name"
+	case 254:
+		reason = "query refused: the server uses a public DNS resolver"
+	case 255:
+		reason = "query refused: too many queries from this DNS resolver"
+	}
+	return fmt.Sprintf("%s (%s)", reason, ip4)
 }
 
 // ListDNSBLs returns the list of available DNSBL services

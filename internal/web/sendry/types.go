@@ -36,6 +36,15 @@ type QueueStats struct {
 	Total     int `json:"total"`
 }
 
+// Waiting is the number of messages still to be delivered: new, being sent
+// and waiting for a retry. Delivered and failed ones are history.
+func (s *QueueStats) Waiting() int {
+	if s == nil {
+		return 0
+	}
+	return s.Pending + s.Sending + s.Deferred
+}
+
 // SendRequest represents email send request
 type SendRequest struct {
 	From    string            `json:"from"`
@@ -70,6 +79,18 @@ type StatusResponse struct {
 type QueueResponse struct {
 	Stats    *QueueStats       `json:"stats"`
 	Messages []*MessageSummary `json:"messages"`
+}
+
+// Waiting returns the messages still to be delivered. An MTA older than the
+// panel also lists the delivered and failed ones it keeps as history.
+func (q *QueueResponse) Waiting() []*MessageSummary {
+	out := make([]*MessageSummary, 0, len(q.Messages))
+	for _, m := range q.Messages {
+		if m != nil && m.Status != "delivered" && m.Status != "failed" {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // MessageSummary represents a message summary

@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/foxzi/sendry/internal/dnscheck"
 	"github.com/spf13/cobra"
 )
 
@@ -217,12 +219,11 @@ func checkSingleDNSBL(ctx context.Context, reversedIP string, dnsbl dnsblInfo) d
 		return result
 	}
 
-	// If we got IP addresses back, the IP is listed
-	if len(ips) > 0 {
-		result.Listed = true
-		for _, ip := range ips {
-			result.ReturnCodes = append(result.ReturnCodes, ip.String())
-		}
+	codes, refusal := dnscheck.InterpretDNSBLAnswer(ips)
+	result.Listed = len(codes) > 0
+	result.ReturnCodes = codes
+	if refusal != "" {
+		result.Error = errors.New(refusal)
 	}
 
 	return result

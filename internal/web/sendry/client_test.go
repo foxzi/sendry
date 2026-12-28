@@ -205,6 +205,51 @@ func TestClient_PurgeDLQ(t *testing.T) {
 	}
 }
 
+func TestClient_PurgeQueue_OnlyWaiting(t *testing.T) {
+	// the server lists two messages at a time
+	left := []*MessageSummary{
+		{ID: "new", Status: "pending"}, {ID: "sending", Status: "sending"},
+		{ID: "retry", Status: "deferred"}, {ID: "new-2", Status: "pending"},
+	}
+	history := []*MessageSummary{{ID: "done", Status: "delivered"}, {ID: "dead", Status: "failed"}}
+	var gone []string
+	client := setupTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			page := left[:min(2, len(left))]
+			json.NewEncoder(w).Encode(QueueResponse{Messages: append(append([]*MessageSummary{}, history...), page...)})
+			return
+		}
+		id := strings.TrimPrefix(r.URL.Path, "/api/v1/queue/")
+		gone = append(gone, id)
+		var rest []*MessageSummary
+		for _, m := range left {
+			if m.ID != id {
+				rest = append(rest, m)
+			}
+		}
+		left = rest
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	deleted, err := client.PurgeQueue(context.Background())
+	if err != nil {
+		t.Fatalf("PurgeQueue() error = %v", err)
+	}
+	if got := strings.Join(gone, ","); deleted != 3 || got != "new,retry,new-2" {
+		t.Errorf("PurgeQueue() deleted %d: %s, want 3: new,retry,new-2", deleted, got)
+	}
+}
+
+func TestQueueStats_Waiting(t *testing.T) {
+	s := &QueueStats{Pending: 1, Sending: 2, Deferred: 4, Delivered: 8, Failed: 16, Total: 31}
+	if got := s.Waiting(); got != 7 {
+		t.Errorf("Waiting() = %d, want 7", got)
+	}
+	if got := (*QueueStats)(nil).Waiting(); got != 0 {
+		t.Errorf("nil Waiting() = %d, want 0", got)
+	}
+}
+
 func TestClient_PurgeQueue_EmptyQueue(t *testing.T) {
 	client := setupTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(QueueResponse{

@@ -51,10 +51,10 @@ func (h *Handlers) QueueOverview(w http.ResponseWriter, r *http.Request) {
 				st.Error = err.Error()
 			} else {
 				if queue.Stats != nil {
-					st.QueueSize = queue.Stats.Pending
+					st.QueueSize = queue.Stats.Waiting()
 				}
 				var msgs []map[string]any
-				for _, m := range queue.Messages {
+				for _, m := range queue.Waiting() {
 					msgs = append(msgs, map[string]any{
 						"ID":        m.ID,
 						"From":      m.From,
@@ -169,7 +169,7 @@ func (h *Handlers) ServerView(w http.ResponseWriter, r *http.Request) {
 	client, err := h.sendry.GetClient(name)
 	if err == nil {
 		if queue, err := client.GetQueue(r.Context()); err == nil && queue.Stats != nil {
-			queueSize = queue.Stats.Pending
+			queueSize = queue.Stats.Waiting()
 		}
 		if dlq, err := client.GetDLQ(r.Context()); err == nil && dlq.Stats != nil {
 			dlqSize = dlq.Stats.Total
@@ -222,7 +222,7 @@ func (h *Handlers) ServerQueue(w http.ResponseWriter, r *http.Request) {
 
 	queue, err := client.GetQueue(r.Context())
 	if err == nil {
-		for _, m := range queue.Messages {
+		for _, m := range queue.Waiting() {
 			messages = append(messages, map[string]any{
 				"ID":        m.ID,
 				"From":      m.From,
@@ -233,7 +233,7 @@ func (h *Handlers) ServerQueue(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 		if queue.Stats != nil {
-			total = queue.Stats.Pending
+			total = queue.Stats.Waiting()
 		}
 	}
 

@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - sendry-web: the server checks the domain form itself: name, mode, addresses and limits; a domain is no longer saved without its DKIM key when the key cannot be read
 - sendry-web: the first user no longer becomes an administrator again at every start; it happens only when there is no administrator
 - sendry-web: the MCP token tables fit a phone screen
+- Sendry MTA: the DNSBL check no longer reports an IP as listed when the blacklist refused the query (Spamhaus answers `127.255.255.x` to public DNS resolvers); such a blacklist is shown as an error with the reason
+- Sendry MTA, sendry-web: the queue shows only mail still to be delivered (new, being sent, waiting for a retry), without delivered and failed messages; `GET /api/v1/queue` lists only these too. The queue counters now include mail waiting for a retry, "Clear queue" deletes all waiting messages and no longer touches history and the DLQ
 
 ## [0.13.1] - 2026-12-24
 
