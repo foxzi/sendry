@@ -1,167 +1,41 @@
 {{define "content"}}
-<div class="page-header">
-    <h1 data-i18n="infra.new_domain_2">New Domain</h1>
-    <div class="header-actions">
-        <a href="/domains" class="btn btn-secondary" data-i18n="cancel">Cancel</a>
+<div class="df-page">
+    <div class="page-header">
+        <h1 class="df-title" data-i18n="infra.new_domain">New domain</h1>
     </div>
-</div>
 
-<div class="card">
-    <div class="card-body">
-        <form method="POST" action="/domains">
-            <div class="form-group">
-                <label for="domain" data-i18n="infra.domain_name">Domain Name *</label>
-                <input type="text" id="domain" name="domain" class="form-control" required
-                       placeholder="example.com" pattern="[a-zA-Z0-9][a-zA-Z0-9.-]*[a-zA-Z0-9]">
-                <small class="text-muted" data-i18n="infra.the_domain_name_for_sending_emails">The domain name for sending emails</small>
+    <form method="POST" action="/domains" class="df" id="domain-form">
+        <section class="df-sec">
+            <div class="df-about">
+                <h2><label for="domain" data-i18n="infra.domain_name_label">Domain Name</label></h2>
+                <p data-i18n="infra.df_name_about">The part of the sender address after @. It cannot be changed later.</p>
             </div>
-
-            <div class="form-group">
-                <label for="mode" data-i18n="common.mode">Mode</label>
-                <select id="mode" name="mode" class="form-control" onchange="toggleModeFields()">
-                    {{range .Modes}}
-                    <option value="{{.}}" {{if eq . "production"}}selected{{end}} data-i18n="infra.mode.{{.}}">{{.}}</option>
-                    {{end}}
-                </select>
-                <small class="text-muted" data-i18n="infra.production_normal_delivery_sandbox_capture_only">
-                    production: normal delivery | sandbox: capture only | redirect: send to other addresses | bcc: copy to archive
-                </small>
+            <div class="df-fields">
+                <input type="text" id="domain" name="domain" class="input" required autofocus
+                       placeholder="example.com" pattern="[a-zA-Z0-9][a-zA-Z0-9.\-]*[a-zA-Z0-9]" autocomplete="off" autocapitalize="off" spellcheck="false">
             </div>
-
-            <div id="redirect-fields" style="display: none;">
-                <div class="form-group">
-                    <label for="redirect_to" data-i18n="infra.redirect_to">Redirect To</label>
-                    <textarea id="redirect_to" name="redirect_to" class="form-control" rows="3"
-                              placeholder="qa@example.com&#10;test@example.com"></textarea>
-                    <small class="text-muted" data-i18n="infra.one_email_per_line">One email per line</small>
-                </div>
+        </section>
+        {{template "domain_form_fields" .}}
+        {{if .Servers}}
+        <section class="df-sec">
+            <div class="df-about">
+                <h2 data-i18n="servers">Servers</h2>
+                <p data-i18n="infra.df_servers_about">Where to deploy the domain right after it is created. This can also be done later.</p>
             </div>
-
-            <div id="bcc-fields" style="display: none;">
-                <div class="form-group">
-                    <label for="bcc_to" data-i18n="infra.bcc_to">BCC To</label>
-                    <textarea id="bcc_to" name="bcc_to" class="form-control" rows="3"
-                              placeholder="archive@example.com"></textarea>
-                    <small class="text-muted" data-i18n="infra.one_email_per_line">One email per line</small>
-                </div>
-            </div>
-
-            <div class="form-group">
-                <label for="default_from" data-i18n="infra.default_from_address">Default From Address</label>
-                <input type="email" id="default_from" name="default_from" class="form-control"
-                       placeholder="noreply@example.com">
-            </div>
-
-            <h3 data-i18n="infra.dkim_settings">DKIM Settings</h3>
-            <div class="form-group">
-                <label class="checkbox-label">
-                    <input type="checkbox" name="dkim_enabled" id="dkim_enabled" onchange="toggleDKIMFields()">
-                    <span data-i18n="infra.enable_dkim_signing">Enable DKIM Signing</span> </label>
-            </div>
-
-            <div id="dkim-fields" style="display: none;">
-                <div class="form-group">
-                    <label for="dkim_key_id" data-i18n="infra.dkim_key">DKIM Key</label>
-                    <select id="dkim_key_id" name="dkim_key_id" class="form-control">
-                        <option value="" data-i18n="infra.select_existing_key">-- Select existing key --</option>
-                        {{range .DKIMKeys}}
-                        <option value="{{.ID}}" data-domain="{{.Domain}}" data-selector="{{.Selector}}">
-                            {{.Domain}} ({{.Selector}})
-                        </option>
-                        {{end}}
-                    </select>
-                    <small class="text-muted">
-                        <span data-i18n="infra.select_a_dkim_key_that_matches_the_domain_or">Select a DKIM key that matches the domain, or</span> <a href="/dkim/new" target="_blank" data-i18n="infra.create_new_key">create new key</a>
-                    </small>
-                </div>
-
-                <div class="form-group">
-                    <label for="dkim_selector" data-i18n="infra.dkim_selector">DKIM Selector</label>
-                    <input type="text" id="dkim_selector" name="dkim_selector" class="form-control"
-                           value="mail" placeholder="mail">
-                </div>
-            </div>
-
-            <h3 data-i18n="infra.rate_limits">Rate Limits</h3>
-            <div class="form-row">
-                <div class="form-group col-md-4">
-                    <label for="rate_limit_hour" data-i18n="infra.messages_per_hour">Messages per Hour</label>
-                    <input type="number" id="rate_limit_hour" name="rate_limit_hour" class="form-control"
-                           min="0" placeholder="1000">
-                </div>
-                <div class="form-group col-md-4">
-                    <label for="rate_limit_day" data-i18n="infra.messages_per_day">Messages per Day</label>
-                    <input type="number" id="rate_limit_day" name="rate_limit_day" class="form-control"
-                           min="0" placeholder="10000">
-                </div>
-                <div class="form-group col-md-4">
-                    <label for="rate_limit_recipients" data-i18n="infra.recipients_per_message">Recipients per Message</label>
-                    <input type="number" id="rate_limit_recipients" name="rate_limit_recipients" class="form-control"
-                           min="0" placeholder="100">
-                </div>
-            </div>
-
-            {{if .Servers}}
-            <h3 data-i18n="infra.deploy_after_creation">Deploy After Creation</h3>
-            <div class="form-group">
-                <label data-i18n="infra.select_servers_to_deploy_this_domain">Select servers to deploy this domain:</label>
+            <div class="df-fields df-servers">
                 {{range .Servers}}
-                <div class="checkbox">
-                    <label>
-                        <input type="checkbox" name="servers" value="{{.Name}}">
-                        {{.Name}} ({{.Env}})
-                    </label>
-                </div>
+                <label><input type="checkbox" name="servers" value="{{.Name}}"> {{.Name}}{{if .Env}} <span class="text-muted">{{.Env}}</span>{{end}}</label>
                 {{end}}
             </div>
-            {{end}}
-
-            <div class="form-actions">
-                <button type="submit" class="btn btn-primary" data-i18n="infra.create_domain">Create domain</button>
+        </section>
+        {{end}}
+        <div class="df-foot">
+            <div class="df-foot-btns">
                 <a href="/domains" class="btn btn-secondary" data-i18n="cancel">Cancel</a>
+                <button type="submit" class="btn btn-primary" data-i18n="infra.create_domain">Create domain</button>
             </div>
-        </form>
-    </div>
+        </div>
+    </form>
 </div>
-
-<script>
-function toggleModeFields() {
-    var mode = document.getElementById('mode').value;
-    document.getElementById('redirect-fields').style.display = mode === 'redirect' ? 'block' : 'none';
-    document.getElementById('bcc-fields').style.display = mode === 'bcc' ? 'block' : 'none';
-}
-
-function toggleDKIMFields() {
-    var enabled = document.getElementById('dkim_enabled').checked;
-    document.getElementById('dkim-fields').style.display = enabled ? 'block' : 'none';
-}
-
-document.getElementById('dkim_key_id').addEventListener('change', function() {
-    var option = this.options[this.selectedIndex];
-    if (option.value) {
-        document.getElementById('dkim_selector').value = option.dataset.selector || 'mail';
-    }
-});
-
-function autoSelectDKIMKey() {
-    var domain = document.getElementById('domain').value.trim().toLowerCase();
-    var select = document.getElementById('dkim_key_id');
-    var found = false;
-    for (var i = 1; i < select.options.length; i++) {
-        if (select.options[i].dataset.domain === domain) {
-            select.selectedIndex = i;
-            document.getElementById('dkim_selector').value = select.options[i].dataset.selector || 'mail';
-            found = true;
-            break;
-        }
-    }
-    if (!found) {
-        select.selectedIndex = 0;
-        document.getElementById('dkim_selector').value = 'mail';
-    }
-}
-
-document.getElementById('domain').addEventListener('input', autoSelectDKIMKey);
-document.getElementById('domain').addEventListener('change', autoSelectDKIMKey);
-</script>
+{{template "domain_form_script" .}}
 {{end}}

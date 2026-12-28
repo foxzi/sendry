@@ -1,12 +1,15 @@
 package mcp
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/repository"
@@ -14,13 +17,63 @@ import (
 
 // Some calls touch what another person set going. Such a call is refused the
 // first time with a warning and a code; the same call with the code goes
-// through. The code depends on what the warning said, so when that changes the
-// warning is given again.
+// through. The code belongs to what the warning said, so when that changes the
+// warning is given again. It works once and only for the token that got it: one
+// yes of the person is one action.
+
+// confirmTTL is how long the person may think about a warning.
+const confirmTTL = time.Hour
+
+type issuedCode struct {
+	code    string
+	expires time.Time
+}
+
+// confirmCodes keeps the codes in memory, by token and state: after a restart
+// the warning is given again.
+type confirmCodes struct {
+	mu sync.Mutex
+	m  map[string]issuedCode
+}
+
+// use reports whether code was issued for the key, and removes it then.
+// Otherwise it returns the code to show; a repeated call gets the same one, so
+// codes cannot be collected for several actions.
+func (c *confirmCodes) use(key, code string) (ok bool, issued string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	for k, v := range c.m {
+		if !now.Before(v.expires) {
+			delete(c.m, k)
+		}
+	}
+	e, known := c.m[key]
+	if known && code == e.code {
+		delete(c.m, key)
+		return true, ""
+	}
+	if !known {
+		raw := make([]byte, 6)
+		_, _ = rand.Read(raw) // never fails
+		e.code = hex.EncodeToString(raw)
+	}
+	e.expires = now.Add(confirmTTL)
+	c.m[key] = e
+	return false, e.code
+}
+
+// confirm checks the code of a call against what the call would do now. When
+// it is not confirmed, the returned code goes into the warning.
+func (s *Server) confirm(auth *models.MCPAuth, code string, state ...any) (ok bool, issued string) {
+	return s.codes.use(auth.Token.ID+" "+stateDigest(state...), strings.TrimSpace(code))
+}
 
 // foreignJob is the rule of the tools that act on a job.
 const foreignJob = "A job that the owner of this token did not launch is refused first, with a WARNING whose launch it is and a confirm_code: show the warning to the person and repeat the call with the code only after their explicit yes. "
 
-func confirmCode(parts ...any) string {
+// stateDigest is a short digest of what a warning or a preview showed.
+func stateDigest(parts ...any) string {
 	raw, _ := json.Marshal(parts)
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:6])
@@ -85,14 +138,14 @@ func (s *Server) confirmForeignJob(auth *models.MCPAuth, tool, id, code string, 
 	if text == "" { // nothing to do, the action says so
 		return false, nil
 	}
-	want := confirmCode(tool, id, job.Status, who, state)
-	if strings.TrimSpace(code) == want {
+	ok, issued := s.confirm(auth, code, tool, id, job.Status, who, state)
+	if ok {
 		return true, nil
 	}
 	return false, s.refused(auth, tool, "launch of another user", userErrf(
 		"WARNING: this is NOT a launch of your user. Job %s (campaign %q, list %q, %s) was launched by %s. %s Nothing was changed. "+
 			"Show this warning to the person, and only after their explicit yes repeat the call with confirm_code %q",
-		job.ID, capName(job.CampaignName), capName(job.ListName), job.Status, who, text, want))
+		job.ID, capName(job.CampaignName), capName(job.ListName), job.Status, who, text, issued))
 }
 
 // foreignDetails marks a confirmed action on another user's launch in the audit log.
@@ -123,22 +176,22 @@ func scheduledList(jobs []repository.UnfinishedJob) string {
 // confirmScheduled refuses a change that reaches launches scheduled in the
 // panel until the call carries the code of the warning. what names the change,
 // state is its content.
-func confirmScheduled(tool, code, what string, jobs []repository.UnfinishedJob, state any) error {
+func (s *Server) confirmScheduled(auth *models.MCPAuth, tool, code, what string, jobs []repository.UnfinishedJob, state any) error {
 	if len(jobs) == 0 {
 		return nil
 	}
-	want := confirmCode(tool, jobs, state)
-	if strings.TrimSpace(code) == want {
+	ok, issued := s.confirm(auth, code, tool, jobs, state)
+	if ok {
 		return nil
 	}
 	return userErrf("WARNING: there is a scheduled launch that has not started yet: %s. It takes its settings when it starts, so this change (%s) WILL CHANGE THE EMAIL IT SENDS. Nothing was saved. "+
-		"Show this warning to the person, and only after their explicit yes repeat the call with confirm_code %q", scheduledList(jobs), what, want)
+		"Show this warning to the person, and only after their explicit yes repeat the call with confirm_code %q", scheduledList(jobs), what, issued)
 }
 
 // confirmContent refuses a change of what a template looks like until the call
 // carries the code of the warning, when the next emails are sent with it: by a
 // site through the API or by a launch scheduled in the panel.
-func (s *Server) confirmContent(tool, code, what string, old, t *models.Template) error {
+func (s *Server) confirmContent(auth *models.MCPAuth, tool, code, what string, old, t *models.Template) error {
 	jobs, err := s.campaigns.ScheduledWithTemplate(t.ID)
 	if err != nil {
 		return s.internal("scheduled launches of a template", err)
@@ -149,10 +202,10 @@ func (s *Server) confirmContent(tool, code, what string, old, t *models.Template
 	}
 	state := []any{t.ID, old.CurrentVersion, t.Subject, t.Preheader, t.HTML, t.Text}
 	if !live {
-		return confirmScheduled(tool, code, what, jobs, state)
+		return s.confirmScheduled(auth, tool, code, what, jobs, state)
 	}
-	want := confirmCode(tool, "live", jobs, state)
-	if strings.TrimSpace(code) == want {
+	ok, issued := s.confirm(auth, code, tool, "live", jobs, state)
+	if ok {
 		return nil
 	}
 	also := ""
@@ -160,7 +213,7 @@ func (s *Server) confirmContent(tool, code, what string, old, t *models.Template
 		also = " It is also used by a launch that has not started yet: " + scheduledList(jobs) + "."
 	}
 	return userErrf("WARNING: template %q is IN USE: a site sends it through the API, and this change (%s) reaches the next emails to real people at once.%s Nothing was saved. "+
-		"Show this warning and the change to the person, and only after their explicit yes repeat the call with confirm_code %q", capName(old.Name), what, also, want)
+		"Show this warning and the change to the person, and only after their explicit yes repeat the call with confirm_code %q", capName(old.Name), what, also, issued)
 }
 
 // liveFields lists the changed campaign fields that a launch scheduled in the

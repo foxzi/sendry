@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -69,6 +70,30 @@ func TestForeignLaunchHidesAddressWithoutRight(t *testing.T) {
 	}
 }
 
+func TestConfirmCodes(t *testing.T) {
+	c := &confirmCodes{m: map[string]issuedCode{}}
+	_, code := c.use("token1 state", "")
+	if _, again := c.use("token1 state", "wrong"); again != code {
+		t.Error("a repeated call got another code")
+	}
+	for _, key := range []string{"token2 state", "token1 other"} {
+		if ok, _ := c.use(key, code); ok {
+			t.Errorf("code accepted for %q", key)
+		}
+	}
+	if ok, _ := c.use("token1 state", code); !ok {
+		t.Error("code refused")
+	}
+	if ok, _ := c.use("token1 state", code); ok {
+		t.Error("code accepted twice")
+	}
+	_, code = c.use("token1 state", "")
+	c.m["token1 state"] = issuedCode{code, time.Now().Add(-time.Second)}
+	if ok, _ := c.use("token1 state", code); ok {
+		t.Error("expired code accepted")
+	}
+}
+
 // The code is for the number of emails that was shown.
 func TestForeignResumeAsksAgainWhenTheNumberChanged(t *testing.T) {
 	d, cs := launchSetup(t)
@@ -130,7 +155,7 @@ func TestUpdateTemplateOfScheduledPanelLaunch(t *testing.T) {
 }
 
 func TestSendTestEmailHidesSecretVariables(t *testing.T) {
-	d, cs, mta := sendTestSetup(t, nil, models.MCPPermSendTest, models.MCPPermSendTestAny)
+	d, cs, mta := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot, models.MCPPermSendTestAny)
 	for k, v := range map[string]string{"api_token": "hunter2", "company": "Acme", "plain": "sk_live_hunter3"} {
 		if _, err := d.Exec(`INSERT INTO global_variables (key, value) VALUES (?, ?)`, k, v); err != nil {
 			t.Fatal(err)

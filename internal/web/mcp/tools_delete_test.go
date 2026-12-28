@@ -12,7 +12,7 @@ import (
 	"github.com/foxzi/sendry/internal/web/repository"
 )
 
-var deleteCreatePerms = []string{models.MCPPermTemplates, models.MCPPermRecip, models.MCPPermCampaigns, models.MCPPermDelete}
+var deleteCreatePerms = []string{models.MCPPermTemplates, models.MCPPermRecip, models.MCPPermCampaigns, models.MCPPermDeleteTemplates, models.MCPPermDeleteLists, models.MCPPermDeleteCampaigns}
 
 // addUser inserts a user with the role.
 func addUser(t *testing.T, d *sql.DB, id, role string) {
@@ -56,7 +56,7 @@ func TestDeleteToolsNeedDeletePermission(t *testing.T) {
 			t.Errorf("%s exposed without delete", n)
 		}
 	}
-	cs := connect(t, srv.URL, issue(t, d, models.MCPPermDelete).Token)
+	cs := connect(t, srv.URL, issue(t, d, deletePerms...).Token)
 	names := listToolNames(t, cs)
 	for _, n := range []string{"preview_delete", "delete_object"} {
 		if !slices.Contains(names, n) {
@@ -302,9 +302,36 @@ func TestDeleteRechecksInsideTransaction(t *testing.T) {
 	}
 }
 
+// Each kind of object has its own right, though the tools are shared.
+func TestDeleteRightIsPerKind(t *testing.T) {
+	d, srv := setup(t)
+	maker := connect(t, srv.URL, issue(t, d, models.MCPPermRecip).Token)
+	list := newList(t, maker, "Mine")
+
+	other := connect(t, srv.URL, issue(t, d, models.MCPPermDeleteTemplates, models.MCPPermDeleteCampaigns).Token)
+	in := map[string]any{"type": "recipient_list", "id": list, "summary_digest": "x", "expected_recipients": 0}
+	if msg := callErr(t, other, "delete_object", in); !strings.Contains(msg, "no right") {
+		t.Errorf("delete_object: %s", msg)
+	}
+	if msg := callErr(t, other, "preview_delete", map[string]any{"type": "recipient_list", "id": list}); !strings.Contains(msg, "no right") {
+		t.Errorf("preview_delete: %s", msg)
+	}
+	if !rowExists(t, d, "recipient_lists", list) {
+		t.Fatal("list deleted without the right")
+	}
+
+	cs := connect(t, srv.URL, issue(t, d, models.MCPPermDeleteLists).Token)
+	p := previewDelete(t, cs, "recipient_list", list)
+	in["summary_digest"] = p.SummaryDigest
+	call(t, cs, "delete_object", in)
+	if rowExists(t, d, "recipient_lists", list) {
+		t.Error("list not deleted with the right")
+	}
+}
+
 func TestDeleteBadInput(t *testing.T) {
 	d, srv := setup(t)
-	cs := connect(t, srv.URL, issue(t, d, models.MCPPermDelete).Token)
+	cs := connect(t, srv.URL, issue(t, d, deletePerms...).Token)
 	for _, args := range []map[string]any{
 		{"type": "user", "id": "u1"}, {"type": "api_key", "id": "x"}, {"type": "template"}, {"type": "template", "id": "nope"},
 	} {

@@ -388,6 +388,28 @@
         }, true);
     }
 
+    // tr.row-link[data-href]: a click anywhere in the row opens its page, with
+    // Ctrl/Cmd or the middle button in a new tab. The row also holds a real
+    // link for the keyboard. Controls and tips in the row keep their own click,
+    // and selecting text does not navigate.
+    function initRowLinks() {
+        function open(e) {
+            if (e.defaultPrevented || !e.target.closest) return;
+            var row = e.target.closest('tr.row-link[data-href]');
+            if (!row || e.target.closest('a, button, input, select, textarea, label, [data-tip]')) return;
+            if (e.type === 'auxclick' && e.button !== 1) return;
+            var sel = window.getSelection();
+            if (sel && !sel.isCollapsed && sel.containsNode(row, true)) return;
+            if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) {
+                window.open(row.dataset.href, '_blank', 'noopener');
+            } else {
+                window.location.href = row.dataset.href;
+            }
+        }
+        document.addEventListener('click', open);
+        document.addEventListener('auxclick', open);
+    }
+
     // Name of an icon-only button (.btn-icon-sm) shown at once on hover or
     // keyboard focus, taken from its aria-label. One shared element with
     // position: fixed, so scrolling tables do not clip it. The native title
@@ -457,6 +479,7 @@
         initListDeleteDialog();
         initFlashMessages();
         initTips();
+        initRowLinks();
     }
 
     // Run on DOM ready

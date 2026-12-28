@@ -388,3 +388,40 @@ func TestMigrate_BackfillsJobCampaignSettings(t *testing.T) {
 		t.Errorf("a stored row was replaced:\n%s\n%s", data, data2)
 	}
 }
+
+// The first user becomes an administrator only while there is none.
+func TestMigrate_FirstAdmin(t *testing.T) {
+	d, err := New(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	d.SetMaxOpenConns(1)
+	role := func() (r string) {
+		t.Helper()
+		if err := d.Migrate(); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.QueryRow(`SELECT role FROM users WHERE id = 'first'`).Scan(&r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	exec := func(q string) {
+		t.Helper()
+		if _, err := d.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO users (id, email, password_hash, role, created_at) VALUES ('first', 'a@example.com', 'x', 'user', '2026-01-01'), ('second', 'b@example.com', 'x', 'user', '2026-01-02')`)
+	if r := role(); r != "admin" {
+		t.Errorf("no administrator: the first user is %q", r)
+	}
+	exec(`UPDATE users SET role = CASE id WHEN 'first' THEN 'user' ELSE 'admin' END`)
+	if r := role(); r != "user" {
+		t.Errorf("a demoted first user became %q again", r)
+	}
+}

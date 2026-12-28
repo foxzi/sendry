@@ -12,6 +12,9 @@ import (
 // TXTLookup matches net.Resolver.LookupTXT; tests replace it.
 type TXTLookup func(ctx context.Context, name string) ([]string, error)
 
+// NoteDiffers is the Note of a record that is not the recommended one.
+const NoteDiffers = "differs"
+
 // CompareWithRecommended marks SPF, DKIM and DMARC results that exist but
 // differ from the recommended values, and recounts the summary. It is shared
 // by the panel's domain page and the MCP tool so both report the same.
@@ -39,7 +42,7 @@ func CompareWithRecommended(ctx context.Context, res *dnscheck.DomainCheckResult
 			r.Message = "Matches the recommended value"
 		} else {
 			r.Status = "warning"
-			r.Message = "Differs from the recommended value (see Recommended DNS Records below)"
+			r.Message, r.Note = "Differs from the recommended value", NoteDiffers
 		}
 	}
 

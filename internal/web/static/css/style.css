@@ -1237,6 +1237,11 @@ label.dns-rec-head {
     background: var(--bg);
 }
 
+/* The whole row opens the page of its data-href (app.js) */
+.table tr.row-link {
+    cursor: pointer;
+}
+
 /* Buttons */
 .btn {
     display: inline-flex;
@@ -1847,6 +1852,35 @@ code {
     margin-top: 1rem;
     border-top: 1px solid var(--border);
 }
+
+/* The switch of table-pages.js, when everything fits on one page */
+.pagination[hidden],
+.pagination [hidden] {
+    display: none;
+}
+
+/* Page switch of a long table: stays at the bottom of the window. Goes right after
+   the .card-body with the table, so that it sticks for the whole table */
+.pagination-sticky {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin-top: 0;
+    padding: 0.75rem 1.5rem;
+    border-radius: 0 0 var(--radius) var(--radius);
+    background: linear-gradient(var(--cf-band), var(--cf-band)), var(--bg-card);
+}
+
+/* It appears only when a few rows are on the screen: a sticky element keeps its
+   margin inside its parent, so it never rises above this height. The table takes
+   the margin back, there is no gap in the layout */
+@supports selector(:has(a)) {
+    .pagination-sticky { margin-top: 25rem; }
+    :has(+ .pagination-sticky:not([hidden])) { margin-bottom: -25rem; }
+}
+
+/* The card goes on below the switch */
+.mcp-list .pagination-sticky { border-radius: 0; }
 
 .pagination-info {
     color: var(--text-muted);
@@ -4236,7 +4270,153 @@ td.actions form {
 .mcp-token-perms { white-space: nowrap; }
 .mcp-token-perms-count { border-bottom: 1px dashed var(--text-muted); }
 .mcp-row-off td { color: var(--text-muted); }
+/* Phones: each token becomes a block with labelled fields */
+@media (max-width: 640px) {
+    .mcp-table, .mcp-table tbody, .mcp-table tr, .mcp-table td { display: block; }
+    .mcp-table thead { display: none; }
+    .mcp-table tr { padding: .75rem 1rem; border-bottom: 1px solid var(--border); }
+    .mcp-table tbody tr:last-child { border-bottom: 0; }
+    .table-wrap .mcp-table td { border: 0; padding: .25rem 0; }
+    .mcp-table td[data-label] { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); column-gap: .5rem; }
+    .mcp-table td[data-label]::before { content: attr(data-label); color: var(--text-muted); font-size: .8rem; }
+    .mcp-table td[data-label] .cell-sub { grid-column: 2; white-space: normal; }
+    .mcp-table .cell-title { overflow-wrap: anywhere; }
+    .mcp-table .actions { width: auto; }
+    .mcp-table .actions:not(:has(form)) { display: none; }
+}
 .sr-only {
     position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
     overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* Domain form: what a section is for on the left, its controls on the right */
+.page-header h1.df-title { overflow-wrap: anywhere; }
+.df { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); }
+.df-sec { display: grid; grid-template-columns: 18rem minmax(0, 1fr); gap: 1rem 3rem; padding: 2rem 1.75rem; border-bottom: 1px solid var(--border); }
+.df-about h2 { font-size: 1.0625rem; font-weight: 600; line-height: 1.35; }
+.df-about p { margin-top: .375rem; font-size: .875rem; color: var(--text-muted); }
+.df .input { width: 100%; }
+.df textarea.input { resize: vertical; }
+
+.df-modes { border: 1px solid var(--border); border-radius: var(--radius); }
+.df-modes > * + * { border-top: 1px solid var(--border); }
+.df-mode { display: flex; gap: .625rem; align-items: baseline; padding: .5rem .875rem; line-height: 1.4; cursor: pointer; }
+.df-mode input { flex: none; accent-color: var(--primary); }
+.df-mode > span > * { display: block; }
+.df-mode b { font-size: .9375rem; font-weight: 600; }
+.df-mode b + span { font-size: .8125rem; color: var(--text-muted); }
+.df-mode:hover b { color: var(--primary); }
+.df-modes > :first-child { border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0; }
+.df-modes > :last-child { border-radius: 0 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px); }
+.df-modes > :has(input[type="radio"]:checked) { background: var(--primary-soft); box-shadow: inset 3px 0 0 var(--primary); }
+.df-mode input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.df-mode-more { padding: .25rem .875rem .875rem 2.3125rem; }
+
+.df-field > label, .df-mode-more > label { display: block; margin-bottom: .375rem; font-size: .875rem; font-weight: 500; }
+.df-help { margin-top: .375rem; font-size: .8125rem; color: var(--text-muted); }
+.df-warn { margin-top: .5rem; padding: .5rem .75rem; border-radius: 6px; background: var(--warning-soft); font-size: .875rem; }
+
+.df-switch { display: inline-flex; align-items: center; gap: .75rem; font-weight: 500; cursor: pointer; }
+.df-switch input { appearance: none; flex: none; position: relative; width: 2.5rem; height: 1.5rem; border-radius: .75rem; background: var(--text-muted); cursor: pointer; transition: background .15s; }
+.df-switch input::before { content: ""; position: absolute; top: 3px; left: 3px; width: 1.125rem; height: 1.125rem; border-radius: 50%; background: #fff; transition: transform .15s; }
+.df-switch input:checked { background: var(--primary); }
+.df-switch input:checked::before { transform: translateX(1rem); }
+.df-switch input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.df-dkim { display: grid; gap: 1rem; margin-top: 1.25rem; }
+.df-dkim[hidden] { display: none; }
+.df-dns { font-size: .875rem; color: var(--text-muted); }
+.df-dns code { color: var(--text); overflow-wrap: anywhere; }
+
+.df-servers { display: flex; flex-wrap: wrap; gap: .625rem 1.75rem; align-self: center; }
+.df-servers label { cursor: pointer; }
+
+.df-limits { display: grid; gap: 1rem; }
+.df-limits .df-warn { margin: 0; }
+.df-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; align-items: end; }
+
+.df-foot { position: sticky; bottom: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: .75rem 2rem; padding: 1rem 1.75rem; border-top: 1px solid var(--border); border-radius: 0 0 var(--radius) var(--radius); background: linear-gradient(var(--cf-band), var(--cf-band)), var(--bg-card); }
+.df-foot p { font-size: .875rem; color: var(--text-muted); max-width: 34rem; }
+.df-foot-btns { display: flex; flex: none; gap: .5rem; margin-left: auto; }
+
+@media (max-width: 900px) {
+    .df-sec { grid-template-columns: minmax(0, 1fr); padding: 1.5rem 1.25rem; }
+        }
+@media (max-width: 640px) {
+    .df-grid { grid-template-columns: minmax(0, 1fr); }
+    .df-foot { flex-direction: column; align-items: stretch; }
+    .df-foot-btns { margin-left: 0; }
+    .df-foot-btns .btn { flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .df-switch input, .df-switch input::before, }
+
+/* Domain page: the same two columns as the domain form (.df) */
+.df-back { display: inline-block; margin-bottom: .25rem; font-size: .8125rem; color: var(--text-muted); }
+.df-page > .df + .df { margin-top: 1.5rem; }
+.df > .df-sec:last-child, .df-sec:has(+ .df-foot) { border-bottom: 0; }
+.df-about h2 .badge { margin-left: .25rem; vertical-align: .125em; }
+
+.dv-state { display: flex; align-items: center; gap: .875rem; margin-bottom: 1.5rem; padding: 1rem 1.75rem; border-radius: var(--radius); background: var(--cf-band); }
+.dv-state .srv-icon { flex: none; width: 1.5rem; height: 1.5rem; }
+.dv-state--synced { background: var(--success-soft); }
+.dv-state--sync { background: var(--warning-soft); }
+.dv-state--failed { background: var(--error-soft); }
+.dv-state-text { flex: 1; min-width: 0; }
+.dv-state-text > * { display: block; }
+.dv-state-text strong { font-weight: 600; }
+.dv-state-text span { font-size: .875rem; }
+
+.dv-lead { display: flex; align-items: baseline; gap: .75rem; }
+.dv-lead .badge { flex: none; }
+.dv-addrs { list-style: none; margin-top: .75rem; }
+.dv-addrs li { overflow-wrap: anywhere; }
+.dv-dl { display: grid; gap: .375rem; align-content: start; }
+.dv-dl > div { display: flex; flex-wrap: wrap; gap: 0 .75rem; }
+.dv-dl dt { min-width: 17rem; }
+
+.dv-servers { list-style: none; }
+.dv-servers li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 9rem; gap: .25rem 1rem; align-items: baseline; padding: .75rem 0; border-top: 1px solid var(--border); }
+.dv-servers li:first-child { border-top: 0; padding-top: 0; }
+.dv-servers li:last-child { padding-bottom: 0; }
+.dv-servers form { text-align: right; }
+.dv-srv-name { overflow-wrap: anywhere; }
+.dv-srv-date { margin-left: .5rem; font-size: .8125rem; color: var(--text-muted); white-space: nowrap; }
+.dv-srv-error { grid-column: 1 / -1; font-size: .875rem; color: var(--error); overflow-wrap: anywhere; }
+
+.dv-link { padding: 0; border: 0; background: none; font: inherit; font-size: .875rem; color: var(--primary); cursor: pointer; }
+.dv-link:hover { text-decoration: underline; }
+.dv-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 2px; }
+.dv-gap { margin-top: 1rem; }
+.alert.dv-gap { margin-bottom: 0; }
+.dv-break { overflow-wrap: anywhere; }
+
+.dv-publish { margin-bottom: 1rem; }
+.dv-publish .df-warn { margin: 0; }
+.dv-hosting { display: grid; gap: 1.5rem; }
+.dv-hosting h3 { margin-bottom: .25rem; font-size: .875rem; font-weight: 600; }
+.dv-hosting code { overflow-wrap: anywhere; }
+.dv-plan { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin: .75rem 0; list-style: none; }
+
+.df-sec.dv-row { padding-top: 1.125rem; padding-bottom: 1.125rem; }
+.dv-head { padding: 1.25rem 1.75rem; border-bottom: 1px solid var(--border); border-radius: var(--radius) var(--radius) 0 0; background: var(--cf-band); }
+.dv-head h2 { font-size: 1.0625rem; font-weight: 600; }
+.dv-head p { margin-top: .25rem; max-width: 80ch; font-size: .875rem; color: var(--text-muted); }
+.dv-rec { display: grid; gap: .25rem; }
+.dv-rec dt { font-size: .8125rem; color: var(--text-muted); }
+.dv-rec dd { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: .625rem; }
+.dv-rec dd:last-child { margin-bottom: 0; }
+.dv-rec dd code { min-width: 0; overflow-wrap: anywhere; }
+.dv-rec dd .dv-link { flex: none; }
+
+.dv-delete { border-color: var(--error); background: transparent; color: var(--error); }
+.dv-delete:hover { background: var(--error); color: #fff; }
+
+@media (max-width: 900px) {
+    .dv-state { padding-left: 1.25rem; padding-right: 1.25rem; }
+}
+@media (max-width: 640px) {
+    .dv-state { flex-wrap: wrap; }
+    .dv-state form, .dv-state form .btn { width: 100%; }
+    .dv-servers li { grid-template-columns: minmax(0, 1fr) auto; }
+    .dv-srv-state { grid-column: 1 / -1; grid-row: 2; }
 }

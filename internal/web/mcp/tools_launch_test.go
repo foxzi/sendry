@@ -59,14 +59,14 @@ func TestToolNamesLaunchGroup(t *testing.T) {
 		t.Errorf("definition: %+v", def)
 	}
 	for _, n := range launchToolNames {
-		if slices.Contains(s.ToolNames([]string{models.MCPPermRead, models.MCPPermSendTest, models.MCPPermJobs, models.MCPPermCampaigns, models.MCPPermPII}), n) {
+		if slices.Contains(s.ToolNames([]string{models.MCPPermRead, models.MCPPermTestEmail, models.MCPPermPilot, models.MCPPermJobs, models.MCPPermCampaigns, models.MCPPermPII}), n) {
 			t.Errorf("%s exposed without launch", n)
 		}
 	}
 }
 
 func TestLaunchToolsNeedPermission(t *testing.T) {
-	_, cs, _ := sendTestSetup(t, nil, models.MCPPermSendTest, models.MCPPermJobs)
+	_, cs, _ := sendTestSetup(t, nil, models.MCPPermTestEmail, models.MCPPermPilot, models.MCPPermJobs)
 	names := listToolNames(t, cs)
 	for _, n := range launchToolNames {
 		if slices.Contains(names, n) {
@@ -881,7 +881,7 @@ func TestScheduledLaunchIsCancelledThroughMCP(t *testing.T) {
 }
 
 func TestSenderDomainIsCheckedBeforeLaunch(t *testing.T) {
-	d, cs := launchSetup(t, models.MCPPermSendTest)
+	d, cs := launchSetup(t, models.MCPPermTestEmail, models.MCPPermPilot)
 	c, _ := testCampaign(t, d, "One")
 	list := pilotList(t, d, "active", "active")
 	setSender := func(from string) {
@@ -963,7 +963,7 @@ func sentPilot(t *testing.T, d *sql.DB, cs *sdk.ClientSession, c *models.Campaig
 }
 
 func TestPilotWarnings(t *testing.T) {
-	d, cs := launchSetup(t, models.MCPPermSendTest, models.MCPPermCampaigns)
+	d, cs := launchSetup(t, models.MCPPermTestEmail, models.MCPPermPilot, models.MCPPermCampaigns)
 	c := trackedCampaign(t, d, "One {{Company}}", "Two")
 	list := pilotList(t, d, "active", "active", "active", "active")
 	preview := func(list string) (previewLaunchOut, string) {

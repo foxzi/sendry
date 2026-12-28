@@ -21,8 +21,8 @@ func (h *Handlers) UserList(w http.ResponseWriter, r *http.Request) {
 		"Title":  "Users",
 		"Active": "users",
 		"User":   h.getUserFromContext(r),
-		"Users":  users,
 	}
+	data["Users"] = listPage(r, data, users)
 
 	h.render(w, "settings_users", data)
 }

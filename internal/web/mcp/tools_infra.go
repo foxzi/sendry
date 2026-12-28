@@ -34,6 +34,8 @@ func (s *Server) infraTools() []tool {
 		{name: "check_domain_dns", perm: models.MCPPermRead, add: s.addCheckDomainDNS},
 		{name: "list_recipient_lists", perm: models.MCPPermRead, add: s.addListRecipientLists},
 		{name: "list_sends", perm: models.MCPPermRead, add: s.addListSends},
+		{name: "get_send", perm: models.MCPPermRead, add: s.addGetSend},
+		{name: "get_send_stats", perm: models.MCPPermRead, add: s.addGetSendStats},
 	}
 }
 
@@ -436,7 +438,7 @@ type listListsOut struct {
 func (s *Server) addListRecipientLists(srv *sdk.Server, _ *models.MCPAuth) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "list_recipient_lists",
-		Description: "List recipient lists with counters only (total, active, inactive). Addresses of recipients are never returned.",
+		Description: "List recipient lists with counters only (total, active, inactive). It returns no addresses: list_recipients does, with the right to see recipients.",
 		Annotations: readOnly("List recipient lists"),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in listListsIn) (*sdk.CallToolResult, listListsOut, error) {
 		list, total, err := s.recipient.ListLists(models.RecipientListFilter{Search: in.Search, Limit: clampLimit(in.Limit), Offset: max(in.Offset, 0)})
@@ -449,73 +451,6 @@ func (s *Server) addListRecipientLists(srv *sdk.Server, _ *models.MCPAuth) {
 				ID: l.ID, Name: l.Name, Description: l.Description, Source: l.SourceType,
 				Total: l.TotalCount, Active: l.ActiveCount, Inactive: l.TotalCount - l.ActiveCount, UpdatedAt: l.UpdatedAt,
 				PilotAllowed: !repository.NeedsReviewOf(&l),
-			})
-		}
-		return nil, out, nil
-	})
-}
-
-// ---- list_sends
-
-type listSendsIn struct {
-	Status string `json:"status,omitempty" jsonschema:"only sends in this status"`
-	Domain string `json:"domain,omitempty" jsonschema:"only sends from this sender domain"`
-	Server string `json:"server,omitempty" jsonschema:"only sends through this MTA server"`
-	Kind   string `json:"kind,omitempty" jsonschema:"api (sent through the panel API) or test (test emails)"`
-	Limit  int    `json:"limit,omitempty" jsonschema:"how many sends to return, 20 by default, at most 100"`
-	Offset int    `json:"offset,omitempty" jsonschema:"how many sends to skip, for paging"`
-}
-
-var listSendsSchema = enumSchema[listSendsIn](map[string][]string{
-	"status": {models.SendStatusPending, models.SendStatusQueued, models.SendStatusSent, models.SendStatusFailed},
-	"kind":   {models.SendKindAPI, models.SendKindTest},
-})
-
-type sendOut struct {
-	ID         string     `json:"id"`
-	CreatedAt  time.Time  `json:"created_at"`
-	SentAt     *time.Time `json:"sent_at,omitempty"`
-	Status     string     `json:"status"`
-	Kind       string     `json:"kind"`
-	From       string     `json:"from" jsonschema:"sender; only its domain without the pii right"`
-	Recipients []string   `json:"recipients" jsonschema:"addresses with the pii right, otherwise only @domain"`
-	Subject    string     `json:"subject,omitempty"`
-	Template   string     `json:"template,omitempty"`
-	Server     string     `json:"server,omitempty"`
-	Opens      int        `json:"open_count"`
-	Clicks     int        `json:"click_count"`
-	Error      string     `json:"error,omitempty"`
-}
-
-type listSendsOut struct {
-	Sends   []sendOut `json:"sends"`
-	Total   int       `json:"total"`
-	HasMore bool      `json:"has_more"`
-}
-
-func (s *Server) addListSends(srv *sdk.Server, auth *models.MCPAuth) {
-	pii := auth.Can(models.MCPPermPII)
-	sdk.AddTool(srv, &sdk.Tool{
-		Name:        "list_sends",
-		InputSchema: listSendsSchema,
-		Description: "List individual emails sent through the panel API and test emails (the panel's Sends page), newest first, with status, opens and clicks. Campaign launches are in list_jobs.",
-		Annotations: readOnly("List sends"),
-	}, func(ctx context.Context, _ *sdk.CallToolRequest, in listSendsIn) (*sdk.CallToolResult, listSendsOut, error) {
-		list, total, err := s.sends.List(models.SendFilter{
-			Status: in.Status, SenderDomain: in.Domain, ServerName: in.Server, Kind: in.Kind,
-			Limit: clampLimit(in.Limit), Offset: max(in.Offset, 0),
-		})
-		if err != nil {
-			return nil, listSendsOut{}, s.internal("list sends", err)
-		}
-		out := listSendsOut{Sends: make([]sendOut, 0, len(list)), Total: total, HasMore: hasMore(in.Offset, len(list), total)}
-		for _, d := range list {
-			to := repository.FromJSON(d.ToAddresses)
-			out.Sends = append(out.Sends, sendOut{
-				ID: d.ID, CreatedAt: d.CreatedAt, SentAt: d.SentAt, Status: d.Status, Kind: d.Kind,
-				From: addrOut(d.FromAddress, pii), Recipients: recipientsOut(to, pii), Subject: subjectOut(d.Subject, pii),
-				Template: d.TemplateName, Server: d.ServerName, Opens: d.OpenCount, Clicks: d.ClickCount,
-				Error: cleanError(d.ErrorMessage, pii),
 			})
 		}
 		return nil, out, nil

@@ -78,18 +78,6 @@
             </tbody>
         </table>
         </div>
-
-        {{if gt .TotalPages 1}}
-        <div class="pagination">
-            {{if gt .Page 1}}
-            <a href="/templates?page={{sub .Page 1}}{{if .Search}}&search={{.Search}}{{end}}{{if .Folder}}&folder={{.Folder}}{{end}}" class="btn btn-sm" data-i18n="tpl.prev">&laquo; Prev</a>
-            {{end}}
-            <span class="pagination-info"><span data-i18n="common.page">Page</span> {{.Page}} <span data-i18n="common.of">of</span> {{.TotalPages}} ({{.Total}} <span data-i18n="tpl.total_lc">total</span>)</span>
-            {{if lt .Page .TotalPages}}
-            <a href="/templates?page={{add .Page 1}}{{if .Search}}&search={{.Search}}{{end}}{{if .Folder}}&folder={{.Folder}}{{end}}" class="btn btn-sm" data-i18n="tpl.next">Next &raquo;</a>
-            {{end}}
-        </div>
-        {{end}}
         {{else if or .Search .Folder}}
         <div class="empty-state">
             <p data-i18n="common.nothing_found">Nothing found</p>
@@ -102,5 +90,16 @@
         </div>
         {{end}}
     </div>
+    {{if and .Templates (gt .TotalPages 1)}}
+    <div class="pagination pagination-sticky">
+        {{if gt .Page 1}}
+        <a href="/templates?page={{sub .Page 1}}{{if .Search}}&search={{.Search}}{{end}}{{if .Folder}}&folder={{.Folder}}{{end}}" class="btn btn-sm" data-i18n="tpl.prev">&laquo; Prev</a>
+        {{end}}
+        <span class="pagination-info"><span data-i18n="common.page">Page</span> {{.Page}} <span data-i18n="common.of">of</span> {{.TotalPages}} ({{.Total}} <span data-i18n="tpl.total_lc">total</span>)</span>
+        {{if lt .Page .TotalPages}}
+        <a href="/templates?page={{add .Page 1}}{{if .Search}}&search={{.Search}}{{end}}{{if .Folder}}&folder={{.Folder}}{{end}}" class="btn btn-sm" data-i18n="tpl.next">Next &raquo;</a>
+        {{end}}
+    </div>
+    {{end}}
 </div>
 {{end}}

@@ -30,11 +30,11 @@ func (h *Handlers) GlobalVariables(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := map[string]any{
-		"Title":     "Variables",
-		"Active":    "variables",
-		"User":      h.getUserFromContext(r),
-		"Variables": vars,
+		"Title":  "Variables",
+		"Active": "variables",
+		"User":   h.getUserFromContext(r),
 	}
+	data["Variables"] = listPage(r, data, vars)
 
 	h.render(w, "settings_variables", data)
 }

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -123,5 +124,33 @@ func TestAuditLines(t *testing.T) {
 	want := `new"variables.new": "1",|old"variables.gone": "2",|old"track_opens": false|new"track_opens": true`
 	if s := strings.Join(got, "|"); s != want {
 		t.Errorf("got %s, want %s", s, want)
+	}
+}
+
+func TestGlobalVariablesPages(t *testing.T) {
+	h, _ := newDKIMTestHandlers(t)
+	for i := range 30 {
+		if err := h.settings.SetVariable(fmt.Sprintf("var_%02d", i), "v", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// a page past the end, e.g. after deleting its last variable, shows the last one
+	for query, want := range map[string][]string{
+		"":         {"var_00", "var_24", "page=2"},
+		"?page=2":  {"var_25", "var_29", "page=1"},
+		"?page=99": {"var_25", "var_29", "page=1"},
+		"?page=-1": {"var_00", "var_24", "page=2"},
+	} {
+		rec := httptest.NewRecorder()
+		h.GlobalVariables(rec, httptest.NewRequest(http.MethodGet, "/settings/variables"+query, nil))
+		body := rec.Body.String()
+		for _, w := range want {
+			if !strings.Contains(body, w) {
+				t.Errorf("%q: no %q", query, w)
+			}
+		}
+		if n := strings.Count(body, "<code>{{var_"); n != 25 && n != 5 {
+			t.Errorf("%q: %d variables on the page", query, n)
+		}
 	}
 }

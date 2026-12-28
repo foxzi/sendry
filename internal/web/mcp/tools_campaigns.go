@@ -585,7 +585,7 @@ func (s *Server) addUpdateCampaign(srv *sdk.Server, auth *models.MCPAuth) {
 				}
 				jobs = slices.DeleteFunc(jobs, func(j repository.UnfinishedJob) bool { return j.Frozen })
 				state := []any{c.ID, live, c.Name, c.FromEmail, c.FromName, c.ReplyTo, c.Variables, c.TrackOpens, c.TrackClicks, c.AddUTM}
-				if err := confirmScheduled("update_campaign", in.ConfirmCode, strings.Join(live, ", "), jobs, state); err != nil {
+				if err := s.confirmScheduled(auth, "update_campaign", in.ConfirmCode, strings.Join(live, ", "), jobs, state); err != nil {
 					return err
 				}
 			}

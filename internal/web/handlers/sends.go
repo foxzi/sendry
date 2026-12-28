@@ -49,7 +49,7 @@ func (h *Handlers) SendsList(w http.ResponseWriter, r *http.Request) {
 
 	// Get stats
 	sendStats, _ := h.sends.GetStats(models.SendFilter{})
-	errorCounts, err := h.sends.ErrorCounts()
+	errorCounts, err := h.sends.ErrorCounts(models.SendFilter{})
 	if err != nil {
 		h.logger.Error("failed to count send errors", "error", err)
 	}

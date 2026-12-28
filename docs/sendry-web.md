@@ -296,10 +296,11 @@ Each key has permissions, set in Settings → API keys:
 
 A key needs at least one permission. A request outside the key's permissions gets `403` with `"code": "PERMISSION_DENIED"`. Keys created before permissions existed have only `send` (the old values `template` and `status` count as `send`).
 
-Besides the usual message fields (`from`, `to`, `subject`, `html`, `template_id`, `data`, and others), send requests accept optional tracking fields:
+Besides the usual message fields (`from`, `to`, `subject`, `html`, `template_id`, `data`, and others), send requests accept optional fields:
 
 | Field | Type | Description |
 |-------|------|-------------|
+| `from_name` | string | Sender display name shown next to the address. Any characters, encoded automatically. `from` itself must be a bare address |
 | `track_opens` | boolean | Insert the open pixel. Default `false` |
 | `track_clicks` | boolean | Rewrite links to tracking links. Default `false` |
 
@@ -373,7 +374,7 @@ Common use cases:
 
 #### `spf_include`
 
-Special global variable used by **Domains → Recommended DNS Records** and by the [`dns-sync` command](dns-sync.md).
+Special global variable used by **Domains → Recommended records** and by the [`dns-sync` command](dns-sync.md).
 
 - Key: `spf_include`
 - Value: SPF domain of your upstream provider without `include:` or `v=spf1`, for example `_spf.mailgun.org` or `spf.sendgrid.net`.

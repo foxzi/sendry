@@ -59,18 +59,6 @@
             </tbody>
         </table>
         </div>
-
-        {{if gt .TotalPages 1}}
-        <div class="pagination">
-            {{if gt .Page 1}}
-            <a data-i18n="cmp.prev" href="/jobs?page={{sub .Page 1}}{{if .Status}}&status={{.Status}}{{end}}" class="btn btn-sm">&laquo; Prev</a>
-            {{end}}
-            <span class="pagination-info"><span data-i18n="common.page">Page</span> {{.Page}} <span data-i18n="common.of">of</span> {{.TotalPages}} ({{.Total}} <span data-i18n="cmp.total_lc">total</span>)</span>
-            {{if lt .Page .TotalPages}}
-            <a data-i18n="cmp.next" href="/jobs?page={{add .Page 1}}{{if .Status}}&status={{.Status}}{{end}}" class="btn btn-sm">Next &raquo;</a>
-            {{end}}
-        </div>
-        {{end}}
         {{else}}
         <div class="empty-state">
             <p data-i18n="cmp.no_runs">No runs yet</p>
@@ -78,5 +66,16 @@
         </div>
         {{end}}
     </div>
+    {{if and .Jobs (gt .TotalPages 1)}}
+    <div class="pagination pagination-sticky">
+        {{if gt .Page 1}}
+        <a data-i18n="cmp.prev" href="/jobs?page={{sub .Page 1}}{{if .Status}}&status={{.Status}}{{end}}" class="btn btn-sm">&laquo; Prev</a>
+        {{end}}
+        <span class="pagination-info"><span data-i18n="common.page">Page</span> {{.Page}} <span data-i18n="common.of">of</span> {{.TotalPages}} ({{.Total}} <span data-i18n="cmp.total_lc">total</span>)</span>
+        {{if lt .Page .TotalPages}}
+        <a data-i18n="cmp.next" href="/jobs?page={{add .Page 1}}{{if .Status}}&status={{.Status}}{{end}}" class="btn btn-sm">Next &raquo;</a>
+        {{end}}
+    </div>
+    {{end}}
 </div>
 {{end}}

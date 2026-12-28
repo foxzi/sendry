@@ -129,6 +129,9 @@ func New(cfg *config.Config, db *db.DB, logger *slog.Logger, v *views.Engine, oi
 	}
 }
 
+// DNSProviders are the DNS hosting accounts of the config.
+func (h *Handlers) DNSProviders() []dnsprovider.Provider { return h.dnsProviders }
+
 // Health check
 func (h *Handlers) Health(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")

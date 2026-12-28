@@ -313,10 +313,11 @@ POST   /api/v1/lists/{id}/recipients/{email}/resubscribe   # право: lists
 
 Поля `unsubscribed_at` и `unsubscribed_by` (`link`, `one_click`, `manual`, `api`) есть только у отписанного адреса.
 
-Помимо обычных полей письма (`from`, `to`, `subject`, `html`, `template_id`, `data` и других), запросы на отправку принимают необязательные поля трекинга:
+Помимо обычных полей письма (`from`, `to`, `subject`, `html`, `template_id`, `data` и других), запросы на отправку принимают необязательные поля:
 
 | Поле | Тип | Описание |
 |------|-----|----------|
+| `from_name` | string | Имя отправителя, которое почтовая программа показывает рядом с адресом. Любые символы, кодируется автоматически. В самом `from` должен быть только адрес |
 | `track_opens` | boolean | Вставить пиксель открытия. По умолчанию `false` |
 | `track_clicks` | boolean | Заменять ссылки на трекинговые. По умолчанию `false` |
 
@@ -390,7 +391,7 @@ HTML шаблона:
 
 #### `spf_include`
 
-Специальная глобальная переменная, которая используется в разделе **Domains → Recommended DNS Records** и командой [`dns-sync`](dns-sync.ru.md).
+Специальная глобальная переменная, которая используется в разделе **Domains → Recommended records** и командой [`dns-sync`](dns-sync.ru.md).
 
 - Ключ: `spf_include`
 - Значение: SPF-домен вашего провайдера без `include:` и без `v=spf1`, например `_spf.mailgun.org` или `spf.sendgrid.net`.

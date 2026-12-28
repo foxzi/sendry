@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 )
 
@@ -234,4 +235,23 @@ func (c *Client) CheckIP(ctx context.Context, ip string) (*IPCheckResult, error)
 		return nil, err
 	}
 	return &resp, nil
+}
+
+// ListSandbox lists messages the server captured instead of delivering,
+// newest first. domain and mode filter them when not empty.
+func (c *Client) ListSandbox(ctx context.Context, domain, mode string, limit, offset int) ([]*SandboxMessage, error) {
+	q := url.Values{"limit": {strconv.Itoa(limit)}, "offset": {strconv.Itoa(offset)}}
+	if domain != "" {
+		q.Set("domain", domain)
+	}
+	if mode != "" {
+		q.Set("mode", mode)
+	}
+	var resp struct {
+		Messages []*SandboxMessage `json:"messages"`
+	}
+	if err := c.request(ctx, http.MethodGet, "/api/v1/sandbox/messages?"+q.Encode(), nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Messages, nil
 }

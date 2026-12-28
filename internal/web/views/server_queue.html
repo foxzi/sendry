@@ -11,17 +11,17 @@
     </div>
 </div>
 
-<div class="card">
+<div class="card scroll-target">
     <div class="card-header">
         <span>{{.Total}} <span data-i18n="queue.messages_in_queue">messages in queue</span></span>
         {{if .Messages}}
-        <div class="filter-form table-filter"><input type="search" id="queue-search" class="input" data-i18n-placeholder="infra.search_by_id_from_to_subject" placeholder="Search by ID, From, To, Subject..."></div>
+        <div class="filter-form table-filter"><input type="search" class="input" data-i18n-placeholder="infra.search_by_id_from_to_subject" placeholder="Search by ID, From, To, Subject..."></div>
         {{end}}
     </div>
     <div class="card-body">
         {{if .Messages}}
         <div class="table-scroll">
-        <table class="table" id="queue-table">
+        <table class="table" data-table-pages>
             <thead>
                 <tr>
                     <th class="sortable" data-col="0" data-i18n="common.id">ID</th>
@@ -62,48 +62,8 @@
         </div>
         {{end}}
     </div>
+    {{if .Messages}}{{template "table_pager"}}{{end}}
 </div>
 
-{{if .Messages}}
-<script>
-(function() {
-    var search = document.getElementById('queue-search');
-    var table = document.getElementById('queue-table');
-    var tbody = table.querySelector('tbody');
-    var rows = Array.from(tbody.querySelectorAll('tr'));
-
-    // Search
-    search.addEventListener('input', function() {
-        var q = this.value.toLowerCase();
-        rows.forEach(function(row) {
-            var text = row.textContent.toLowerCase();
-            row.style.display = text.indexOf(q) !== -1 ? '' : 'none';
-        });
-    });
-
-    // Sort
-    var headers = table.querySelectorAll('th.sortable');
-    var sortDir = {};
-    headers.forEach(function(th) {
-        th.style.cursor = 'pointer';
-        th.addEventListener('click', function() {
-            var col = parseInt(th.dataset.col);
-            var dir = sortDir[col] === 'asc' ? 'desc' : 'asc';
-            sortDir[col] = dir;
-
-            headers.forEach(function(h) { h.classList.remove('sort-asc', 'sort-desc'); });
-            th.classList.add(dir === 'asc' ? 'sort-asc' : 'sort-desc');
-
-            rows.sort(function(a, b) {
-                var aVal = a.cells[col].textContent.trim();
-                var bVal = b.cells[col].textContent.trim();
-                var cmp = aVal.localeCompare(bVal);
-                return dir === 'asc' ? cmp : -cmp;
-            });
-            rows.forEach(function(row) { tbody.appendChild(row); });
-        });
-    });
-})();
-</script>
-{{end}}
+{{if .Messages}}<script src="/static/js/table-pages.js"></script>{{end}}
 {{end}}

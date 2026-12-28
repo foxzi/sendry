@@ -1,0 +1,21 @@
+{{/* Page switch of a long list, goes right after the table block (.card-body).
+     list_pager: pages of the server, the data comes from listPage().
+     table_pager: pages in the browser, for tables loaded as a whole (table-pages.js). */}}
+{{define "list_pager"}}{{if gt .TotalPages 1}}
+    <div class="pagination pagination-sticky">
+        {{if gt .Page 1}}
+        <a href="{{.PrevURL}}" class="btn btn-sm" data-i18n="cmp.prev">&laquo; Prev</a>
+        {{end}}
+        <span class="pagination-info"><span data-i18n="common.page">Page</span> {{.Page}} <span data-i18n="common.of">of</span> {{.TotalPages}} ({{.Total}} <span data-i18n="cmp.total_lc">total</span>)</span>
+        {{if lt .Page .TotalPages}}
+        <a href="{{.NextURL}}" class="btn btn-sm" data-i18n="cmp.next">Next &raquo;</a>
+        {{end}}
+    </div>
+{{end}}{{end}}
+{{define "table_pager"}}
+    <div class="pagination pagination-sticky" data-table-pager hidden>
+        <button type="button" class="btn btn-sm" data-page-step="-1" data-i18n="cmp.prev">&laquo; Prev</button>
+        <span class="pagination-info"><span data-i18n="common.page">Page</span> <span data-page-now></span> <span data-i18n="common.of">of</span> <span data-page-total></span></span>
+        <button type="button" class="btn btn-sm" data-page-step="1" data-i18n="cmp.next">Next &raquo;</button>
+    </div>
+{{end}}

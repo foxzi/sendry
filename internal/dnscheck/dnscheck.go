@@ -59,6 +59,7 @@ type CheckResult struct {
 	Status  string `json:"status"` // ok, warning, error, not_found
 	Value   string `json:"value,omitempty"`
 	Message string `json:"message,omitempty"`
+	Note    string `json:"note,omitempty"` // machine-readable reason, set by callers that compare the records
 }
 
 // DomainCheckResult contains all DNS check results for a domain

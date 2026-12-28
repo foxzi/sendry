@@ -338,3 +338,75 @@ func TestUpdateBlock(t *testing.T) {
 		t.Errorf("audit: %d %v", n, err)
 	}
 }
+
+func TestCreateBlock(t *testing.T) {
+	d, cs, tpl := sectionSetup(t)
+	repo := repository.NewBlockRepository(d)
+	if err := repo.Create(&models.EmailBlock{Name: "Баннер", Category: "promo", HTML: "<tr><td>Hi {{Name}}</td></tr>", Background: "#fff", PaddingV: 10}); err != nil {
+		t.Fatal(err)
+	}
+	list, _, _ := repo.List(models.BlockListFilter{})
+	banner := list[0]
+	args := func(more map[string]any) map[string]any {
+		a := map[string]any{"name": "New", "category": "promo"}
+		for k, v := range more {
+			a[k] = v
+		}
+		return a
+	}
+	row := "<tr><td>x</td></tr>"
+	for _, c := range []struct {
+		args map[string]any
+		want string
+	}{
+		{args(nil), "exactly one source"},
+		{args(map[string]any{"html": row, "from_block": banner.ID}), "exactly one source"},
+		{args(map[string]any{"from_section": 1}), "needs from_template"},
+		{args(map[string]any{"from_template": tpl.ID, "from_section": 9}), "no section 9"},
+		{args(map[string]any{"from_block": "zzz"}), "not found"},
+		{args(map[string]any{"html": "<div>x</div>"}), "table rows"},
+		{args(map[string]any{"html": row + "<script>x</script>"}), "<script>"},
+		{args(map[string]any{"html": "<tr><td>{{if .Name}}</td></tr>"}), "not a valid template"},
+		{args(map[string]any{"html": row, "name": " "}), "must not be empty"},
+		{args(map[string]any{"html": row, "category": ""}), "must not be empty"},
+		{args(map[string]any{"html": row, "name": "бАННЕР"}), "already exists"},
+		{args(map[string]any{"html": row, "padding_h": 500}), "from 0 to 200"},
+	} {
+		if msg := callErr(t, cs, "create_block", c.args); !strings.Contains(msg, c.want) {
+			t.Errorf("%v: %s", c.args, msg)
+		}
+	}
+	if _, n, _ := repo.List(models.BlockListFilter{}); n != 1 {
+		t.Fatalf("a refused block was saved: %d blocks", n)
+	}
+
+	var out blockCreatedOut
+	decode(t, call(t, cs, "create_block", args(map[string]any{"name": "Pay", "category": "Promo", "description": "payment", "from_template": tpl.ID, "from_section": 2,
+		"replace": []map[string]any{{"old": "Call", "new": "Phone"}}, "padding_v": 7})), &out)
+	got, _ := repo.GetByID(out.ID)
+	if got == nil || got.HTML != strings.Replace(payBlock, "Call", "Phone", 1) || got.PaddingV != 7 || got.PreviewText != "payment" || got.Category != "promo" || out.NewCategory {
+		t.Errorf("from a section: %+v, out %+v", got, out)
+	}
+	if !slices.Contains(out.Variables, "Total") {
+		t.Errorf("variables: %v", out.Variables)
+	}
+
+	out = blockCreatedOut{}
+	decode(t, call(t, cs, "create_block", args(map[string]any{"name": "Banner 2", "category": "news", "from_block": banner.ID})), &out)
+	got, _ = repo.GetByID(out.ID)
+	if got == nil || got.HTML != banner.HTML || got.Background != "#fff" || got.PaddingV != 10 || !out.NewCategory {
+		t.Errorf("from a block: %+v, out %+v", got, out)
+	}
+
+	out = blockCreatedOut{}
+	decode(t, call(t, cs, "create_block", args(map[string]any{"html": row})), &out)
+	call(t, cs, "create_builder_template", map[string]any{"name": "Uses it", "subject": "S", "sections": []map[string]any{{"from_block": out.ID}}})
+
+	var logged int
+	if err := d.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE entity_type = 'block' AND action = 'create'`).Scan(&logged); err != nil || logged != 3 {
+		t.Errorf("audit entries: %d, %v", logged, err)
+	}
+	if same, _ := stored(t, d, tpl.ID); same.CurrentVersion != 1 {
+		t.Errorf("a template changed: v%d", same.CurrentVersion)
+	}
+}

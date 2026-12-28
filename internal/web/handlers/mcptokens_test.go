@@ -85,6 +85,7 @@ func TestMCPTokenCreate_Validation(t *testing.T) {
 		"no expiry":    {"name": {"x"}},
 		"bad expiry":   {"name": {"x"}, "expires_in_days": {"365"}},
 		"unknown perm": {"name": {"x"}, "expires_in_days": {"7"}, "permissions": {"delete_everything"}},
+		"old key":      {"name": {"x"}, "expires_in_days": {"7"}, "permissions": {"delete"}},
 	} {
 		if w := createMCPToken(h, "u1", "user", form); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d", name, w.Code)
@@ -300,7 +301,7 @@ func TestMCPPermissionSectionsCoverAllGroups(t *testing.T) {
 			t.Errorf("%s is shown %d times", p.Key, seen[p.Key])
 		}
 	}
-	if got, _ := models.NormalizeMCPPermissions([]string{"send_test_any"}); !slices.Equal(got, []string{"read", "send_test", "send_test_any"}) {
-		t.Errorf("send_test_any must bring send_test: %v", got)
+	if got, _ := models.NormalizeMCPPermissions([]string{"send_test_any"}); !slices.Equal(got, []string{"read", "test_email", "send_test_any"}) {
+		t.Errorf("send_test_any must bring test_email: %v", got)
 	}
 }

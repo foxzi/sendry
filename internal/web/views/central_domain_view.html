@@ -1,478 +1,412 @@
 {{define "content"}}
-<div class="page-header">
-    <h1><span data-i18n="common.domain">Domain</span>: {{.Domain.Domain}}</h1>
-    <div class="header-actions">
+<div class="df-page">
+    <a href="/domains" class="df-back" data-i18n="domains">Domains</a>
+    <div class="page-header">
+        <h1 class="df-title">{{.Domain.Domain}}</h1>
+        <div class="header-actions">
+            <a href="/domains/{{.Domain.ID}}/edit" class="btn btn-primary" data-i18n="infra.dv_edit">Edit settings</a>
+        </div>
+    </div>
+
+    {{if .ImportNoKey}}
+    <div class="alert alert-warning" data-i18n="infra.import_no_dkim_key">The server signs this domain with a DKIM key the panel does not have. The domain was added with DKIM on but no key linked: link or upload the key: until then the panel will not deploy this domain, so the servers keep their DKIM.</div>
+    {{end}}
+
+    {{/* The one thing to know first: do the servers work by these settings */}}
+    <div class="dv-state dv-state--{{.Overall}}">
+        {{template "srv_status_icon" (index .OverallIcon .Overall)}}
+        <div class="dv-state-text">
+            {{if eq .Overall "synced"}}<strong data-i18n="infra.dv_synced">The servers work by the current settings</strong>
+            {{else if eq .Overall "sync"}}<strong data-i18n="infra.dv_sync">Not all servers have the current settings</strong>
+            <span data-i18n="infra.dv_sync_hint">Press the button to send the settings from this page to them.</span>
+            {{else if eq .Overall "failed"}}<strong data-i18n="infra.dv_failed">A server did not accept the domain</strong>
+            <span data-i18n="infra.dv_failed_hint">The reason is under "Servers" below.</span>
+            {{else if eq .Overall "unknown"}}<strong data-i18n="infra.dv_unknown">Some servers do not answer</strong>
+            <span data-i18n="infra.dv_unknown_hint">It is not known which settings they work by.</span>
+            {{else}}<strong data-i18n="infra.dv_none">The domain is not on any server yet</strong>
+            <span data-i18n="infra.dv_none_hint">Choose a server under "Servers" below and deploy the domain.</span>{{end}}
+        </div>
         {{if .SyncCount}}
-        <form method="POST" action="/domains/{{.Domain.ID}}/sync" style="display:inline;">
-            <button type="submit" class="btn btn-warning"><span data-i18n="infra.sync_servers">Sync servers</span>: {{.SyncCount}}</button>
+        <form method="POST" action="/domains/{{.Domain.ID}}/sync">
+            <button type="submit" class="btn btn-primary"><span><span data-i18n="infra.sync_servers">Sync servers</span> ({{.SyncCount}})</span></button>
         </form>
         {{end}}
-        <a href="/domains/{{.Domain.ID}}/edit" class="btn btn-primary" data-i18n="edit">Edit</a>
-        <a href="/domains" class="btn btn-secondary" data-i18n="infra.back_to_domains">Back to domains</a>
     </div>
-</div>
 
-{{if .ImportNoKey}}
-<div class="alert alert-warning" data-i18n="infra.import_no_dkim_key">The server signs this domain with a DKIM key the panel does not have. The domain was added with DKIM on but no key linked: link or upload the key: until then the panel will not deploy this domain, so the servers keep their DKIM.</div>
-{{end}}
-<div class="grid grid-2">
-    <div class="card">
-        <div class="card-header">
-            <h3 data-i18n="infra.general_settings">General Settings</h3>
-        </div>
-        <div class="card-body">
-            <div class="table-scroll">
-            <table class="table table-details">
-                <tr>
-                    <th data-i18n="common.domain">Domain</th>
-                    <td>{{.Domain.Domain}}</td>
-                </tr>
-                <tr>
-                    <th data-i18n="common.mode">Mode</th>
-                    <td>
-                        <span class="badge badge-{{if eq .Domain.Mode "production"}}running{{else if eq .Domain.Mode "sandbox"}}draft{{else if eq .Domain.Mode "redirect"}}warning{{else}}info{{end}}" data-i18n="infra.mode.{{if .Domain.Mode}}{{.Domain.Mode}}{{else}}production{{end}}">
-                            {{if .Domain.Mode}}{{.Domain.Mode}}{{else}}production{{end}}
-                        </span>
-                    </td>
-                </tr>
-                {{if .Domain.DefaultFrom}}
-                <tr>
-                    <th data-i18n="infra.default_from">Default From</th>
-                    <td>{{.Domain.DefaultFrom}}</td>
-                </tr>
-                {{end}}
-                {{if .Domain.RedirectTo}}
-                <tr>
-                    <th data-i18n="infra.redirect_to">Redirect To</th>
-                    <td>
-                        {{range .Domain.RedirectTo}}
-                        <span class="badge badge-info">{{.}}</span>
-                        {{end}}
-                    </td>
-                </tr>
-                {{end}}
-                {{if .Domain.BCCTo}}
-                <tr>
-                    <th data-i18n="infra.bcc_to">BCC To</th>
-                    <td>
-                        {{range .Domain.BCCTo}}
-                        <span class="badge badge-info">{{.}}</span>
-                        {{end}}
-                    </td>
-                </tr>
-                {{end}}
-                <tr>
-                    <th data-i18n="infra.config_hash">Config Hash</th>
-                    <td><code>{{.ConfigHash}}</code></td>
-                </tr>
-            </table>
+    <div class="df">
+        <section class="df-sec">
+            <div class="df-about">
+                <h2 data-i18n="infra.df_mode">Who gets the emails</h2>
             </div>
-        </div>
-    </div>
-
-    <div class="card">
-        <div class="card-header">
-            <h3 data-i18n="infra.dkim_settings">DKIM Settings</h3>
-        </div>
-        <div class="card-body">
-            {{if .Domain.DKIMEnabled}}
-            <div class="table-scroll">
-            <table class="table table-details">
-                <tr>
-                    <th data-i18n="status">Status</th>
-                    <td><span class="badge badge-success" data-i18n="infra.enabled">Enabled</span></td>
-                </tr>
-                <tr>
-                    <th data-i18n="infra.selector">Selector</th>
-                    <td>{{.Domain.DKIMSelector}}</td>
-                </tr>
-                {{if .Domain.DKIMKey}}
-                <tr>
-                    <th data-i18n="infra.dkim_key">DKIM Key</th>
-                    <td><a href="/dkim/{{.Domain.DKIMKey.ID}}">{{.Domain.DKIMKey.Domain}} ({{.Domain.DKIMKey.Selector}})</a></td>
-                </tr>
-                {{end}}
-                <tr>
-                    <th data-i18n="infra.dns_name">DNS Name</th>
-                    <td><code>{{.Domain.DKIMSelector}}._domainkey.{{.Domain.Domain}}</code></td>
-                </tr>
-            </table>
+            <div class="df-fields">
+                {{$mode := .Domain.Mode}}{{if not $mode}}{{$mode = "production"}}{{end}}
+                <p class="dv-lead"><span class="badge badge-{{if eq $mode "production"}}running{{else if eq $mode "sandbox"}}draft{{else if eq $mode "redirect"}}warning{{else}}info{{end}}" data-i18n="infra.mode.{{$mode}}">{{$mode}}</span>
+                    {{if eq $mode "production"}}<span data-i18n="infra.df_production">Emails go to their recipients. The normal working mode.</span>
+                    {{else if eq $mode "sandbox"}}<span data-i18n="infra.df_sandbox">Nobody gets anything: emails stay on the server.</span>
+                    {{else if eq $mode "redirect"}}<span data-i18n="infra.df_redirect">Emails go to your addresses instead of the recipients. For checks.</span>
+                    {{else if eq $mode "bcc"}}<span data-i18n="infra.df_bcc">Emails go to their recipients, and a copy of each goes to your addresses.</span>{{end}}</p>
+                {{if .Domain.RedirectTo}}<ul class="dv-addrs">{{range .Domain.RedirectTo}}<li>{{.}}</li>{{end}}</ul>{{end}}
+                {{if .Domain.BCCTo}}<ul class="dv-addrs">{{range .Domain.BCCTo}}<li>{{.}}</li>{{end}}</ul>{{end}}
             </div>
-            {{else}}
-            <p class="text-muted" data-i18n="infra.dkim_signing_is_disabled_for_this_domain">DKIM signing is disabled for this domain</p>
-            {{end}}
-        </div>
-    </div>
-</div>
+        </section>
 
-<div class="card">
-    <div class="card-header">
-        <h3 data-i18n="infra.rate_limits">Rate Limits</h3>
-    </div>
-    <div class="card-body">
-        {{if or .Domain.RateLimitHour .Domain.RateLimitDay .Domain.RateLimitRecipients}}
-        <div class="table-scroll">
-        <table class="table table-details">
-            <tr>
-                <th data-i18n="infra.messages_per_hour">Messages per Hour</th>
-                <td>{{if .Domain.RateLimitHour}}{{.Domain.RateLimitHour}}{{else}}<span data-i18n="infra.unlimited">Unlimited</span>{{end}}</td>
-            </tr>
-            <tr>
-                <th data-i18n="infra.messages_per_day">Messages per Day</th>
-                <td>{{if .Domain.RateLimitDay}}{{.Domain.RateLimitDay}}{{else}}<span data-i18n="infra.unlimited">Unlimited</span>{{end}}</td>
-            </tr>
-            <tr>
-                <th data-i18n="infra.recipients_per_message">Recipients per Message</th>
-                <td>{{if .Domain.RateLimitRecipients}}{{.Domain.RateLimitRecipients}}{{else}}<span data-i18n="infra.unlimited">Unlimited</span>{{end}}</td>
-            </tr>
-        </table>
-        </div>
-        {{else}}
-        <p class="text-muted" data-i18n="infra.using_server_default_rate_limits">Using server default rate limits</p>
-        {{end}}
-    </div>
-</div>
+        <section class="df-sec">
+            <div class="df-about">
+                <h2 data-i18n="infra.df_dkim">DKIM signature</h2>
+            </div>
+            <div class="df-fields">
+                {{if not .Domain.DKIMEnabled}}
+                <p class="dv-lead"><span class="badge badge-warning" data-i18n="infra.dv_dkim_off">Off</span> <span data-i18n="infra.dv_dkim_off_text">Emails go out unsigned and land in spam more often.</span></p>
+                {{else if not .Domain.DKIMKey}}
+                <p class="dv-lead"><span class="badge badge-warning" data-i18n="infra.dv_dkim_no_key">No key</span> <span data-i18n="infra.dv_dkim_no_key_text">Signing is on, but no key is selected, so the panel will not deploy the domain. Select a key in the settings.</span></p>
+                {{else}}
+                <p class="dv-lead"><span class="badge badge-success" data-i18n="infra.dv_dkim_on">On</span> <span><span data-i18n="infra.dv_dkim_key">Emails are signed with the key</span> <a href="/dkim/{{.Domain.DKIMKey.ID}}">{{.Domain.DKIMKey.Domain}} ({{.Domain.DKIMKey.Selector}})</a></span></p>
+                {{end}}
+            </div>
+        </section>
 
-<div class="card" id="deployments">
-    <div class="card-header">
-        <h3 data-i18n="infra.server_deployments">Server Deployments</h3>
-        <div style="display:flex; gap: 0.5rem; align-items:center;">
-            {{if not .CheckedAt.IsZero}}<span class="text-muted"><span data-i18n="infra.checked_at">Checked at</span> {{.CheckedAt.Format "15:04:05"}}</span>{{end}}
-            <a href="/domains/{{.Domain.ID}}?refresh=1#deployments" class="btn btn-sm btn-secondary" data-i18n="infra.check_now">Check now</a>
-        </div>
-    </div>
-    <div class="card-body">
-        <div class="table-scroll">
-        <table class="table">
-            <thead>
-                <tr>
-                    <th data-i18n="common.server">Server</th>
-                    <th data-i18n="monitoring.servers.env">Environment</th>
-                    <th data-i18n="status">Status</th>
-                    <th data-i18n="infra.config_hash">Config Hash</th>
-                    <th data-i18n="infra.deployed_at">Deployed At</th>
-                    <th data-i18n="actions">Actions</th>
-                </tr>
-            </thead>
-            <tbody>
+        <section class="df-sec">
+            <div class="df-about">
+                <h2 data-i18n="infra.df_limits">Limits and sender</h2>
+                <p data-i18n="infra.df_limits_note">Saved, but the mail server does not apply these settings yet.</p>
+            </div>
+            <dl class="df-fields dv-dl">
+                <div><dt data-i18n="infra.messages_per_hour">Messages per Hour</dt><dd>{{template "dv_limit" .Domain.RateLimitHour}}</dd></div>
+                <div><dt data-i18n="infra.messages_per_day">Messages per Day</dt><dd>{{template "dv_limit" .Domain.RateLimitDay}}</dd></div>
+                <div><dt data-i18n="infra.recipients_per_message">Recipients per Message</dt><dd>{{template "dv_limit" .Domain.RateLimitRecipients}}</dd></div>
+                <div><dt data-i18n="infra.default_from_address">Default From Address</dt><dd>{{template "dv_limit" .Domain.DefaultFrom}}</dd></div>
+            </dl>
+        </section>
+
+        <section class="df-sec scroll-target" id="deployments">
+            <div class="df-about">
+                <h2 data-i18n="servers">Servers</h2>
+                <p data-i18n="infra.dv_servers_about">A server sends mail from the domain once the domain is deployed there.</p>
+                {{if .Domain.Deployments}}
+                <p>{{if not .CheckedAt.IsZero}}<span data-i18n="infra.checked_at">Checked:</span> {{template "local_time" .CheckedAt}}. {{end}}<a href="/domains/{{.Domain.ID}}?refresh=1#deployments" data-i18n="infra.check_now">Check now</a></p>
+                {{end}}
+            </div>
+            <ul class="df-fields dv-servers">
                 {{range .Servers}}
                 {{$deployment := index $.DeployedMap .Name}}
-                <tr>
-                    <td><a href="/servers/{{.Name}}">{{.Name}}</a></td>
-                    <td>{{.Env}}</td>
-                    <td>
+                {{$st := index $.States .Name}}
+                <li>
+                    <div class="dv-srv-name"><a href="/servers/{{.Name}}">{{.Name}}</a>{{if .Env}} <span class="text-muted">{{.Env}}</span>{{end}}</div>
+                    <div class="dv-srv-state">
                         {{if $deployment.ServerName}}
-                            {{$st := index $.States .Name}}
-                            {{template "deployment_state_badge" $st}}
+                        {{template "deployment_state_badge" $st}}
+                        <span class="dv-srv-date">{{template "local_time" $deployment.DeployedAt}}</span>
                         {{else}}
                         <span class="badge badge-draft" data-i18n="infra.not_deployed">Not deployed</span>
                         {{end}}
-                    </td>
-                    <td>
+                    </div>
+                    <form method="POST" action="/domains/{{$.Domain.ID}}/deploy">
+                        <input type="hidden" name="servers" value="{{.Name}}">
                         {{if $deployment.ServerName}}
-                        <code>{{$deployment.ConfigHash}}</code>
+                        <button type="submit" class="dv-link" data-i18n="infra.redeploy">Redeploy</button>
                         {{else}}
-                        -
+                        <button type="submit" class="dv-link" data-i18n="infra.deploy">Deploy</button>
                         {{end}}
-                    </td>
-                    <td>
-                        {{if $deployment.ServerName}}
-                        {{$deployment.DeployedAt.Format "2006-01-02 15:04"}}
-                        {{else}}
-                        -
-                        {{end}}
-                    </td>
-                    <td>
-                        <form method="POST" action="/domains/{{$.Domain.ID}}/deploy" style="display:inline;">
-                            <input type="hidden" name="servers" value="{{.Name}}">
-                            {{if $deployment.ServerName}}
-                            <button type="submit" class="btn btn-sm btn-primary" data-i18n="infra.redeploy">Redeploy</button>
-                            {{else}}
-                            <button type="submit" class="btn btn-sm btn-primary" data-i18n="infra.deploy">Deploy</button>
-                            {{end}}
-                        </form>
-                    </td>
-                </tr>
-                {{if and $deployment.ServerName $deployment.Error}}
-                <tr>
-                    <td colspan="6" class="text-danger"><span data-i18n="common.error">Error</span>: {{$deployment.Error}}</td>
-                </tr>
-                {{end}}
-                {{end}}
-            </tbody>
-        </table>
-        </div>
-    </div>
-</div>
-
-<div class="card" id="dns-check">
-    <div class="card-header">
-        <h3 data-i18n="infra.dns_check_2">DNS Check</h3>
-        <div style="display:flex; gap: 0.5rem; align-items:center;">
-            <a href="/domains/{{.Domain.ID}}?check=true#dns-check" class="btn btn-sm btn-primary" data-i18n="infra.run_check">Run check</a>
-            <a href="#dns-recommended" class="btn btn-sm btn-secondary" data-i18n="infra.dns_setup">DNS Setup</a>
-        </div>
-    </div>
-    <div class="card-body">
-        {{with .Published}}
-            {{if or .Error .Stale}}
-            <div class="alert alert-error"><span data-i18n="infra.dns_publish_failed">Publishing to</span> {{.Provider}}: <span data-i18n="infra.dns_publish_done_count">records changed</span> {{.Count}}.{{if .Stale}} <span data-i18n="infra.dns_publish_stale">Not published, because the value changed while the preview was open:</span> <strong>{{.Stale}}</strong>. <span data-i18n="infra.dns_publish_stale_next">Open the preview again and check the changes.</span>{{end}}{{if .Error}} <span data-i18n="common.error">Error</span>: {{.Error}}{{end}}</div>
-            {{else}}
-            <div class="alert alert-success"><span data-i18n="infra.dns_published_to">Published to</span> {{.Provider}}: <span data-i18n="infra.dns_publish_done_count">records changed</span> {{.Count}}. <span data-i18n="infra.dns_publish_cache_note">Resolvers may show the old values for a while (TTL).</span></div>
-            {{end}}
-        {{end}}
-        {{if .DNSCheckRan}}
-            {{with .DNSHosting}}
-            <div class="table-scroll" style="margin-bottom: 1rem;">
-            <table class="table table-details">
-                <tr>
-                    <th data-i18n="infra.name_servers">Name servers (NS)</th>
-                    <td>
-                        {{if .NSError}}
-                        <span class="badge badge-draft" data-i18n="infra.not_found">Not Found</span> <span class="text-muted">{{.NSError}}</span>
-                        {{else}}
-                        {{range .NS}}<div><code>{{.}}</code></div>{{end}}
-                        {{if ne .NSZone $.Domain.Domain}}<div class="text-muted"><span data-i18n="infra.ns_of_parent_zone">From the parent zone</span> <code>{{.NSZone}}</code></div>{{end}}
-                        {{end}}
-                    </td>
-                </tr>
-                {{range .Providers}}
-                <tr>
-                    <th>{{.Provider}}</th>
-                    <td>
-                        {{if .Error}}<span class="badge badge-failed" data-i18n="common.error">Error</span> <span class="text-muted" style="word-break: break-all;">{{.Error}}</span>
-                        {{else if .Found}}<span class="badge badge-success" data-i18n="infra.zone_in_account">Zone in account</span> <code>{{.Zone}}</code>
-                        {{if .Plan}}
-                        <table class="table" style="margin-top: 0.75rem;">
-                            <thead>
-                                <tr>
-                                    <th data-i18n="infra.dns_col_record">Record</th>
-                                    <th data-i18n="infra.dns_now">Now</th>
-                                    <th data-i18n="infra.dns_state">State</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {{range .Plan}}
-                                <tr>
-                                    <td><strong>{{.Kind}}</strong>{{if .Name}}<div class="text-muted"><code>{{.Name}}</code></div>{{end}}</td>
-                                    <td><code class="dns-value">{{if .Current}}{{.Current}}{{else}}-{{end}}</code></td>
-                                    <td>{{template "dns_plan_badge" .}}{{if .NeedsManualFix}}<div class="text-muted" data-i18n="infra.dns_note_{{.Note}}">{{.Hint}}</div>{{end}}</td>
-                                </tr>
-                                {{end}}
-                            </tbody>
-                        </table>
-                        <div class="dns-publish-row">
-                        {{if .HasChanges}}
-                        <button type="button" class="btn btn-primary" data-dns-open="dns-publish-{{.Key}}" data-i18n="infra.dns_preview_open">Choose records and publish</button>
-                        <span class="text-muted" data-i18n="infra.dns_publish_hint">Opens a preview: you see what changes in each record, can edit the values and tick the ones to publish. Nothing is published until you confirm.</span>
-                        {{else if .NeedsManualFix}}
-                        <span class="text-muted" data-i18n="infra.dns_publish_manual">Nothing to publish, but a record marked "Skipped" has to be fixed by hand, see its note above.</span>
-                        {{else}}
-                        <span class="text-muted" data-i18n="infra.dns_publish_nothing">All records are up to date, nothing to publish.</span>
-                        {{end}}
-                        {{if and .HasEditable (not .HasChanges)}}
-                        <button type="button" class="btn btn-secondary" data-dns-open="dns-publish-{{.Key}}" data-i18n="infra.dns_edit_open">Edit records</button>
-                        {{end}}
-                        </div>
-                        {{if .HasEditable}}
-                        <dialog class="dns-dialog" id="dns-publish-{{.Key}}" aria-labelledby="dns-publish-title-{{.Key}}">
-                            <form method="POST" action="/domains/{{$.Domain.ID}}/dns-publish" autocomplete="off">
-                                <input type="hidden" name="provider" value="{{.Key}}">
-                                <header class="dns-dialog-head">
-                                    <div>
-                                        <h2 id="dns-publish-title-{{.Key}}"><span data-i18n="infra.dns_preview_title">Changes in</span> {{.Provider}}</h2>
-                                        <p class="text-muted"><span data-i18n="infra.dns_preview_zone">Zone</span> <code>{{.Zone}}</code>. <span data-i18n="infra.dns_preview_lead">Only the ticked records are published. Everything else in the zone stays as it is.</span></p>
-                                    </div>
-                                    <button type="button" class="dns-dialog-close" data-dns-close aria-label="Close" data-i18n-aria="common.close">&times;</button>
-                                </header>
-                                <div class="dns-dialog-body">
-                                    {{$provider := .Key}}
-                                    {{range .Plan}}
-                                    <section class="dns-rec{{if .Optional}} dns-rec-optional{{end}}"{{if .Editable}} data-dns-kind="{{.Kind}}"{{end}}>
-                                        {{if .Editable}}
-                                        <label class="dns-rec-head">
-                                            <input type="checkbox" name="record" value="{{.Kind}}"{{if not .Changes}} disabled{{else if not .Optional}} checked{{end}}>
-                                            <strong>{{.Kind}}</strong>
-                                            <code>{{.Name}}</code>
-                                            {{template "dns_plan_badge" .}}
-                                        </label>
-                                        <input type="hidden" name="seen_{{.Kind}}" value="{{.Current}}" data-dns-current>
-                                        {{if .Variants}}
-                                        <fieldset class="dns-rec-forms">
-                                            <legend data-i18n="infra.dns_spf_form">Allow the servers by</legend>
-                                            {{range .Variants}}
-                                            <label><input type="radio" name="spf_form" value="{{.Key}}" data-dns-form data-value="{{.Proposed}}"{{if .Selected}} checked{{end}}>
-                                                {{if eq .Key "include"}}<span><span data-i18n="infra.dns_spf_form_include">a link to</span> <code>include:{{$.SPFInclude}}</code></span>
-                                                {{else if eq .Key "ips"}}<span data-i18n="infra.dns_spf_form_ips">IP addresses of the MTA servers</span>
-                                                {{else}}<span><span data-i18n="infra.dns_spf_form_plain">only the domain's own hosts</span> <code>a mx</code></span>{{end}}</label>
-                                            {{end}}
-                                        </fieldset>
-                                        {{range .Variants}}<p class="dns-rec-hint" data-dns-hint="{{.Key}}"{{if not .Selected}} hidden{{end}}><span data-i18n="infra.dns_note_{{.Note}}">{{.Hint}}</span>{{if and (eq .Key "ips") $.SPFUnknownServers}} {{template "spf_unknown_servers" $.SPFUnknownServers}}{{end}}</p>
-                                        {{end}}
-                                        {{else}}
-                                        <p class="dns-rec-hint"{{if .Note}} data-i18n="infra.dns_note_{{.Note}}"{{end}}>{{.Hint}}</p>
-                                        {{if and (eq .Kind "SPF") $.SPFUnknownServers}}<p class="dns-rec-hint">{{template "spf_unknown_servers" $.SPFUnknownServers}}</p>{{end}}
-                                        {{end}}
-                                        <div class="dns-diff">{{range .Diff}}{{if eq .Op "add"}}<ins{{if .Full}} title="{{.Full}}"{{end}}>{{.Text}}</ins>{{else if eq .Op "del"}}<del{{if .Full}} title="{{.Full}}"{{end}}>{{.Text}}</del>{{else}}<span{{if .Full}} title="{{.Full}}"{{end}}>{{.Text}}</span>{{end}} {{end}}</div>
-                                        <div class="dns-rec-edit">
-                                            <div class="dns-rec-edit-head">
-                                                <label for="dns-value-{{$provider}}-{{.Kind}}" data-i18n="infra.dns_value_edit">Value to publish, can be edited</label>
-                                                <button type="button" class="btn btn-sm btn-secondary" data-dns-reset hidden data-i18n="infra.dns_value_reset">Restore the suggested value</button>
-                                            </div>
-                                            <textarea id="dns-value-{{$provider}}-{{.Kind}}" name="value_{{.Kind}}" rows="2" spellcheck="false" autocapitalize="off" required>{{.Proposed}}</textarea>
-                                        </div>
-                                        {{else}}
-                                        <div class="dns-rec-head">
-                                            <span class="dns-rec-mark" aria-hidden="true">{{if eq .Action "noop"}}&#10003;{{else}}&ndash;{{end}}</span>
-                                            <strong>{{.Kind}}</strong>
-                                            {{if .Name}}<code>{{.Name}}</code>{{end}}
-                                            {{template "dns_plan_badge" .}}
-                                        </div>
-                                        <p class="dns-rec-hint"{{if .Note}} data-i18n="infra.dns_note_{{.Note}}"{{end}}>{{.Hint}}</p>
-                                        {{end}}
-                                    </section>
-                                    {{end}}
-                                </div>
-                                <footer class="dns-dialog-foot">
-                                    <span class="dns-diff-legend"><ins data-i18n="infra.dns_diff_added">will be added</ins> <del data-i18n="infra.dns_diff_removed">will be removed</del></span>
-                                    <button type="button" class="btn btn-secondary" data-dns-close data-i18n="cancel">Cancel</button>
-                                    <button type="submit" class="btn btn-primary"><span><span data-i18n="infra.dns_publish_to">Publish to</span> {{.Provider}} (<span data-dns-count>0</span>)</span></button>
-                                </footer>
-                            </form>
-                        </dialog>
-                        {{end}}
-                        {{else}}
-                        <div class="text-muted" style="margin-top: 0.5rem;" data-i18n="infra.dns_publish_unsupported">The panel does not publish records here, add them by hand.</div>
-                        {{end}}
-                        {{else}}<span class="badge badge-draft" data-i18n="infra.zone_not_in_account">Not in account</span>
-                        {{if eq .Key "namedot"}}<div class="text-muted" style="margin-top: 0.5rem;" data-i18n="infra.dns_publish_no_zone">Create the zone in namedot, then run the check again to publish the records.</div>{{end}}
-                        {{end}}
-                    </td>
-                </tr>
+                    </form>
+                    {{if and $deployment.ServerName $deployment.Error}}
+                    <p class="dv-srv-error"><span data-i18n="common.error">Error</span>: {{$deployment.Error}}</p>
+                    {{end}}
+                </li>
                 {{else}}
-                <tr>
-                    <th data-i18n="infra.dns_providers">DNS providers</th>
-                    <td class="text-muted"><span data-i18n="infra.dns_providers_not_configured">Not configured. Add Cloudflare or namedot credentials to</span> <code>dns_providers</code> (web.yaml)</td>
-                </tr>
+                <li class="text-muted" data-i18n="infra.dv_no_servers">No servers are configured in the panel.</li>
                 {{end}}
-            </table>
+            </ul>
+        </section>
+    </div>
+
+    <div class="df scroll-target" id="dns-check">
+        <section class="df-sec">
+            <div class="df-about">
+                <h2 data-i18n="infra.dv_now">In DNS now</h2>
+                <p data-i18n="infra.dv_now_about">The records of the domain that mail services see.</p>
             </div>
-            <script src="/static/js/dns-publish.js"></script>
-            {{end}}
-            {{if .DNSCheckError}}
-            <div class="alert alert-error"><span data-i18n="common.error">Error</span>: {{.DNSCheckError}}</div>
-            {{else if .DNSCheck}}
-            <div class="dns-check-summary" style="margin-bottom: 1rem;">
-                <span class="badge badge-success">OK: {{.DNSCheck.Summary.OK}}</span>
-                {{if .DNSCheck.Summary.Warnings}}<span class="badge badge-warning"><span data-i18n="infra.warnings">Warnings</span>: {{.DNSCheck.Summary.Warnings}}</span>{{end}}
-                {{if .DNSCheck.Summary.Errors}}<span class="badge badge-failed"><span data-i18n="infra.errors">Errors</span>: {{.DNSCheck.Summary.Errors}}</span>{{end}}
-                {{if .DNSCheck.Summary.NotFound}}<span class="badge badge-draft"><span data-i18n="infra.not_found">Not Found</span>: {{.DNSCheck.Summary.NotFound}}</span>{{end}}
-            </div>
-            <div class="table-scroll">
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th data-i18n="common.type">Type</th>
-                        <th data-i18n="status">Status</th>
-                        <th data-i18n="common.value">Value</th>
-                        <th data-i18n="infra.message">Message</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {{range .DNSCheck.Results}}
-                    <tr>
-                        <td><strong>{{.Type}}</strong></td>
-                        <td>
-                            {{if eq .Status "ok"}}<span class="badge badge-success">OK</span>
-                            {{else if eq .Status "warning"}}<span class="badge badge-warning" data-i18n="infra.warning">Warning</span>
-                            {{else if eq .Status "error"}}<span class="badge badge-failed" data-i18n="common.error">Error</span>
-                            {{else}}<span class="badge badge-draft" data-i18n="infra.not_found">Not Found</span>{{end}}
-                        </td>
-                        <td><code style="word-break: break-all; font-size: 0.85em;">{{if .Value}}{{.Value}}{{else}}-{{end}}</code></td>
-                        <td>{{.Message}}</td>
-                    </tr>
+            <div class="df-fields">
+                {{if not .DNSCheckRan}}
+                <a href="/domains/{{.Domain.ID}}?check=true#dns-check" class="btn btn-primary"><span data-i18n="infra.dv_check">Check DNS</span></a>
+                <p class="df-help">{{if .CanPublishDNS}}<span data-i18n="infra.dv_check_publish_hint">Only checks and changes nothing. If something is missing, a separate button to publish will appear here.</span>{{else}}<span data-i18n="infra.dv_check_hint">Shows which records are already in place.</span>{{end}}</p>
+                {{else}}
+                {{with .DNSHosting}}{{range .Providers}}{{if .CanPublish}}
+                <div class="dv-publish">
+                    {{if .Error}}
+                    <p class="df-warn" data-i18n="infra.dv_publish_error" data-i18n-arg-provider="{{.Provider}}">Records cannot be published now: {{.Provider}} did not return the zone. The reason is below, under "Where the zone is".</p>
+                    {{else if not .Found}}
+                    <p class="df-warn" data-i18n="infra.dv_publish_no_zone" data-i18n-arg-provider="{{.Provider}}">Records cannot be published from here: {{.Provider}} has no zone of this domain. Create the zone there and check again, or add the records by hand.</p>
+                    {{else if .HasChanges}}
+                    <button type="button" class="btn btn-primary" data-dns-open="dns-publish-{{.Key}}" data-i18n="infra.dns_preview_open">Choose records and publish</button>
+                    <p class="df-help" data-i18n="infra.dns_publish_hint">Opens a preview: you see what changes in each record, can edit the values and tick the ones to publish. Nothing is published until you confirm.</p>
+                    {{else}}
+                    {{if .HasEditable}}<button type="button" class="btn btn-primary" data-dns-open="dns-publish-{{.Key}}" data-i18n="infra.dns_edit_open">Edit records</button>{{end}}
+                    {{if .NeedsManualFix}}<p class="df-help" data-i18n="infra.dns_publish_manual">Nothing to publish, but a record marked "Skipped" has to be fixed by hand, see its note below.</p>
+                    {{else}}<p class="df-help" data-i18n="infra.dns_publish_nothing">All records are up to date, nothing to publish.</p>{{end}}
                     {{end}}
-                </tbody>
-            </table>
+                    {{if .HasEditable}}
+                    <dialog class="dns-dialog" id="dns-publish-{{.Key}}" aria-labelledby="dns-publish-title-{{.Key}}">
+                <form method="POST" action="/domains/{{$.Domain.ID}}/dns-publish" autocomplete="off">
+                    <input type="hidden" name="provider" value="{{.Key}}">
+                    <header class="dns-dialog-head">
+                        <div>
+                            <h2 id="dns-publish-title-{{.Key}}"><span data-i18n="infra.dns_preview_title">Changes in</span> {{.Provider}}</h2>
+                            <p class="text-muted"><span data-i18n="infra.dns_preview_zone">Zone</span> <code>{{.Zone}}</code>. <span data-i18n="infra.dns_preview_lead">Only the ticked records are published. Everything else in the zone stays as it is.</span></p>
+                        </div>
+                        <button type="button" class="dns-dialog-close" data-dns-close aria-label="Close" data-i18n-aria="common.close">&times;</button>
+                    </header>
+                    <div class="dns-dialog-body">
+                        {{$provider := .Key}}
+                        {{range .Plan}}
+                        <section class="dns-rec{{if .Optional}} dns-rec-optional{{end}}"{{if .Editable}} data-dns-kind="{{.Kind}}"{{end}}>
+                            {{if .Editable}}
+                            <label class="dns-rec-head">
+                                <input type="checkbox" name="record" value="{{.Kind}}"{{if not .Changes}} disabled{{else if not .Optional}} checked{{end}}>
+                                <strong>{{.Kind}}</strong>
+                                <code>{{.Name}}</code>
+                                {{template "dns_plan_badge" .}}
+                            </label>
+                            <input type="hidden" name="seen_{{.Kind}}" value="{{.Current}}" data-dns-current>
+                            {{if .Variants}}
+                            <fieldset class="dns-rec-forms">
+                                <legend data-i18n="infra.dns_spf_form">Allow the servers by</legend>
+                                {{range .Variants}}
+                                <label><input type="radio" name="spf_form" value="{{.Key}}" data-dns-form data-value="{{.Proposed}}"{{if .Selected}} checked{{end}}>
+                                    {{if eq .Key "include"}}<span><span data-i18n="infra.dns_spf_form_include">a link to</span> <code>include:{{$.SPFInclude}}</code></span>
+                                    {{else if eq .Key "ips"}}<span data-i18n="infra.dns_spf_form_ips">IP addresses of the MTA servers</span>
+                                    {{else}}<span><span data-i18n="infra.dns_spf_form_plain">only the domain's own hosts</span> <code>a mx</code></span>{{end}}</label>
+                                {{end}}
+                            </fieldset>
+                            {{range .Variants}}<p class="dns-rec-hint" data-dns-hint="{{.Key}}"{{if not .Selected}} hidden{{end}}><span data-i18n="infra.dns_note_{{.Note}}">{{.Hint}}</span>{{if and (eq .Key "ips") $.SPFUnknownServers}} {{template "spf_unknown_servers" $.SPFUnknownServers}}{{end}}</p>
+                            {{end}}
+                            {{else}}
+                            <p class="dns-rec-hint"{{if .Note}} data-i18n="infra.dns_note_{{.Note}}"{{end}}>{{.Hint}}</p>
+                            {{if and (eq .Kind "SPF") $.SPFUnknownServers}}<p class="dns-rec-hint">{{template "spf_unknown_servers" $.SPFUnknownServers}}</p>{{end}}
+                            {{end}}
+                            <div class="dns-diff">{{range .Diff}}{{if eq .Op "add"}}<ins{{if .Full}} title="{{.Full}}"{{end}}>{{.Text}}</ins>{{else if eq .Op "del"}}<del{{if .Full}} title="{{.Full}}"{{end}}>{{.Text}}</del>{{else}}<span{{if .Full}} title="{{.Full}}"{{end}}>{{.Text}}</span>{{end}} {{end}}</div>
+                            <div class="dns-rec-edit">
+                                <div class="dns-rec-edit-head">
+                                    <label for="dns-value-{{$provider}}-{{.Kind}}" data-i18n="infra.dns_value_edit">Value to publish, can be edited</label>
+                                    <button type="button" class="btn btn-sm btn-secondary" data-dns-reset hidden data-i18n="infra.dns_value_reset">Restore the suggested value</button>
+                                </div>
+                                <textarea id="dns-value-{{$provider}}-{{.Kind}}" name="value_{{.Kind}}" rows="2" spellcheck="false" autocapitalize="off" required>{{.Proposed}}</textarea>
+                            </div>
+                            {{else}}
+                            <div class="dns-rec-head">
+                                <span class="dns-rec-mark" aria-hidden="true">{{if eq .Action "noop"}}&#10003;{{else}}&ndash;{{end}}</span>
+                                <strong>{{.Kind}}</strong>
+                                {{if .Name}}<code>{{.Name}}</code>{{end}}
+                                {{template "dns_plan_badge" .}}
+                            </div>
+                            <p class="dns-rec-hint"{{if .Note}} data-i18n="infra.dns_note_{{.Note}}"{{end}}>{{.Hint}}</p>
+                            {{end}}
+                        </section>
+                        {{end}}
+                    </div>
+                    <footer class="dns-dialog-foot">
+                        <span class="dns-diff-legend"><ins data-i18n="infra.dns_diff_added">will be added</ins> <del data-i18n="infra.dns_diff_removed">will be removed</del></span>
+                        <button type="button" class="btn btn-secondary" data-dns-close data-i18n="cancel">Cancel</button>
+                        <button type="submit" class="btn btn-primary"><span><span data-i18n="infra.dns_publish_to">Publish to</span> {{.Provider}} (<span data-dns-count>0</span>)</span></button>
+                    </footer>
+                </form>
+            </dialog>
+                    {{end}}
+                </div>
+                {{end}}{{end}}{{end}}
+                <a href="/domains/{{.Domain.ID}}?check=true#dns-check" class="dv-link" data-i18n="infra.dv_check_again">Check again</a>
+                {{end}}
+
+                {{with .Published}}
+                {{if or .Error .Stale}}
+                <div class="alert alert-error dv-gap"><span data-i18n="infra.dns_publish_failed">Publishing to</span> {{.Provider}}: <span data-i18n="infra.dns_publish_done_count">records changed</span> {{.Count}}.{{if .Stale}} <span data-i18n="infra.dns_publish_stale">Not published, because the value changed while the preview was open:</span> <strong>{{.Stale}}</strong>. <span data-i18n="infra.dns_publish_stale_next">Open the preview again and check the changes.</span>{{end}}{{if .Error}} <span data-i18n="common.error">Error</span>: {{.Error}}{{end}}</div>
+                {{else}}
+                <div class="alert alert-success dv-gap"><span data-i18n="infra.dns_published_to">Published to</span> {{.Provider}}: <span data-i18n="infra.dns_publish_done_count">records changed</span> {{.Count}}. <span data-i18n="infra.dns_publish_cache_note">Resolvers may show the old values for a while (TTL).</span></div>
+                {{end}}
+                {{end}}
+                {{if .DNSCheckError}}<div class="alert alert-error dv-gap"><span data-i18n="common.error">Error</span>: {{.DNSCheckError}}</div>{{end}}
             </div>
-            {{end}}
-        {{else}}
-        <p class="text-muted" data-i18n="infra.click_run_check_to_verify_spf_dkim_dmarc_and_mx">Click "Run Check" to verify SPF, DKIM, DMARC and MX records for this domain.</p>
-        <p class="text-muted" data-i18n="infra.dns_check_publish_note">If the domain zone is in namedot, the check also shows what will change there and a button to publish the records.</p>
+        </section>
+
+        {{with .DNSHosting}}
+        <section class="df-sec">
+            <div class="df-about">
+                <h2 data-i18n="infra.dv_zone">Where the zone is</h2>
+            </div>
+            <div class="df-fields dv-hosting">
+                <div>
+                    <h3 data-i18n="infra.name_servers">Name servers (NS)</h3>
+                    {{if .NSError}}
+                    <p><span class="badge badge-draft" data-i18n="infra.not_found">Not Found</span> <span class="text-muted">{{.NSError}}</span></p>
+                    {{else}}
+                    <p>{{range $i, $ns := .NS}}{{if $i}}, {{end}}<code>{{$ns}}</code>{{end}}</p>
+                    {{if ne .NSZone $.Domain.Domain}}<p class="df-help"><span data-i18n="infra.ns_of_parent_zone">From the parent zone</span> <code>{{.NSZone}}</code></p>{{end}}
+                    {{end}}
+                </div>
+                {{range .Providers}}
+                <div>
+                    <h3>{{.Provider}}</h3>
+                    {{if .Error}}
+                    <p><span class="badge badge-failed" data-i18n="common.error">Error</span> <span class="text-muted dv-break">{{.Error}}</span></p>
+                    {{else if .Found}}
+                    <p><span class="badge badge-success" data-i18n="infra.zone_in_account">Zone in account</span> <code>{{.Zone}}</code></p>
+                    {{if .Plan}}
+                    <ul class="dv-plan">
+                        {{range .Plan}}
+                        <li><strong>{{.Kind}}</strong> {{template "dns_plan_badge" .}}{{if .NeedsManualFix}}<p class="df-help" data-i18n="infra.dns_note_{{.Note}}">{{.Hint}}</p>{{end}}</li>
+                        {{end}}
+                    </ul>
+                    {{else}}
+                    <p class="df-help" data-i18n="infra.dns_publish_unsupported">The panel does not publish records here, add them by hand.</p>
+                    {{end}}
+                    {{else}}
+                    <p><span class="badge badge-draft" data-i18n="infra.zone_not_in_account">Not in account</span></p>
+                    {{end}}
+                </div>
+                {{else}}
+                <div>
+                    <h3 data-i18n="infra.dns_providers">DNS providers</h3>
+                    <p class="text-muted"><span data-i18n="infra.dns_providers_not_configured">Not configured. Add Cloudflare or namedot credentials to</span> <code>dns_providers</code> (web.yaml)</p>
+                </div>
+                {{end}}
+            </div>
+        </section>
+        {{end}}
+
+        {{with index .DNSResults "SPF"}}
+        <section class="df-sec dv-row">
+            <div class="df-about"><h2>SPF {{template "dns_check_badge" .}}</h2></div>
+            <div class="df-fields">{{template "dns_now" .}}</div>
+        </section>
+        {{end}}
+        {{if and .Domain.DKIMEnabled .Domain.DKIMKey}}{{with index .DNSResults "DKIM"}}
+        <section class="df-sec dv-row">
+            <div class="df-about"><h2>DKIM {{template "dns_check_badge" .}}</h2></div>
+            <div class="df-fields">{{template "dns_now" .}}</div>
+        </section>
+        {{end}}{{end}}
+        {{with index .DNSResults "DMARC"}}
+        <section class="df-sec dv-row">
+            <div class="df-about"><h2>DMARC {{template "dns_check_badge" .}}</h2></div>
+            <div class="df-fields">{{template "dns_now" .}}</div>
+        </section>
+        {{end}}
+        {{with index .DNSResults "MX"}}
+        <section class="df-sec dv-row">
+            <div class="df-about"><h2>MX {{template "dns_check_badge" .}}</h2>
+                <p data-i18n="infra.dv_mx_about">Where mail sent to the domain arrives. Not needed for sending.</p>
+            </div>
+            <div class="df-fields">{{template "dns_now" .}}</div>
+        </section>
+        {{end}}
+        {{with index .DNSResults "MTA-STS"}}
+        <section class="df-sec dv-row">
+            <div class="df-about"><h2>MTA-STS {{template "dns_check_badge" .}}</h2>
+                <p data-i18n="infra.dv_mtasts_about">Requires encryption for mail sent to the domain. Not needed for sending.</p>
+            </div>
+            <div class="df-fields">{{template "dns_now" .}}</div>
+        </section>
         {{end}}
     </div>
-</div>
 
-<div class="card" id="dns-recommended">
-    <div class="card-header">
-        <h3 data-i18n="infra.recommended_dns_records">Recommended DNS Records</h3>
-    </div>
-    <div class="card-body">
-        {{$selector := .Domain.DKIMSelector}}
-        {{if not $selector}}{{$selector = "mail"}}{{end}}
-
-        <div class="table-scroll">
-        <table class="table table-details">
-            <tr>
-                <th>SPF</th>
-                <td>
-                    <div><strong data-i18n="infra.host">Host:</strong> <code>{{.Domain.Domain}}</code></div>
-                    <div><strong data-i18n="infra.type">Type:</strong> TXT</div>
-                    <div><strong data-i18n="infra.value">Value:</strong> <code>{{.SPF.Expected}}</code></div>
-                    {{if .SPFInclude}}
-                    <div class="text-muted"><span data-i18n="infra.using_global_variable">Using global variable</span> <code>spf_include={{.SPFInclude}}</code></div>
-                    {{end}}
+    {{$selector := .Domain.DKIMSelector}}{{if not $selector}}{{$selector = "mail"}}{{end}}
+    <div class="df scroll-target" id="dns-recommended">
+        <header class="dv-head">
+            <h2 data-i18n="infra.dv_want">Recommended records</h2>
+            <p data-i18n="infra.dv_want_about">What DNS should have, not what it has now. With these records mail services tell your emails from forged ones. Add them where the domain's DNS zone is managed.</p>
+        </header>
+        <section class="df-sec">
+            <div class="df-about">
+                <h2>SPF</h2>
+                <p data-i18n="infra.dv_spf_about">Lists the servers that may send mail from the domain.</p>
+            </div>
+            <div class="df-fields">
+                <dl class="dv-rec">
+                    <dt data-i18n="infra.dv_rec_name">TXT record name</dt><dd><code>{{.Domain.Domain}}</code>{{template "dv_copy"}}</dd>
+                    <dt data-i18n="infra.dv_rec_value">Value</dt><dd><code>{{.SPF.Expected}}</code>{{template "dv_copy"}}</dd>
                     {{range .SPF.Variants}}{{if eq .Key "ips"}}
-                    <div style="margin-top: 0.5rem;"><strong data-i18n="infra.spf_or_ips">Or with the server addresses:</strong> <code>{{.Expected}}</code></div>
+                    <dt data-i18n="infra.dv_spf_or_ips">Or by server addresses</dt><dd><code>{{.Expected}}</code>{{template "dv_copy"}}</dd>
                     {{end}}{{end}}
-                    {{if .SPFUnknownServers}}<div class="text-muted">{{template "spf_unknown_servers" .SPFUnknownServers}}</div>{{end}}
-                </td>
-            </tr>
-            <tr>
-                <th>DKIM</th>
-                <td>
-                    <div><strong data-i18n="infra.host">Host:</strong> <code>{{$selector}}._domainkey.{{.Domain.Domain}}</code></div>
-                    <div><strong data-i18n="infra.type">Type:</strong> TXT</div>
-                    {{if and .Domain.DKIMEnabled .Domain.DKIMKey}}
-                    <div><strong data-i18n="infra.value">Value:</strong> <code style="word-break: break-all;">{{.Domain.DKIMKey.DNSRecord}}</code></div>
-                    {{else}}
-                    <div><strong data-i18n="infra.value">Value:</strong> <span class="text-muted" data-i18n="infra.enable_dkim_and_link_a_dkim_key_to_show_exact">Enable DKIM and link a DKIM key to show exact value</span></div>
-                    <div><strong data-i18n="infra.example">Example:</strong> <code>v=DKIM1; k=rsa; p=YOUR_PUBLIC_KEY</code></div>
-                    {{end}}
-                </td>
-            </tr>
-            <tr>
-                <th>DMARC</th>
-                <td>
-                    <div><strong data-i18n="infra.host">Host:</strong> <code>_dmarc.{{.Domain.Domain}}</code></div>
-                    <div><strong data-i18n="infra.type">Type:</strong> TXT</div>
-                    <div><strong data-i18n="infra.value">Value:</strong> <code>v=DMARC1; p=quarantine; rua=mailto:dmarc@{{.Domain.Domain}}</code></div>
-                </td>
-            </tr>
-            <tr>
-                <th>MX</th>
-                <td>
-                    <div class="text-muted" data-i18n="infra.configure_mx_for_your_receiving_server_if_you">Configure MX for your receiving server if you accept inbound mail for this domain.</div>
-                </td>
-            </tr>
-        </table>
-        </div>
+                </dl>
+                {{if .SPFInclude}}<p class="df-help"><span data-i18n="infra.using_global_variable">Using global variable</span> <code>spf_include={{.SPFInclude}}</code></p>{{end}}
+                {{if .SPFUnknownServers}}<p class="df-help">{{template "spf_unknown_servers" .SPFUnknownServers}}</p>{{end}}
+            </div>
+        </section>
+        <section class="df-sec">
+            <div class="df-about">
+                <h2>DKIM</h2>
+                <p data-i18n="infra.dv_dkim_about">The public part of the key: with it the signature of an email is checked.</p>
+            </div>
+            <div class="df-fields">
+                {{if and .Domain.DKIMEnabled .Domain.DKIMKey}}
+                <dl class="dv-rec">
+                    <dt data-i18n="infra.dv_rec_name">TXT record name</dt><dd><code>{{$selector}}._domainkey.{{.Domain.Domain}}</code>{{template "dv_copy"}}</dd>
+                    <dt data-i18n="infra.dv_rec_value">Value</dt><dd><code>{{.Domain.DKIMKey.DNSRecord}}</code>{{template "dv_copy"}}</dd>
+                </dl>
+                {{else}}
+                <p class="text-muted" data-i18n="infra.dv_dkim_no_record">The record appears here when signing is on and a key is selected in the settings.</p>
+                {{end}}
+            </div>
+        </section>
+        <section class="df-sec">
+            <div class="df-about">
+                <h2>DMARC</h2>
+                <p data-i18n="infra.dv_dmarc_about">Says what to do with emails that fail SPF and DKIM, and where to send reports.</p>
+            </div>
+            <div class="df-fields">
+                <dl class="dv-rec">
+                    <dt data-i18n="infra.dv_rec_name">TXT record name</dt><dd><code>_dmarc.{{.Domain.Domain}}</code>{{template "dv_copy"}}</dd>
+                    <dt data-i18n="infra.dv_rec_value">Value</dt><dd><code>v=DMARC1; p=quarantine; rua=mailto:dmarc@{{.Domain.Domain}}</code>{{template "dv_copy"}}</dd>
+                </dl>
+            </div>
+        </section>
     </div>
-</div>
 
-<div class="card">
-    <div class="card-header">
-        <h3 data-i18n="infra.danger_zone">Danger Zone</h3>
-    </div>
-    <div class="card-body">
-        <form method="POST" action="/domains/{{.Domain.ID}}" style="display:inline;">
-            <input type="hidden" name="_method" value="DELETE">
-            <p class="text-muted" data-i18n="infra.deleting_a_domain_will_remove_it_from_the_local">Deleting a domain will remove it from the local database and attempt to remove it from all deployed servers.</p>
-            <button type="submit" class="btn btn-danger" onclick="return confirm(I18n.t('infra.are_you_sure_you_want_to_delete_this_domain'))" data-i18n="infra.delete_domain">Delete domain</button>
-        </form>
+    <div class="df">
+        <section class="df-sec">
+            <div class="df-about">
+                <h2 data-i18n="infra.dv_delete">Deleting the domain</h2>
+            </div>
+            <form method="POST" action="/domains/{{.Domain.ID}}" class="df-fields">
+                <input type="hidden" name="_method" value="DELETE">
+                <p class="text-muted" data-i18n="infra.dv_delete_about">The domain will disappear from the panel and from the servers it is deployed to. Its DKIM key stays in the DKIM section, the DNS records stay as they are.</p>
+                <button type="submit" class="btn dv-delete dv-gap" onclick="return confirm(I18n.t('infra.are_you_sure_you_want_to_delete_this_domain'))" data-i18n="infra.delete_domain">Delete domain</button>
+            </form>
+        </section>
     </div>
 </div>
+{{if .DNSHosting}}<script src="/static/js/dns-publish.js"></script>{{end}}
+<script>
+document.addEventListener('click', function(e) {
+    var btn = e.target.closest('[data-dv-copy]');
+    if (!btn) return;
+    var code = btn.parentNode.querySelector('code');
+    if (!navigator.clipboard) { // plain http: select the text to copy by hand
+        window.getSelection().selectAllChildren(code);
+        return;
+    }
+    navigator.clipboard.writeText(code.textContent).then(function() {
+        btn.textContent = I18n.t('admin.copied');
+        setTimeout(function() { btn.textContent = I18n.t('common.copy'); }, 1500);
+    });
+});
+</script>
 {{end}}
+
+{{define "dv_limit"}}{{if .}}{{.}}{{else}}<span class="text-muted" data-i18n="infra.dv_not_set">Not set</span>{{end}}{{end}}
+
+{{define "dv_copy"}}<button type="button" class="dv-link" data-dv-copy data-i18n="common.copy">Copy</button>{{end}}
+
+{{/* Result of the DNS check for one record; nothing before the check has run. */}}
+{{define "dns_check_badge"}}{{with .}}{{if eq .Status "ok"}}<span class="badge badge-success">OK</span>
+{{- else if eq .Status "warning"}}<span class="badge badge-warning" data-i18n="infra.warning">Warning</span>
+{{- else if eq .Status "error"}}<span class="badge badge-failed" data-i18n="common.error">Error</span>
+{{- else}}<span class="badge badge-draft" data-i18n="infra.not_found">Not Found</span>{{end}}{{end}}{{end}}
+
+{{/* What the check found in DNS for one record. */}}
+{{define "dns_now"}}{{if .Value}}<p><code class="dv-break">{{.Value}}</code></p>{{end}}
+{{- if eq .Note "differs"}}<p class="df-help" data-i18n="infra.dv_now_differs">Differs from the recommended record, see below.</p>
+{{- else if and (eq .Status "not_found") (not .Value)}}<p class="text-muted" data-i18n="infra.dv_now_none">There is no such record.</p>
+{{- else if .Message}}<p class="df-help">{{.Message}}</p>{{end}}{{end}}
 
 {{define "dns_plan_badge"}}{{if eq .Action "create"}}<span class="badge badge-warning" data-i18n="infra.dns_action_create">Create</span>
 {{else if eq .Note "spf_merge"}}<span class="badge badge-warning" data-i18n="infra.dns_action_merge">Add missing</span>

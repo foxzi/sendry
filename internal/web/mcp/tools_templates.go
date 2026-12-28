@@ -501,7 +501,7 @@ func (s *Server) addUpdateTemplate(srv *sdk.Server, auth *models.MCPAuth) {
 			}
 		}
 		if contentChanged {
-			if err := s.confirmContent("update_template", in.ConfirmCode, "template "+strings.Join(changed, ", "), &old, t); err != nil {
+			if err := s.confirmContent(auth, "update_template", in.ConfirmCode, "template "+strings.Join(changed, ", "), &old, t); err != nil {
 				return nil, templateSavedOut{}, err
 			}
 		}

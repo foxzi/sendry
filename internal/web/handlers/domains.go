@@ -7,14 +7,20 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/foxzi/sendry/internal/dnscheck"
 	"github.com/foxzi/sendry/internal/web/audit"
+	"github.com/foxzi/sendry/internal/web/dnsprovider"
 	"github.com/foxzi/sendry/internal/web/dnssync"
+	"github.com/foxzi/sendry/internal/web/domainops"
+	"github.com/foxzi/sendry/internal/web/drift"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
+	"github.com/foxzi/sendry/internal/web/repository"
 	"github.com/foxzi/sendry/internal/web/sendry"
 )
 
@@ -69,20 +75,24 @@ func (h *Handlers) DomainsList(w http.ResponseWriter, r *http.Request) {
 	dkimKeys, _ := h.dkim.List()
 
 	h.serverDomainsCache.store(serverName, domains.Domains)
-	panel := make(map[string]panelLink, len(domains.Domains))
-	for _, d := range domains.Domains {
-		panel[d.Domain] = h.panelLinkFor(d, serverName)
-	}
 
 	data := map[string]any{
 		"Title":      fmt.Sprintf("%s - Domains", serverName),
 		"Active":     "servers",
 		"User":       h.getUserFromContext(r),
 		"ServerName": serverName,
-		"Domains":    domains.Domains,
-		"Panel":      panel,
 		"DKIMKeys":   dkimKeys,
 	}
+	// The server returns domains in no fixed order, pages need one
+	list := slices.Clone(domains.Domains)
+	slices.SortFunc(list, func(a, b *sendry.Domain) int { return strings.Compare(a.Domain, b.Domain) })
+	list = listPage(r, data, list)
+	panel := make(map[string]panelLink, len(list))
+	for _, d := range list {
+		panel[d.Domain] = h.panelLinkFor(d, serverName)
+	}
+	data["Domains"] = list
+	data["Panel"] = panel
 
 	h.render(w, "domains_list", data)
 }
@@ -479,7 +489,15 @@ func (h *Handlers) CentralDomainsList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Compare every domain with what its servers report. Full domains are
+	data := map[string]any{
+		"Title":   "Domains",
+		"Active":  "domains",
+		"User":    h.getUserFromContext(r),
+		"Servers": h.getServersStatus(),
+	}
+	domains = listPage(r, data, domains)
+
+	// Compare the domains of the page with what their servers report. Full domains are
 	// needed for the settings comparison; one cached request per server.
 	full := make([]*models.Domain, 0, len(domains))
 	var servers []string
@@ -502,14 +520,8 @@ func (h *Handlers) CentralDomainsList(w http.ResponseWriter, r *http.Request) {
 		drift[d.ID] = summarizeStates(h.deploymentStates(d, snap), known...)
 	}
 
-	data := map[string]any{
-		"Title":   "Domains",
-		"Active":  "domains",
-		"User":    h.getUserFromContext(r),
-		"Domains": domains,
-		"Drift":   drift,
-		"Servers": h.getServersStatus(),
-	}
+	data["Domains"] = domains
+	data["Drift"] = drift
 
 	h.render(w, "central_domains_list", data)
 }
@@ -524,10 +536,100 @@ func (h *Handlers) CentralDomainsNew(w http.ResponseWriter, r *http.Request) {
 		"User":     h.getUserFromContext(r),
 		"Servers":  h.getServersStatus(),
 		"DKIMKeys": dkimKeys,
-		"Modes":    []string{"production", "sandbox", "redirect", "bcc"},
+		"Domain":   &models.Domain{Mode: "production"},
 	}
 
 	h.render(w, "central_domain_new", data)
+}
+
+// signWithKey turns DKIM signing on with a key of the panel. The servers sign
+// with the selector of the key, so the domain has it too. Without a key the
+// domain keeps the selector it has, e.g. the one imported from a server.
+func (h *Handlers) signWithKey(d *models.Domain, keyID string) error {
+	d.DKIMEnabled, d.DKIMKeyID = true, ""
+	if keyID != "" {
+		key, err := h.dkim.GetByID(keyID)
+		if err != nil {
+			return fmt.Errorf("get DKIM key: %w", err)
+		}
+		if key == nil {
+			return &domainFormError{"err.domain_key", "The selected DKIM key no longer exists. Go back and choose another one."}
+		}
+		d.DKIMKeyID, d.DKIMSelector = key.ID, key.Selector
+	} else if d.DKIMSelector == "" {
+		d.DKIMSelector = "mail"
+	}
+	return nil
+}
+
+// domainFormError is a mistake in the domain form: an i18n key and its English text.
+type domainFormError struct{ key, message string }
+
+func (e *domainFormError) Error() string { return e.message }
+
+// readDomainForm puts the submitted settings into the domain. The browser
+// checks most of them itself, a script posting the form does not.
+func (h *Handlers) readDomainForm(r *http.Request, d *models.Domain) error {
+	d.Mode = drift.ModeOrDefault(r.FormValue("mode"))
+	if !slices.Contains([]string{"production", "sandbox", "redirect", "bcc"}, d.Mode) {
+		return &domainFormError{"err.domain_mode", "Unknown domain mode."}
+	}
+	d.DefaultFrom = strings.TrimSpace(r.FormValue("default_from"))
+	if d.DefaultFrom != "" && repository.ValidateEmail(d.DefaultFrom) != "" {
+		return &domainFormError{"err.domain_default_from", "The default sender is not a valid email address."}
+	}
+
+	if r.FormValue("dkim_enabled") == "on" {
+		if err := h.signWithKey(d, r.FormValue("dkim_key_id")); err != nil {
+			return err
+		}
+	} else {
+		d.DKIMEnabled, d.DKIMSelector, d.DKIMKeyID = false, "", ""
+	}
+
+	for field, to := range map[string]*int{"rate_limit_hour": &d.RateLimitHour, "rate_limit_day": &d.RateLimitDay, "rate_limit_recipients": &d.RateLimitRecipients} {
+		*to = 0
+		if v := strings.TrimSpace(r.FormValue(field)); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 {
+				return &domainFormError{"err.domain_limit", "A limit must be a whole number, 0 or more."}
+			}
+			*to = n
+		}
+	}
+
+	d.RedirectTo, d.BCCTo = nil, nil
+	var addresses []string
+	switch d.Mode {
+	case "redirect":
+		d.RedirectTo = parseAddresses(r.FormValue("redirect_to"))
+		addresses = d.RedirectTo
+	case "bcc":
+		d.BCCTo = parseAddresses(r.FormValue("bcc_to"))
+		addresses = d.BCCTo
+	default:
+		return nil
+	}
+	if len(addresses) == 0 {
+		return &domainFormError{"err.domain_no_addresses", "This mode needs at least one address to send emails to."}
+	}
+	for _, a := range addresses {
+		if repository.ValidateEmail(a) != "" {
+			return &domainFormError{"err.domain_addresses", "One of the addresses is not a valid email. Write one address per line."}
+		}
+	}
+	return nil
+}
+
+// domainFormFailed answers a form that readDomainForm refused.
+func (h *Handlers) domainFormFailed(w http.ResponseWriter, r *http.Request, err error) {
+	var bad *domainFormError
+	if errors.As(err, &bad) {
+		h.errorKey(w, r, http.StatusBadRequest, bad.key, bad.message)
+		return
+	}
+	h.logger.Error("failed to read domain form", "error", err)
+	h.error(w, r, http.StatusInternalServerError, "Failed to save domain")
 }
 
 // CentralDomainsCreate creates a new domain locally
@@ -537,52 +639,28 @@ func (h *Handlers) CentralDomainsCreate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	domainName := strings.TrimSpace(r.FormValue("domain"))
-	if domainName == "" {
-		h.error(w, r, http.StatusBadRequest, "Domain name is required")
+	domainName := strings.ToLower(strings.TrimSpace(r.FormValue("domain")))
+	if dnscheck.ValidateDomain(domainName) != nil || !strings.Contains(domainName, ".") {
+		h.errorKey(w, r, http.StatusBadRequest, "err.domain_name", "The domain name must look like example.com.")
 		return
 	}
 
 	// Check if domain already exists
-	existing, _ := h.domains.GetByDomain(domainName)
+	existing, err := h.domains.GetByDomain(domainName)
+	if err != nil {
+		h.logger.Error("failed to look up domain", "error", err)
+		h.error(w, r, http.StatusInternalServerError, "Failed to create domain")
+		return
+	}
 	if existing != nil {
 		h.error(w, r, http.StatusConflict, "Domain already exists")
 		return
 	}
 
-	domain := &models.Domain{
-		Domain:      domainName,
-		Mode:        r.FormValue("mode"),
-		DefaultFrom: r.FormValue("default_from"),
-	}
-
-	// Parse DKIM settings
-	if r.FormValue("dkim_enabled") == "on" {
-		domain.DKIMEnabled = true
-		domain.DKIMSelector = r.FormValue("dkim_selector")
-		if domain.DKIMSelector == "" {
-			domain.DKIMSelector = "mail"
-		}
-		domain.DKIMKeyID = r.FormValue("dkim_key_id")
-	}
-
-	// Parse rate limits
-	domain.RateLimitHour, _ = strconv.Atoi(r.FormValue("rate_limit_hour"))
-	domain.RateLimitDay, _ = strconv.Atoi(r.FormValue("rate_limit_day"))
-	domain.RateLimitRecipients, _ = strconv.Atoi(r.FormValue("rate_limit_recipients"))
-
-	// Parse redirect/bcc addresses
-	if domain.Mode == "redirect" {
-		redirectTo := strings.TrimSpace(r.FormValue("redirect_to"))
-		if redirectTo != "" {
-			domain.RedirectTo = parseAddresses(redirectTo)
-		}
-	}
-	if domain.Mode == "bcc" {
-		bccTo := strings.TrimSpace(r.FormValue("bcc_to"))
-		if bccTo != "" {
-			domain.BCCTo = parseAddresses(bccTo)
-		}
+	domain := &models.Domain{Domain: domainName}
+	if err := h.readDomainForm(r, domain); err != nil {
+		h.domainFormFailed(w, r, err)
+		return
 	}
 
 	if err := h.domains.Create(domain); err != nil {
@@ -600,6 +678,48 @@ func (h *Handlers) CentralDomainsCreate(w http.ResponseWriter, r *http.Request) 
 	}
 
 	http.Redirect(w, r, fmt.Sprintf("/domains/%s", domain.ID), http.StatusSeeOther)
+}
+
+// overallState sums up a domain's servers for the top of its page: the state
+// that asks for attention first, or "none" when it is not deployed.
+func overallState(states map[string]deploymentState) string {
+	if len(states) == 0 {
+		return "none"
+	}
+	var failed, sync, unknown bool
+	for _, st := range states {
+		switch {
+		case st.Status == drift.Failed:
+			failed = true
+		case st.NeedsSync():
+			sync = true
+		case st.Status != drift.Synced:
+			unknown = true
+		}
+	}
+	switch {
+	case failed:
+		return "failed"
+	case sync:
+		return "sync"
+	case unknown:
+		return "unknown"
+	}
+	return "synced"
+}
+
+// overallIcons are the srv_status_icon colours of overallState.
+var overallIcons = map[string]string{"synced": "success", "sync": "warning", "failed": "failed", "unknown": "draft", "none": "draft"}
+
+// dnsResultsByRecord keys the results of a DNS check by the record they are
+// about, the first word of their type: "DKIM Record (mail._domainkey)" is DKIM.
+func dnsResultsByRecord(results []dnscheck.CheckResult) map[string]*dnscheck.CheckResult {
+	byRecord := make(map[string]*dnscheck.CheckResult, len(results))
+	for i := range results {
+		record, _, _ := strings.Cut(results[i].Type, " ")
+		byRecord[record] = &results[i]
+	}
+	return byRecord
 }
 
 // CentralDomainsView shows domain details
@@ -668,9 +788,14 @@ func (h *Handlers) CentralDomainsView(w http.ResponseWriter, r *http.Request) {
 		"SyncCount":   syncCount,
 		"CheckedAt":   checkedAt,
 		"ImportNoKey": r.URL.Query().Get("imported") == "nokey",
-		"ConfigHash":  domain.ConfigHash(),
+		"Overall":     overallState(states),
+		"OverallIcon": overallIcons,
 		"SPF":         spf,
 		"SPFInclude":  spfInclude,
+		"CanPublishDNS": slices.ContainsFunc(h.dnsProviders, func(p dnsprovider.Provider) bool {
+			return dnsprovider.CanPublish(p.Name())
+		}),
+		"DNSResults": map[string]*dnscheck.CheckResult{}, // by record (SPF, DKIM...), filled by the check
 		// Servers missing from the SPF form with addresses.
 		"SPFUnknownServers": strings.Join(unknownServers, ", "),
 	}
@@ -710,7 +835,7 @@ func (h *Handlers) CentralDomainsView(w http.ResponseWriter, r *http.Request) {
 		if result, err := checkDomainRecords(ctx, domain.Domain, selector, recommended, net.DefaultResolver.LookupTXT); err != nil {
 			data["DNSCheckError"] = err.Error()
 		} else {
-			data["DNSCheck"] = result
+			data["DNSResults"] = dnsResultsByRecord(result.Results)
 		}
 
 		hosting := <-hostingDone
@@ -728,7 +853,7 @@ func (h *Handlers) CentralDomainsView(w http.ResponseWriter, r *http.Request) {
 
 // CentralDomainsPublishDNS publishes the records chosen in the preview
 // (form values "record") to the zone at the chosen DNS provider (namedot
-// only, see dnsPublishProviders). The value written is the one from the
+// only, see dnsprovider.CanPublish). The value written is the one from the
 // preview's edit field ("value_<kind>"), without it the recommended one.
 func (h *Handlers) CentralDomainsPublishDNS(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
@@ -740,15 +865,12 @@ func (h *Handlers) CentralDomainsPublishDNS(w http.ResponseWriter, r *http.Reque
 	if domain.DKIMKeyID != "" {
 		domain.DKIMKey, _ = h.dkim.GetByID(domain.DKIMKeyID)
 	}
-	provider := h.findDNSPublishProvider(r.FormValue("provider"))
+	provider := dnsprovider.FindPublisher(h.dnsProviders, r.FormValue("provider"))
 	if provider == nil {
 		h.error(w, r, http.StatusBadRequest, "Publishing to this DNS provider is not available")
 		return
 	}
-	display := providerDisplayNames[provider.Name()]
-	if display == "" {
-		display = provider.Name()
-	}
+	display := dnsprovider.DisplayName(provider.Name())
 
 	// stale lists the kinds of the records that changed after the preview.
 	var stale []string
@@ -861,7 +983,6 @@ func (h *Handlers) CentralDomainsEdit(w http.ResponseWriter, r *http.Request) {
 		"User":     h.getUserFromContext(r),
 		"Domain":   domain,
 		"DKIMKeys": dkimKeys,
-		"Modes":    []string{"production", "sandbox", "redirect", "bcc"},
 	}
 
 	h.render(w, "central_domain_edit", data)
@@ -883,42 +1004,9 @@ func (h *Handlers) CentralDomainsUpdate(w http.ResponseWriter, r *http.Request) 
 	}
 
 	old := *domain
-	domain.Mode = r.FormValue("mode")
-	domain.DefaultFrom = r.FormValue("default_from")
-
-	// Parse DKIM settings
-	if r.FormValue("dkim_enabled") == "on" {
-		domain.DKIMEnabled = true
-		domain.DKIMSelector = r.FormValue("dkim_selector")
-		if domain.DKIMSelector == "" {
-			domain.DKIMSelector = "mail"
-		}
-		domain.DKIMKeyID = r.FormValue("dkim_key_id")
-	} else {
-		domain.DKIMEnabled = false
-		domain.DKIMSelector = ""
-		domain.DKIMKeyID = ""
-	}
-
-	// Parse rate limits
-	domain.RateLimitHour, _ = strconv.Atoi(r.FormValue("rate_limit_hour"))
-	domain.RateLimitDay, _ = strconv.Atoi(r.FormValue("rate_limit_day"))
-	domain.RateLimitRecipients, _ = strconv.Atoi(r.FormValue("rate_limit_recipients"))
-
-	// Parse redirect/bcc addresses
-	domain.RedirectTo = nil
-	domain.BCCTo = nil
-	if domain.Mode == "redirect" {
-		redirectTo := strings.TrimSpace(r.FormValue("redirect_to"))
-		if redirectTo != "" {
-			domain.RedirectTo = parseAddresses(redirectTo)
-		}
-	}
-	if domain.Mode == "bcc" {
-		bccTo := strings.TrimSpace(r.FormValue("bcc_to"))
-		if bccTo != "" {
-			domain.BCCTo = parseAddresses(bccTo)
-		}
+	if err := h.readDomainForm(r, domain); err != nil {
+		h.domainFormFailed(w, r, err)
+		return
 	}
 
 	if err := h.domains.Update(id, domain); err != nil {
@@ -1020,83 +1108,10 @@ func (h *Handlers) CentralDomainsSync(w http.ResponseWriter, r *http.Request) {
 // deployDomainToServer sends a domain to a server and records the result, in
 // the deployments of the domain and in the audit log.
 func (h *Handlers) deployDomainToServer(r *http.Request, domain *models.Domain, serverName string) {
-	err := h.sendDomainToServer(r, domain, serverName)
-	status, errText := "deployed", ""
-	if err != nil {
-		status, errText = "failed", err.Error()
-	}
-	h.domains.CreateDeployment(domain.ID, serverName, status, domain.ConfigHash(), errText)
+	d := domainops.Deployer{Sendry: h.sendry, Domains: h.domains, DKIM: h.dkim, Logger: h.logger}
+	err := d.Deploy(r.Context(), domain, serverName)
 	h.serverDomainsCache.invalidate(serverName)
 	h.logAudit(r, "deploy", "domain", domain.ID, auditOutcome(map[string]any{"name": domain.Domain, "server": serverName}, err))
-}
-
-func (h *Handlers) sendDomainToServer(r *http.Request, domain *models.Domain, serverName string) error {
-	client, err := h.sendry.GetClient(serverName)
-	if err != nil {
-		return err
-	}
-
-	// Build request
-	req := &sendry.DomainCreateRequest{
-		Domain:      domain.Domain,
-		Mode:        domain.Mode,
-		DefaultFrom: domain.DefaultFrom,
-	}
-
-	if domain.DKIMEnabled && domain.DKIMKeyID != "" {
-		key, _ := h.dkim.GetByID(domain.DKIMKeyID)
-		if key == nil {
-			h.logger.Error("DKIM key not found, skipping DKIM for domain", "domain", domain.Domain, "key_id", domain.DKIMKeyID)
-		} else {
-			dkimResp, err := client.UploadDKIM(r.Context(), key.Domain, key.Selector, key.PrivateKey)
-			if err != nil {
-				h.logger.Error("failed to deploy DKIM key", "domain", domain.Domain, "error", err)
-			} else {
-				h.dkim.CreateDeployment(key.ID, serverName, "deployed", "")
-				req.DKIM = &sendry.DKIMConfig{
-					Enabled:  true,
-					Selector: key.Selector,
-					KeyFile:  dkimResp.KeyFile,
-				}
-			}
-		}
-	}
-
-	// The MTA replaces the whole domain config: without DKIM in the request a
-	// server that signs the domain stops signing it. DKIM is on in the panel
-	// but there is no key to send (none linked, e.g. after an import, or it
-	// could not be uploaded), so do not touch the server.
-	if domain.DKIMEnabled && req.DKIM == nil {
-		return errors.New("DKIM is enabled but no DKIM key could be deployed; link a key to the domain")
-	}
-
-	if domain.RateLimitHour > 0 || domain.RateLimitDay > 0 || domain.RateLimitRecipients > 0 {
-		req.RateLimit = &sendry.RateLimitCfg{
-			MessagesPerHour:      domain.RateLimitHour,
-			MessagesPerDay:       domain.RateLimitDay,
-			RecipientsPerMessage: domain.RateLimitRecipients,
-		}
-	}
-
-	req.RedirectTo = domain.RedirectTo
-	req.BCCTo = domain.BCCTo
-
-	// Try to update first, then create
-	updateReq := &sendry.DomainUpdateRequest{
-		Mode:        req.Mode,
-		DefaultFrom: req.DefaultFrom,
-		DKIM:        req.DKIM,
-		RateLimit:   req.RateLimit,
-		RedirectTo:  req.RedirectTo,
-		BCCTo:       req.BCCTo,
-	}
-
-	_, err = client.UpdateDomain(r.Context(), domain.Domain, updateReq)
-	if err != nil {
-		// Domain doesn't exist, create it
-		_, err = client.CreateDomain(r.Context(), req)
-	}
-	return err
 }
 
 // domainFromServer gives the settings of a domain as a server has them, in
@@ -1104,7 +1119,7 @@ func (h *Handlers) sendDomainToServer(r *http.Request, domain *models.Domain, se
 func domainFromServer(sd *sendry.Domain) *models.Domain {
 	d := &models.Domain{
 		Domain:      sd.Domain,
-		Mode:        modeOrDefault(sd.Mode),
+		Mode:        drift.ModeOrDefault(sd.Mode),
 		DefaultFrom: sd.DefaultFrom,
 		RedirectTo:  sd.RedirectTo,
 		BCCTo:       sd.BCCTo,

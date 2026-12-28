@@ -144,7 +144,9 @@ func (s *Server) setupRoutes() http.Handler {
 	mux.Handle("/api/", apiAuth(apiMux))
 
 	// MCP endpoint for AI assistants (personal MCP token auth, see internal/web/mcp)
-	mux.Handle(mcp.Path, mcp.New(s.db.DB, s.logger, buildinfo.Version).WithSendry(h.Sendry()).WithTrustedProxies(h.TrustedProxies()).WithPublicURL(s.cfg.Server.PublicURL).WithPublicUploadURL(s.cfg.Server.PublicUploadURL).WithMultiSendWeights(s.cfg.Sendry.MultiSend.Weights).Handler())
+	mcpServer := mcp.New(s.db.DB, s.logger, buildinfo.Version).WithSendry(h.Sendry()).WithTrustedProxies(h.TrustedProxies()).WithPublicURL(s.cfg.Server.PublicURL).WithPublicUploadURL(s.cfg.Server.PublicUploadURL).WithMultiSendWeights(s.cfg.Sendry.MultiSend.Weights).WithDNSProviders(h.DNSProviders()).WithDeployHook(h.ForgetServerDomains).WithUploadPath(s.cfg.Server.UploadPath)
+	mux.Handle(mcp.Path, mcpServer.Handler())
+	mux.Handle(mcp.UploadPattern, mcpServer.UploadHandler())
 
 	// Protected routes
 	protected := http.NewServeMux()

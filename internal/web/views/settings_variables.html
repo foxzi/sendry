@@ -27,7 +27,7 @@
     </div>
 </div>
 
-<div class="card">
+<div class="card scroll-target" id="results" data-partial>
     <div class="card-header">
         <h3 data-i18n="template_variables">Variables</h3>
     </div>
@@ -71,5 +71,6 @@
         </div>
         {{end}}
     </div>
+    {{template "list_pager" .}}
 </div>
 {{end}}

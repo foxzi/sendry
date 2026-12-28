@@ -99,18 +99,6 @@
             </tbody>
         </table>
         </div>
-
-        {{if gt .TotalPages 1}}
-        <div class="pagination">
-            {{if gt .Page 1}}
-            <a href="/settings/audit?page={{sub .Page 1}}{{if .Filter.Action}}&action={{.Filter.Action}}{{end}}{{if .Filter.EntityType}}&entity_type={{.Filter.EntityType}}{{end}}" class="btn btn-sm"><span data-i18n="admin.prev">&laquo; Prev</span></a>
-            {{end}}
-            <span class="pagination-info"><span data-i18n="common.page">Page</span> {{.Page}} <span data-i18n="common.of">of</span> {{.TotalPages}} ({{.Total}} <span data-i18n="admin.total">total</span>)</span>
-            {{if lt .Page .TotalPages}}
-            <a href="/settings/audit?page={{add .Page 1}}{{if .Filter.Action}}&action={{.Filter.Action}}{{end}}{{if .Filter.EntityType}}&entity_type={{.Filter.EntityType}}{{end}}" class="btn btn-sm"><span data-i18n="admin.next">Next &raquo;</span></a>
-            {{end}}
-        </div>
-        {{end}}
         {{else}}
         <div class="empty-state">
             <p data-i18n="admin.no_audit_log_entries">No audit log entries</p>
@@ -118,6 +106,17 @@
         </div>
         {{end}}
     </div>
+    {{if and .Entries (gt .TotalPages 1)}}
+    <div class="pagination pagination-sticky">
+        {{if gt .Page 1}}
+        <a href="/settings/audit?page={{sub .Page 1}}{{if .Filter.Action}}&action={{.Filter.Action}}{{end}}{{if .Filter.EntityType}}&entity_type={{.Filter.EntityType}}{{end}}" class="btn btn-sm"><span data-i18n="admin.prev">&laquo; Prev</span></a>
+        {{end}}
+        <span class="pagination-info"><span data-i18n="common.page">Page</span> {{.Page}} <span data-i18n="common.of">of</span> {{.TotalPages}} ({{.Total}} <span data-i18n="admin.total">total</span>)</span>
+        {{if lt .Page .TotalPages}}
+        <a href="/settings/audit?page={{add .Page 1}}{{if .Filter.Action}}&action={{.Filter.Action}}{{end}}{{if .Filter.EntityType}}&entity_type={{.Filter.EntityType}}{{end}}" class="btn btn-sm"><span data-i18n="admin.next">Next &raquo;</span></a>
+        {{end}}
+    </div>
+    {{end}}
 </div>
 <style>
 .audit-time {
@@ -133,11 +132,16 @@
 }
 .audit-table .audit-name {
     display: block;
+    min-width: 9rem;
     margin-top: 0.125rem;
     overflow-wrap: anywhere;
 }
 .audit-table td {
     vertical-align: top;
+}
+/* An email breaks only before its @: the column keeps the width of the longer part */
+.audit-table td.cell-break {
+    overflow-wrap: break-word;
 }
 .audit-details {
     width: 50%;
@@ -154,7 +158,7 @@
     margin: 0 0 0.25rem;
 }
 .audit-list dt {
-    max-width: 14rem;
+    max-width: 8rem;
     color: var(--text-muted);
     overflow-wrap: anywhere;
 }
@@ -169,7 +173,7 @@
     white-space: pre-wrap;
 }
 .audit-list dd {
-    max-height: 9rem;
+    max-height: 18rem;
     overflow-y: auto;
 }
 .audit-old {

@@ -199,14 +199,14 @@ func TestToolNamesFollowPermissions(t *testing.T) {
 	if got := s.ToolNames(nil); len(got) != 0 {
 		t.Errorf("no permissions: %v", got)
 	}
-	if got := s.ToolNames([]string{models.MCPPermRead}); len(got) != 14 {
+	if got := s.ToolNames([]string{models.MCPPermRead}); len(got) != 16 {
 		t.Errorf("read: %v", got)
 	}
-	if got := s.ToolNames([]string{models.MCPPermRead, models.MCPPermInfra}); !slices.Contains(got, "get_queue") || !slices.Contains(got, "list_dlq") || len(got) != 16 {
+	if got := s.ToolNames([]string{models.MCPPermRead, models.MCPPermInfra}); !slices.Contains(got, "get_queue") || !slices.Contains(got, "list_dlq") || len(got) != 18 {
 		t.Errorf("read+infra: %v", got)
 	}
-	want := []string{"list_campaigns", "get_campaign", "list_jobs", "get_job", "list_templates", "get_template", "list_domains", "check_domain_dns", "list_recipient_lists", "list_sends", "create_template", "update_template", "preview_template",
-		"get_template_sections", "list_blocks", "get_block", "list_media", "update_template_section", "set_template_sections", "update_block", "create_builder_template", "restore_template_version"}
+	want := []string{"list_campaigns", "get_campaign", "list_jobs", "get_job", "list_templates", "get_template", "list_domains", "check_domain_dns", "list_recipient_lists", "list_sends", "get_send", "get_send_stats", "create_template", "update_template", "preview_template",
+		"get_template_sections", "list_blocks", "get_block", "list_media", "update_template_section", "set_template_sections", "create_block", "update_block", "upload_media", "create_upload_link", "create_builder_template", "restore_template_version"}
 	got := s.ToolNames([]string{models.MCPPermRead, models.MCPPermTemplates})
 	slices.Sort(want)
 	slices.Sort(got)
@@ -217,7 +217,7 @@ func TestToolNamesFollowPermissions(t *testing.T) {
 
 func TestToolNamesRecipientsGroup(t *testing.T) {
 	s := &Server{}
-	want := []string{"create_recipient_list", "add_recipients", "import_recipients_csv"}
+	want := []string{"create_recipient_list", "add_recipients", "import_recipients_csv", "update_recipient_list", "update_recipient"}
 	got := s.ToolNames([]string{models.MCPPermRecip})
 	slices.Sort(want)
 	slices.Sort(got)

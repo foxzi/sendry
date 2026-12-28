@@ -234,3 +234,17 @@ type IPCheckSummary struct {
 	Listed int `json:"listed"`
 	Errors int `json:"errors"`
 }
+
+// SandboxMessage is a message captured by a server for a domain that is not
+// in production mode
+type SandboxMessage struct {
+	ID           string    `json:"id"`
+	From         string    `json:"from"`
+	To           []string  `json:"to"`
+	OriginalTo   []string  `json:"original_to,omitempty"`
+	Subject      string    `json:"subject"`
+	Domain       string    `json:"domain"`
+	Mode         string    `json:"mode"`
+	CapturedAt   time.Time `json:"captured_at"`
+	SimulatedErr string    `json:"simulated_error,omitempty"`
+}
