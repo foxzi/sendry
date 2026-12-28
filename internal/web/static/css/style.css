@@ -1853,8 +1853,14 @@ code {
     border-top: 1px solid var(--border);
 }
 
-/* Page switch of a long table: stays at the bottom of the window. A direct child
-   of the .card after .card-body, so that it sticks for the whole table */
+/* The switch of table-pages.js, when everything fits on one page */
+.pagination[hidden],
+.pagination [hidden] {
+    display: none;
+}
+
+/* Page switch of a long table: stays at the bottom of the window. Goes right after
+   the .card-body with the table, so that it sticks for the whole table */
 .pagination-sticky {
     position: sticky;
     bottom: 0;
@@ -1866,12 +1872,15 @@ code {
 }
 
 /* It appears only when a few rows are on the screen: a sticky element keeps its
-   margin inside the card, so it never rises above this height. The body takes
+   margin inside its parent, so it never rises above this height. The table takes
    the margin back, there is no gap in the layout */
 @supports selector(:has(a)) {
     .pagination-sticky { margin-top: 25rem; }
-    .card-body:has(+ .pagination-sticky) { margin-bottom: -25rem; }
+    :has(+ .pagination-sticky:not([hidden])) { margin-bottom: -25rem; }
 }
+
+/* The card goes on below the switch */
+.mcp-list .pagination-sticky { border-radius: 0; }
 
 .pagination-info {
     color: var(--text-muted);

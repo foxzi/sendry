@@ -34,17 +34,17 @@
 
 <!-- Queue Tab -->
 <div class="tab-content" id="content-queue">
-<div class="card">
+<div class="card scroll-target">
     <div class="card-header">
         <span>{{.TotalQueue}} <span data-i18n="queue.messages_in_queue">messages in queue</span></span>
         {{if .QueueMessages}}
-        <div class="filter-form table-filter"><input type="search" class="input tab-search" data-table="queue-table" data-i18n-placeholder="infra.search" placeholder="Search..."></div>
+        <div class="filter-form table-filter"><input type="search" class="input" data-i18n-placeholder="infra.search" placeholder="Search..."></div>
         {{end}}
     </div>
     <div class="card-body">
         {{if .QueueMessages}}
         <div class="table-scroll">
-        <table class="table sortable-table" id="queue-table">
+        <table class="table" data-table-pages>
             <thead>
                 <tr>
                     <th class="sortable" data-col="0" data-i18n="common.id">ID</th>
@@ -87,22 +87,23 @@
         </div>
         {{end}}
     </div>
+    {{if .QueueMessages}}{{template "table_pager"}}{{end}}
 </div>
 </div>
 
 <!-- DLQ Tab -->
 <div class="tab-content" id="content-dlq" style="display: none;">
-<div class="card">
+<div class="card scroll-target">
     <div class="card-header">
         <span>{{.TotalDLQ}} <span data-i18n="queue.messages_in_dlq">messages in DLQ</span></span>
         {{if .DLQMessages}}
-        <div class="filter-form table-filter"><input type="search" class="input tab-search" data-table="dlq-table" data-i18n-placeholder="infra.search" placeholder="Search..."></div>
+        <div class="filter-form table-filter"><input type="search" class="input" data-i18n-placeholder="infra.search" placeholder="Search..."></div>
         {{end}}
     </div>
     <div class="card-body">
         {{if .DLQMessages}}
         <div class="table-scroll">
-        <table class="table sortable-table" id="dlq-table">
+        <table class="table" data-table-pages>
             <thead>
                 <tr>
                     <th class="sortable" data-col="0" data-i18n="common.id">ID</th>
@@ -147,6 +148,7 @@
         </div>
         {{end}}
     </div>
+    {{if .DLQMessages}}{{template "table_pager"}}{{end}}
 </div>
 </div>
 
@@ -162,43 +164,7 @@
             document.getElementById('content-' + btn.dataset.tab).style.display = '';
         });
     });
-
-    // Search for each table
-    document.querySelectorAll('.tab-search').forEach(function(search) {
-        var table = document.getElementById(search.dataset.table);
-        if (!table) return;
-        var rows = Array.from(table.querySelector('tbody').querySelectorAll('tr'));
-        search.addEventListener('input', function() {
-            var q = this.value.toLowerCase();
-            rows.forEach(function(row) {
-                row.style.display = row.textContent.toLowerCase().indexOf(q) !== -1 ? '' : 'none';
-            });
-        });
-    });
-
-    // Sortable tables
-    document.querySelectorAll('.sortable-table').forEach(function(table) {
-        var tbody = table.querySelector('tbody');
-        var rows = Array.from(tbody.querySelectorAll('tr'));
-        var headers = table.querySelectorAll('th.sortable');
-        var sortDir = {};
-
-        headers.forEach(function(th) {
-            th.style.cursor = 'pointer';
-            th.addEventListener('click', function() {
-                var col = parseInt(th.dataset.col);
-                var dir = sortDir[col] === 'asc' ? 'desc' : 'asc';
-                sortDir[col] = dir;
-                headers.forEach(function(h) { h.classList.remove('sort-asc', 'sort-desc'); });
-                th.classList.add(dir === 'asc' ? 'sort-asc' : 'sort-desc');
-                rows.sort(function(a, b) {
-                    var cmp = a.cells[col].textContent.trim().localeCompare(b.cells[col].textContent.trim());
-                    return dir === 'asc' ? cmp : -cmp;
-                });
-                rows.forEach(function(row) { tbody.appendChild(row); });
-            });
-        });
-    });
 })();
 </script>
+<script src="/static/js/table-pages.js"></script>
 {{end}}

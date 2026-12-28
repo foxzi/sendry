@@ -9,7 +9,7 @@
 
 <p class="text-muted" style="margin-bottom: 1rem;"><span data-i18n="infra.server_local_dkim">Server-local settings. To manage DKIM keys for all servers use</span> <a href="/dkim" data-i18n="infra.infrastructure_dkim">Infrastructure → DKIM</a>.</p>
 
-<div class="card">
+<div class="card scroll-target" id="results" data-partial>
     <div class="card-body">
         {{if .Keys}}
         <div class="table-scroll">
@@ -46,5 +46,6 @@
         </div>
         {{end}}
     </div>
+    {{template "list_pager" .}}
 </div>
 {{end}}

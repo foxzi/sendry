@@ -31,9 +31,9 @@ func (h *Handlers) DKIMList(w http.ResponseWriter, r *http.Request) {
 		"Title":      "DKIM Keys",
 		"Active":     "servers",
 		"User":       h.getUserFromContext(r),
-		"Keys":       keys,
 		"ServerName": serverName,
 	}
+	data["Keys"] = listPage(r, data, keys)
 
 	h.render(w, "dkim_list", data)
 }
@@ -124,9 +124,9 @@ func (h *Handlers) CentralDKIMList(w http.ResponseWriter, r *http.Request) {
 		"Title":   "DKIM Keys",
 		"Active":  "dkim",
 		"User":    h.getUserFromContext(r),
-		"Keys":    keys,
 		"Servers": h.getServersStatus(),
 	}
+	data["Keys"] = listPage(r, data, keys)
 
 	h.render(w, "central_dkim_list", data)
 }

@@ -18,9 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - sendry-web, MCP: a `confirm_code` works once, for an hour and only for the token that got it; the warning of `deploy_domain` shows the redirect and copy addresses in full
 - sendry-web: new layout of the domain page and form: what is in DNS now and the recommended records are separate blocks, the modes are explained, limits and the default sender are marked as not applied by the mail server yet
 - sendry-web: in the domain list the whole row opens the domain
-- sendry-web: the page switch of the campaigns, runs, templates, blocks, audience, sends and audit log stays at the bottom of the window while the table scrolls; the global variables are split into pages too
+- sendry-web: the page switch of the campaigns, runs, templates, blocks, audience, sends, API keys and audit log stays at the bottom of the window while the table scrolls; the global variables, domains, DKIM keys, users, MCP tokens, queue and DLQ are split into pages too
+- sendry-web: on the page of your MCP tokens the form of a new token stays in view while the table scrolls
 
 ### Fixed
+- sendry-web: unfolding the domains of an API key no longer changes the column widths of the table
 - sendry-web: the DKIM selector of a domain is always that of its key. It could differ, and the key was published in DNS under a name the servers do not sign with. Such domains are shown as outdated after the update until they are synced to the servers once
 - sendry-web: the server checks the domain form itself: name, mode, addresses and limits; a domain is no longer saved without its DKIM key when the key cannot be read
 - sendry-web: the first user no longer becomes an administrator again at every start; it happens only when there is no administrator

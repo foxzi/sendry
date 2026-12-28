@@ -43,7 +43,6 @@ func (h *Handlers) renderMCPTokens(w http.ResponseWriter, r *http.Request, newTo
 		"Title":       "MCP connection",
 		"Active":      "mcptokens",
 		"User":        h.getUserFromContext(r),
-		"Tokens":      rows,
 		"Sections":    models.MCPPermissionSectionsForRole(role),
 		"Lifetimes":   models.MCPTokenLifetimesDays,
 		"NewToken":    newToken,
@@ -51,6 +50,7 @@ func (h *Handlers) renderMCPTokens(w http.ResponseWriter, r *http.Request, newTo
 		"MaxTokens":   models.MaxActiveMCPTokensPerUser,
 		"LimitHit":    limitHit,
 	}
+	data["Tokens"] = listPage(r, data, rows)
 	h.render(w, "mcp_tokens", data)
 }
 
@@ -162,14 +162,15 @@ func (h *Handlers) MCPTokensAdmin(w http.ResponseWriter, r *http.Request) {
 	for _, t := range tokens {
 		rows = append(rows, map[string]any{"Token": t, "Status": mcpTokenStatus(&t.MCPToken, now)})
 	}
-	h.render(w, "mcp_tokens_admin", map[string]any{
+	data := map[string]any{
 		"Title":       "MCP tokens",
 		"Active":      "mcptokens_admin",
 		"User":        h.getUserFromContext(r),
-		"Tokens":      rows,
 		"Search":      search,
 		"ShowRevoked": showRevoked,
-	})
+	}
+	data["Tokens"] = listPage(r, data, rows)
+	h.render(w, "mcp_tokens_admin", data)
 }
 
 // MCPTokenRevokeAdmin revokes a token of any user (admin only) and audits whose it was.

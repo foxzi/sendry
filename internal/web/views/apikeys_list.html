@@ -61,8 +61,9 @@
                         {{if .AllowedDomains}}
                         {{$total := len .AllowedDomains}}
                         <span class="domain-badges">
-                            {{range $i, $d := .AllowedDomains}}<span class="badge badge-info{{if ge $i 3}} domain-extra domain-hidden{{end}}">{{$d}}</span> {{end}}
+                            {{range $i, $d := .AllowedDomains}}{{if lt $i 3}}<span class="badge badge-info">{{$d}}</span> {{end}}{{end}}
                             {{if gt $total 3}}
+                            <span class="domain-extra domain-hidden">{{range $i, $d := .AllowedDomains}}{{if ge $i 3}}<span class="badge badge-info">{{$d}}</span> {{end}}{{end}}</span>
                             <button type="button" class="badge badge-more" aria-expanded="false" aria-label="Show {{sub $total 3}} more {{if eq (sub $total 3) 1}}domain{{else}}domains{{end}}" onclick="toggleDomains(this, {{sub $total 3}})">+{{sub $total 3}}</button>
                             {{end}}
                         </span>
@@ -113,18 +114,6 @@
             </tbody>
         </table>
         </div>
-
-        {{if gt .TotalPages 1}}
-        <div class="pagination">
-            {{if gt .Page 1}}
-            <a href="/settings/api-keys?page={{sub .Page 1}}{{if .Search}}&search={{.Search}}{{end}}" class="btn btn-sm"><span data-i18n="admin.prev">&laquo; Prev</span></a>
-            {{end}}
-            <span class="pagination-info"><span data-i18n="common.page">Page</span> {{.Page}} <span data-i18n="common.of">of</span> {{.TotalPages}} ({{.Total}} <span data-i18n="admin.total">total</span>)</span>
-            {{if lt .Page .TotalPages}}
-            <a href="/settings/api-keys?page={{add .Page 1}}{{if .Search}}&search={{.Search}}{{end}}" class="btn btn-sm"><span data-i18n="admin.next">Next &raquo;</span></a>
-            {{end}}
-        </div>
-        {{end}}
         {{else}}
         <div class="empty-state">
             <p data-i18n="admin.no_api_keys_found">No API keys found</p>
@@ -132,6 +121,17 @@
         </div>
         {{end}}
     </div>
+    {{if and .APIKeys (gt .TotalPages 1)}}
+    <div class="pagination pagination-sticky">
+        {{if gt .Page 1}}
+        <a href="/settings/api-keys?page={{sub .Page 1}}{{if .Search}}&search={{.Search}}{{end}}" class="btn btn-sm"><span data-i18n="admin.prev">&laquo; Prev</span></a>
+        {{end}}
+        <span class="pagination-info"><span data-i18n="common.page">Page</span> {{.Page}} <span data-i18n="common.of">of</span> {{.TotalPages}} ({{.Total}} <span data-i18n="admin.total">total</span>)</span>
+        {{if lt .Page .TotalPages}}
+        <a href="/settings/api-keys?page={{add .Page 1}}{{if .Search}}&search={{.Search}}{{end}}" class="btn btn-sm"><span data-i18n="admin.next">Next &raquo;</span></a>
+        {{end}}
+    </div>
+    {{end}}
 </div>
 
 <!-- Create Modal -->
@@ -286,8 +286,9 @@ document.querySelectorAll('[data-perms-form]').forEach(form => {
 
 function toggleDomains(btn, extraCount) {
     const badges = btn.closest('.domain-badges');
-    const collapsed = badges.querySelector('.domain-extra').classList.contains('domain-hidden');
-    badges.querySelectorAll('.domain-extra').forEach(el => el.classList.toggle('domain-hidden', !collapsed));
+    const extra = badges.querySelector('.domain-extra');
+    const collapsed = extra.classList.contains('domain-hidden');
+    extra.classList.toggle('domain-hidden', !collapsed);
     btn.textContent = collapsed ? I18n.t('admin.less') : '+' + extraCount;
     btn.setAttribute('aria-expanded', collapsed ? 'true' : 'false');
     const noun = extraCount === 1 ? 'domain' : 'domains';
@@ -446,7 +447,7 @@ function toggleDomains(btn, extraCount) {
     max-width: 220px;
 }
 .domains-cell {
-    min-width: 140px;
+    min-width: 185px;
 }
 .perms-list {
     max-height: none;
@@ -472,6 +473,16 @@ function toggleDomains(btn, extraCount) {
 }
 .domain-badges {
     min-width: 0;
+}
+/* Unfolded domains take the width the column already has: the zero width keeps
+   them out of the column sizing, long names wrap */
+.domain-extra {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+    width: 0;
+    min-width: 100%;
 }
 .domain-hidden {
     display: none;
@@ -501,7 +512,7 @@ function toggleDomains(btn, extraCount) {
     display: contents;
 }
 /* Narrow screens: each key becomes a block with labelled fields */
-@media (max-width: 1150px) {
+@media (max-width: 1190px) {
     .apikeys-table,
     .apikeys-table tbody,
     .apikeys-table tr,

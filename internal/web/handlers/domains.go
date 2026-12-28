@@ -75,20 +75,24 @@ func (h *Handlers) DomainsList(w http.ResponseWriter, r *http.Request) {
 	dkimKeys, _ := h.dkim.List()
 
 	h.serverDomainsCache.store(serverName, domains.Domains)
-	panel := make(map[string]panelLink, len(domains.Domains))
-	for _, d := range domains.Domains {
-		panel[d.Domain] = h.panelLinkFor(d, serverName)
-	}
 
 	data := map[string]any{
 		"Title":      fmt.Sprintf("%s - Domains", serverName),
 		"Active":     "servers",
 		"User":       h.getUserFromContext(r),
 		"ServerName": serverName,
-		"Domains":    domains.Domains,
-		"Panel":      panel,
 		"DKIMKeys":   dkimKeys,
 	}
+	// The server returns domains in no fixed order, pages need one
+	list := slices.Clone(domains.Domains)
+	slices.SortFunc(list, func(a, b *sendry.Domain) int { return strings.Compare(a.Domain, b.Domain) })
+	list = listPage(r, data, list)
+	panel := make(map[string]panelLink, len(list))
+	for _, d := range list {
+		panel[d.Domain] = h.panelLinkFor(d, serverName)
+	}
+	data["Domains"] = list
+	data["Panel"] = panel
 
 	h.render(w, "domains_list", data)
 }
@@ -485,7 +489,15 @@ func (h *Handlers) CentralDomainsList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Compare every domain with what its servers report. Full domains are
+	data := map[string]any{
+		"Title":   "Domains",
+		"Active":  "domains",
+		"User":    h.getUserFromContext(r),
+		"Servers": h.getServersStatus(),
+	}
+	domains = listPage(r, data, domains)
+
+	// Compare the domains of the page with what their servers report. Full domains are
 	// needed for the settings comparison; one cached request per server.
 	full := make([]*models.Domain, 0, len(domains))
 	var servers []string
@@ -508,14 +520,8 @@ func (h *Handlers) CentralDomainsList(w http.ResponseWriter, r *http.Request) {
 		drift[d.ID] = summarizeStates(h.deploymentStates(d, snap), known...)
 	}
 
-	data := map[string]any{
-		"Title":   "Domains",
-		"Active":  "domains",
-		"User":    h.getUserFromContext(r),
-		"Domains": domains,
-		"Drift":   drift,
-		"Servers": h.getServersStatus(),
-	}
+	data["Domains"] = domains
+	data["Drift"] = drift
 
 	h.render(w, "central_domains_list", data)
 }

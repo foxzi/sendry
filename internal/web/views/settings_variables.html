@@ -71,16 +71,6 @@
         </div>
         {{end}}
     </div>
-    {{if gt .TotalPages 1}}
-    <div class="pagination pagination-sticky">
-        {{if gt .Page 1}}
-        <a href="/settings/variables?page={{sub .Page 1}}#results" class="btn btn-sm" data-i18n="tpl.prev">&laquo; Prev</a>
-        {{end}}
-        <span class="pagination-info"><span data-i18n="common.page">Page</span> {{.Page}} <span data-i18n="common.of">of</span> {{.TotalPages}} ({{.Total}} <span data-i18n="tpl.total_lc">total</span>)</span>
-        {{if lt .Page .TotalPages}}
-        <a href="/settings/variables?page={{add .Page 1}}#results" class="btn btn-sm" data-i18n="tpl.next">Next &raquo;</a>
-        {{end}}
-    </div>
-    {{end}}
+    {{template "list_pager" .}}
 </div>
 {{end}}

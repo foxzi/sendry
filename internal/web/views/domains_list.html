@@ -9,7 +9,7 @@
 
 <p class="text-muted" style="margin-bottom: 1rem;"><span data-i18n="infra.server_domains_intro">What is configured on this server right now, read from its API. The «In panel» column shows whether the panel manages the domain; the panel's own list is in</span> <a href="/domains" data-i18n="infra.infrastructure_domains">Infrastructure → Domains</a>.</p>
 
-<div class="card">
+<div class="card scroll-target" id="results" data-partial>
     <div class="card-body">
         {{if .Domains}}
         <div class="table-scroll">
@@ -71,5 +71,6 @@
         </div>
         {{end}}
     </div>
+    {{template "list_pager" .}}
 </div>
 {{end}}

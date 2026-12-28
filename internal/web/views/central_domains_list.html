@@ -9,7 +9,7 @@
     </div>
 </div>
 
-<div class="card">
+<div class="card scroll-target" id="results" data-partial>
     <div class="card-body">
         {{if .Domains}}
         <div class="table-scroll">
@@ -74,5 +74,6 @@
         </div>
         {{end}}
     </div>
+    {{template "list_pager" .}}
 </div>
 {{end}}
