@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -66,6 +67,30 @@ func TestForeignLaunchHidesAddressWithoutRight(t *testing.T) {
 	insertJob(t, d, "theirs", c.ID, "running", "u2", false)
 	if msg := callErr(t, cs, "cancel_job", map[string]any{"job_id": "theirs"}); strings.Contains(strings.ToLower(msg), "colleague@") || !strings.Contains(msg, "another panel user") {
 		t.Errorf("warning: %s", msg)
+	}
+}
+
+func TestConfirmCodes(t *testing.T) {
+	c := &confirmCodes{m: map[string]issuedCode{}}
+	_, code := c.use("token1 state", "")
+	if _, again := c.use("token1 state", "wrong"); again != code {
+		t.Error("a repeated call got another code")
+	}
+	for _, key := range []string{"token2 state", "token1 other"} {
+		if ok, _ := c.use(key, code); ok {
+			t.Errorf("code accepted for %q", key)
+		}
+	}
+	if ok, _ := c.use("token1 state", code); !ok {
+		t.Error("code refused")
+	}
+	if ok, _ := c.use("token1 state", code); ok {
+		t.Error("code accepted twice")
+	}
+	_, code = c.use("token1 state", "")
+	c.m["token1 state"] = issuedCode{code, time.Now().Add(-time.Second)}
+	if ok, _ := c.use("token1 state", code); ok {
+		t.Error("expired code accepted")
 	}
 }
 

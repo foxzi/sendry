@@ -175,6 +175,9 @@ func TestCreateUpdateDeployDomain(t *testing.T) {
 	if len(out.Servers) != 1 || !out.Servers[0].Deployed || mta.uploads != 1 || mta.domains["shop.example"]["mode"] != "sandbox" || !slices.Equal(forgotten, []string{"mx1"}) {
 		t.Errorf("deploy: %+v, server %+v, forgotten %v", out, mta.domains, forgotten)
 	}
+	if msg = callErr(t, cs, "deploy_domain", in); !strings.HasPrefix(msg, "WARNING") {
+		t.Errorf("the code worked twice: %s", msg)
+	}
 	if got, _ = domains.GetByDomain("shop.example"); len(got.Deployments) != 1 || got.Deployments[0].Status != "deployed" {
 		t.Errorf("deployment not recorded: %+v", got.Deployments)
 	}
@@ -193,13 +196,10 @@ func TestCreateUpdateDeployDomain(t *testing.T) {
 	}
 	delete(in, "confirm_code")
 	msg = callErr(t, cs, "deploy_domain", in)
-	for _, want := range []string{"sandbox -> bcc", "STOPS signing", "copy of ALL mail", "@corp.example"} {
+	for _, want := range []string{"sandbox -> bcc", "STOPS signing", "copy of ALL mail", "boss@corp.example"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("no %q in: %s", want, msg)
 		}
-	}
-	if strings.Contains(msg, "boss@") {
-		t.Errorf("address leaked: %s", msg)
 	}
 	// leaving the mode clears its addresses
 	call(t, cs, "update_domain", map[string]any{"domain": "shop.example", "mode": "production"})

@@ -101,9 +101,15 @@ type updateRecipientIn struct {
 
 type updateRecipientOut struct {
 	Changed       []string `json:"changed" jsonschema:"what was changed: name, variables, tags; empty when the card already was like that"`
-	Status        string   `json:"status" jsonschema:"status of the recipient; this tool never changes it"`
-	VariableNames []string `json:"variable_names" jsonschema:"names of the variables the recipient has now"`
-	Tags          []string `json:"tags" jsonschema:"tags the recipient has now"`
+	Status        string   `json:"status,omitempty" jsonschema:"status of the recipient, this tool never changes it; like the next two only with the right to see recipients or addresses"`
+	VariableNames []string `json:"variable_names,omitempty" jsonschema:"names of the variables the recipient has now"`
+	Tags          []string `json:"tags,omitempty" jsonschema:"tags the recipient has now"`
+}
+
+// seesCards tells whether the token may learn what the panel knows about an
+// address. Without it a tool that changes a recipient must not tell its state.
+func seesCards(auth *models.MCPAuth) bool {
+	return auth.Can(models.MCPPermRecipView) || auth.Can(models.MCPPermPII)
 }
 
 func cleanTags(tags []string) ([]string, error) {
@@ -165,14 +171,14 @@ func (s *Server) addUpdateRecipient(srv *sdk.Server, auth *models.MCPAuth) {
 		case err != nil:
 			return fail(s.internal("update recipient", err))
 		}
-		out := updateRecipientOut{Changed: []string{}, Status: after.Status, VariableNames: []string{}, Tags: repository.StoredTags(after.Tags)}
-		if out.Tags == nil {
-			out.Tags = []string{}
+		out := updateRecipientOut{Changed: []string{}}
+		if seesCards(auth) {
+			out.Status, out.Tags = after.Status, repository.StoredTags(after.Tags)
+			for k := range repository.StoredVariables(after.Variables) {
+				out.VariableNames = append(out.VariableNames, k)
+			}
+			slices.Sort(out.VariableNames)
 		}
-		for k := range repository.StoredVariables(after.Variables) {
-			out.VariableNames = append(out.VariableNames, k)
-		}
-		slices.Sort(out.VariableNames)
 		for _, f := range []struct {
 			name    string
 			changed bool
@@ -410,6 +416,11 @@ var skipReasons = map[repository.RecipientOutcome]string{
 	repository.RecipientAlreadyUnsubs: "already unsubscribed",
 }
 
+// skipReasonHidden is for a token without the right to see recipients: the
+// exact reason would tell whether an address is in the list or unsubscribed.
+const skipReasonHidden = "left as it is: not in this list, not active, or campaigns were sent to it (such an address can only be unsubscribed). " +
+	"The exact reason needs the right to see recipients"
+
 // bulkRecipients is the common part of the two tools.
 func (s *Server) bulkRecipients(ctx context.Context, auth *models.MCPAuth, in bulkRecipientsIn, op, action string,
 	run func(listID string, emails []string) ([]repository.RecipientOutcome, error)) (bulkRecipientsOut, error) {
@@ -441,7 +452,10 @@ func (s *Server) bulkRecipients(ctx context.Context, auth *models.MCPAuth, in bu
 			done = append(done, emails[i])
 			continue
 		}
-		sk := skippedRecipient{Index: index[i], Reason: skipReasons[r]}
+		sk := skippedRecipient{Index: index[i], Reason: skipReasonHidden}
+		if seesCards(auth) {
+			sk.Reason = skipReasons[r]
+		}
 		if auth.Can(models.MCPPermPII) {
 			sk.Email, _ = capText(emails[i], 100)
 		}

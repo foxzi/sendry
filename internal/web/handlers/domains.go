@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"github.com/foxzi/sendry/internal/web/drift"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
+	"github.com/foxzi/sendry/internal/web/repository"
 	"github.com/foxzi/sendry/internal/web/sendry"
 )
 
@@ -537,13 +539,91 @@ func (h *Handlers) CentralDomainsNew(w http.ResponseWriter, r *http.Request) {
 // signWithKey turns DKIM signing on with a key of the panel. The servers sign
 // with the selector of the key, so the domain has it too. Without a key the
 // domain keeps the selector it has, e.g. the one imported from a server.
-func (h *Handlers) signWithKey(d *models.Domain, keyID string) {
+func (h *Handlers) signWithKey(d *models.Domain, keyID string) error {
 	d.DKIMEnabled, d.DKIMKeyID = true, ""
-	if key, _ := h.dkim.GetByID(keyID); key != nil {
+	if keyID != "" {
+		key, err := h.dkim.GetByID(keyID)
+		if err != nil {
+			return fmt.Errorf("get DKIM key: %w", err)
+		}
+		if key == nil {
+			return &domainFormError{"err.domain_key", "The selected DKIM key no longer exists. Go back and choose another one."}
+		}
 		d.DKIMKeyID, d.DKIMSelector = key.ID, key.Selector
 	} else if d.DKIMSelector == "" {
 		d.DKIMSelector = "mail"
 	}
+	return nil
+}
+
+// domainFormError is a mistake in the domain form: an i18n key and its English text.
+type domainFormError struct{ key, message string }
+
+func (e *domainFormError) Error() string { return e.message }
+
+// readDomainForm puts the submitted settings into the domain. The browser
+// checks most of them itself, a script posting the form does not.
+func (h *Handlers) readDomainForm(r *http.Request, d *models.Domain) error {
+	d.Mode = drift.ModeOrDefault(r.FormValue("mode"))
+	if !slices.Contains([]string{"production", "sandbox", "redirect", "bcc"}, d.Mode) {
+		return &domainFormError{"err.domain_mode", "Unknown domain mode."}
+	}
+	d.DefaultFrom = strings.TrimSpace(r.FormValue("default_from"))
+	if d.DefaultFrom != "" && repository.ValidateEmail(d.DefaultFrom) != "" {
+		return &domainFormError{"err.domain_default_from", "The default sender is not a valid email address."}
+	}
+
+	if r.FormValue("dkim_enabled") == "on" {
+		if err := h.signWithKey(d, r.FormValue("dkim_key_id")); err != nil {
+			return err
+		}
+	} else {
+		d.DKIMEnabled, d.DKIMSelector, d.DKIMKeyID = false, "", ""
+	}
+
+	for field, to := range map[string]*int{"rate_limit_hour": &d.RateLimitHour, "rate_limit_day": &d.RateLimitDay, "rate_limit_recipients": &d.RateLimitRecipients} {
+		*to = 0
+		if v := strings.TrimSpace(r.FormValue(field)); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 {
+				return &domainFormError{"err.domain_limit", "A limit must be a whole number, 0 or more."}
+			}
+			*to = n
+		}
+	}
+
+	d.RedirectTo, d.BCCTo = nil, nil
+	var addresses []string
+	switch d.Mode {
+	case "redirect":
+		d.RedirectTo = parseAddresses(r.FormValue("redirect_to"))
+		addresses = d.RedirectTo
+	case "bcc":
+		d.BCCTo = parseAddresses(r.FormValue("bcc_to"))
+		addresses = d.BCCTo
+	default:
+		return nil
+	}
+	if len(addresses) == 0 {
+		return &domainFormError{"err.domain_no_addresses", "This mode needs at least one address to send emails to."}
+	}
+	for _, a := range addresses {
+		if repository.ValidateEmail(a) != "" {
+			return &domainFormError{"err.domain_addresses", "One of the addresses is not a valid email. Write one address per line."}
+		}
+	}
+	return nil
+}
+
+// domainFormFailed answers a form that readDomainForm refused.
+func (h *Handlers) domainFormFailed(w http.ResponseWriter, r *http.Request, err error) {
+	var bad *domainFormError
+	if errors.As(err, &bad) {
+		h.errorKey(w, r, http.StatusBadRequest, bad.key, bad.message)
+		return
+	}
+	h.logger.Error("failed to read domain form", "error", err)
+	h.error(w, r, http.StatusInternalServerError, "Failed to save domain")
 }
 
 // CentralDomainsCreate creates a new domain locally
@@ -553,47 +633,28 @@ func (h *Handlers) CentralDomainsCreate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	domainName := strings.TrimSpace(r.FormValue("domain"))
-	if domainName == "" {
-		h.error(w, r, http.StatusBadRequest, "Domain name is required")
+	domainName := strings.ToLower(strings.TrimSpace(r.FormValue("domain")))
+	if dnscheck.ValidateDomain(domainName) != nil || !strings.Contains(domainName, ".") {
+		h.errorKey(w, r, http.StatusBadRequest, "err.domain_name", "The domain name must look like example.com.")
 		return
 	}
 
 	// Check if domain already exists
-	existing, _ := h.domains.GetByDomain(domainName)
+	existing, err := h.domains.GetByDomain(domainName)
+	if err != nil {
+		h.logger.Error("failed to look up domain", "error", err)
+		h.error(w, r, http.StatusInternalServerError, "Failed to create domain")
+		return
+	}
 	if existing != nil {
 		h.error(w, r, http.StatusConflict, "Domain already exists")
 		return
 	}
 
-	domain := &models.Domain{
-		Domain:      domainName,
-		Mode:        r.FormValue("mode"),
-		DefaultFrom: r.FormValue("default_from"),
-	}
-
-	// Parse DKIM settings
-	if r.FormValue("dkim_enabled") == "on" {
-		h.signWithKey(domain, r.FormValue("dkim_key_id"))
-	}
-
-	// Parse rate limits
-	domain.RateLimitHour, _ = strconv.Atoi(r.FormValue("rate_limit_hour"))
-	domain.RateLimitDay, _ = strconv.Atoi(r.FormValue("rate_limit_day"))
-	domain.RateLimitRecipients, _ = strconv.Atoi(r.FormValue("rate_limit_recipients"))
-
-	// Parse redirect/bcc addresses
-	if domain.Mode == "redirect" {
-		redirectTo := strings.TrimSpace(r.FormValue("redirect_to"))
-		if redirectTo != "" {
-			domain.RedirectTo = parseAddresses(redirectTo)
-		}
-	}
-	if domain.Mode == "bcc" {
-		bccTo := strings.TrimSpace(r.FormValue("bcc_to"))
-		if bccTo != "" {
-			domain.BCCTo = parseAddresses(bccTo)
-		}
+	domain := &models.Domain{Domain: domainName}
+	if err := h.readDomainForm(r, domain); err != nil {
+		h.domainFormFailed(w, r, err)
+		return
 	}
 
 	if err := h.domains.Create(domain); err != nil {
@@ -937,37 +998,9 @@ func (h *Handlers) CentralDomainsUpdate(w http.ResponseWriter, r *http.Request) 
 	}
 
 	old := *domain
-	domain.Mode = r.FormValue("mode")
-	domain.DefaultFrom = r.FormValue("default_from")
-
-	// Parse DKIM settings
-	if r.FormValue("dkim_enabled") == "on" {
-		h.signWithKey(domain, r.FormValue("dkim_key_id"))
-	} else {
-		domain.DKIMEnabled = false
-		domain.DKIMSelector = ""
-		domain.DKIMKeyID = ""
-	}
-
-	// Parse rate limits
-	domain.RateLimitHour, _ = strconv.Atoi(r.FormValue("rate_limit_hour"))
-	domain.RateLimitDay, _ = strconv.Atoi(r.FormValue("rate_limit_day"))
-	domain.RateLimitRecipients, _ = strconv.Atoi(r.FormValue("rate_limit_recipients"))
-
-	// Parse redirect/bcc addresses
-	domain.RedirectTo = nil
-	domain.BCCTo = nil
-	if domain.Mode == "redirect" {
-		redirectTo := strings.TrimSpace(r.FormValue("redirect_to"))
-		if redirectTo != "" {
-			domain.RedirectTo = parseAddresses(redirectTo)
-		}
-	}
-	if domain.Mode == "bcc" {
-		bccTo := strings.TrimSpace(r.FormValue("bcc_to"))
-		if bccTo != "" {
-			domain.BCCTo = parseAddresses(bccTo)
-		}
+	if err := h.readDomainForm(r, domain); err != nil {
+		h.domainFormFailed(w, r, err)
+		return
 	}
 
 	if err := h.domains.Update(id, domain); err != nil {

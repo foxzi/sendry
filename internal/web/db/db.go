@@ -147,7 +147,9 @@ func (db *DB) Migrate() error {
 		"ALTER TABLE api_keys ADD COLUMN allowed_domains TEXT DEFAULT '[]'",
 		"ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'",
 		"ALTER TABLE users ADD COLUMN password_hash TEXT",
-		"UPDATE users SET role = 'admin' WHERE id = (SELECT id FROM users ORDER BY created_at ASC LIMIT 1)",
+		// Somebody must be able to manage users. With an admin present the roles
+		// are left alone: the first user may have been demoted on purpose.
+		"UPDATE users SET role = 'admin' WHERE id = (SELECT id FROM users ORDER BY created_at ASC LIMIT 1) AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')",
 		// A recipient without a status (written around the column default) is
 		// active: the counts, the filters and the jobs compare status = 'active'
 		"UPDATE recipients SET status = 'active' WHERE status IS NULL OR status = ''",

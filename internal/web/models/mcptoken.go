@@ -27,7 +27,8 @@ const (
 	MCPPermDeleteTemplates = "delete_templates" // delete templates that the same user created through MCP
 	MCPPermDeleteBlocks    = "delete_blocks"    // delete any library block, after a confirmation
 
-	MCPPermPII         = "pii"               // see recipient addresses, not only counters
+	MCPPermPII         = "pii"               // see addresses in the send history, queue, sandbox and logs, not only counters
+	MCPPermRecipView   = "recipients_view"   // see the recipients of the lists and their cards, with addresses
 	MCPPermRecip       = "recipients"        // create and rename lists, add and edit recipients, CSV import
 	MCPPermRecipRemove = "recipients_remove" // remove recipients from lists and unsubscribe them
 	MCPPermDeleteLists = "delete_lists"      // delete recipient lists that the same user created through MCP
@@ -118,6 +119,7 @@ var MCPPermissions = []MCPPermissionDef{
 	{Key: MCPPermDeleteBlocks, Section: MCPSectionTemplates, MinRole: RoleUser},
 
 	{Key: MCPPermPII, Section: MCPSectionAudience, MinRole: RoleUser},
+	{Key: MCPPermRecipView, Section: MCPSectionAudience, MinRole: RoleUser},
 	{Key: MCPPermRecip, Section: MCPSectionAudience, MinRole: RoleUser},
 	{Key: MCPPermRecipRemove, Section: MCPSectionAudience, MinRole: RoleUser},
 	{Key: MCPPermDeleteLists, Section: MCPSectionAudience, MinRole: RoleUser},

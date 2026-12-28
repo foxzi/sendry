@@ -389,8 +389,10 @@ func deployEffect(d *models.Domain, onServer *sendry.Domain) string {
 	return "will change: " + strings.Join(fields, ", ")
 }
 
-// deployRisks are the consequences the person must know before agreeing.
-func (s *Server) deployRisks(ctx context.Context, d *models.Domain, pii bool) []string {
+// deployRisks are the consequences the person must know before agreeing. The
+// redirect and copy addresses are shown in full whatever the rights: they are
+// settings, and nobody can agree to "a copy of all mail goes to @gmail.com".
+func (s *Server) deployRisks(ctx context.Context, d *models.Domain) []string {
 	var out []string
 	switch drift.ModeOrDefault(d.Mode) {
 	case "production":
@@ -398,9 +400,9 @@ func (s *Server) deployRisks(ctx context.Context, d *models.Domain, pii bool) []
 	case "sandbox":
 		out = append(out, "Mode sandbox: mail from the domain is captured and NOT delivered to anybody.")
 	case "redirect":
-		out = append(out, "Mode redirect: ALL mail from the domain goes to "+strings.Join(recipientsOut(d.RedirectTo, pii), ", ")+" instead of its recipients.")
+		out = append(out, "Mode redirect: ALL mail from the domain goes to "+cleanText(strings.Join(d.RedirectTo, ", "), 4000)+" instead of its recipients.")
 	case "bcc":
-		out = append(out, "Mode bcc: a copy of ALL mail from the domain goes to "+strings.Join(recipientsOut(d.BCCTo, pii), ", ")+".")
+		out = append(out, "Mode bcc: a copy of ALL mail from the domain goes to "+cleanText(strings.Join(d.BCCTo, ", "), 4000)+".")
 	}
 	if !d.DKIMEnabled {
 		return append(out, "DKIM is off: the mail is not signed.")
@@ -423,7 +425,6 @@ func (s *Server) deployRisks(ctx context.Context, d *models.Domain, pii bool) []
 }
 
 func (s *Server) addDeployDomain(srv *sdk.Server, auth *models.MCPAuth) {
-	pii := auth.Can(models.MCPPermPII)
 	sdk.AddTool(srv, &sdk.Tool{
 		Name: "deploy_domain",
 		Description: "Send the panel's settings of a domain, with its DKIM key, to the named MTA servers. THIS CHANGES HOW LIVE SERVERS SEND MAIL: it replaces all settings of the domain there. " +
@@ -453,13 +454,12 @@ func (s *Server) addDeployDomain(srv *sdk.Server, auth *models.MCPAuth) {
 			state[i] = a.Domain
 			effects = append(effects, servers[i]+" "+deployEffect(d, a.Domain))
 		}
-		risks := s.deployRisks(ctx, d, pii)
-		want := confirmCode("deploy_domain", d.ID, d.ConfigHash(), servers, state, risks)
-		if strings.TrimSpace(in.ConfirmCode) != want {
+		risks := s.deployRisks(ctx, d)
+		if ok, code := s.confirm(auth, in.ConfirmCode, "deploy_domain", d.ID, d.ConfigHash(), servers, state, risks); !ok {
 			return nil, deployDomainOut{}, s.refused(auth, "deploy_domain", "needs confirmation", userErrf(
 				"WARNING: this changes how live mail servers handle domain %s. %s. %s Nothing was deployed. "+
 					"Show this warning to the person, and only after their explicit yes repeat the call with confirm_code %q",
-				d.Domain, strings.Join(effects, "; "), strings.Join(risks, " "), want))
+				d.Domain, strings.Join(effects, "; "), strings.Join(risks, " "), code))
 		}
 
 		deployer := domainops.Deployer{Sendry: s.sendry, Domains: s.domains, DKIM: s.dkim, Logger: s.logger}

@@ -404,7 +404,7 @@ document.addEventListener('click', function(e) {
 
 {{/* What the check found in DNS for one record. */}}
 {{define "dns_now"}}{{if .Value}}<p><code class="dv-break">{{.Value}}</code></p>{{end}}
-{{- if eq .Message "Differs from the recommended value"}}<p class="df-help" data-i18n="infra.dv_now_differs">Differs from the recommended record, see below.</p>
+{{- if eq .Note "differs"}}<p class="df-help" data-i18n="infra.dv_now_differs">Differs from the recommended record, see below.</p>
 {{- else if and (eq .Status "not_found") (not .Value)}}<p class="text-muted" data-i18n="infra.dv_now_none">There is no such record.</p>
 {{- else if .Message}}<p class="df-help">{{.Message}}</p>{{end}}{{end}}
 

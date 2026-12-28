@@ -457,7 +457,7 @@ func (s *Server) addListSandboxMessages(srv *sdk.Server, auth *models.MCPAuth) {
 				o.Messages = append(o.Messages, sandboxMessageOut{
 					ID: m.ID, Domain: m.Domain, Mode: m.Mode, From: addrOut(m.From, pii), To: recipientsOut(m.To, pii),
 					OriginalTo: recipientsOut(m.OriginalTo, pii), Subject: subjectOut(m.Subject, pii),
-					Error: cleanText(m.SimulatedErr, 300), CapturedAt: m.CapturedAt,
+					Error: cleanText(cleanError(m.SimulatedErr, pii), 300), CapturedAt: m.CapturedAt,
 				})
 			}
 			return o

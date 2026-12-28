@@ -9,18 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - sendry-web, MCP infrastructure: new right "View infrastructure" (`list_servers`, `check_server_blacklists`, `get_domain`, `list_dkim_keys`, `list_sandbox_messages`), "Domains and DKIM" (`create_domain`, `update_domain`, `create_dkim_key`, `deploy_domain` with a warning and a `confirm_code`) and "Publish DNS" (`preview_dns_publish`, `publish_dns`, namedot only). Deleting stays in the panel; existing tokens do not get these rights
-- sendry-web, MCP recipients: `list_recipients`, `get_recipient`, `update_recipient`, `update_recipient_list`; `remove_recipients` and `unsubscribe_recipients` need the new right "Remove and unsubscribe recipients"
+- sendry-web, MCP recipients: `list_recipients` and `get_recipient` need the new right "View recipients"; `update_recipient`, `update_recipient_list`; `remove_recipients` and `unsubscribe_recipients` need the new right "Remove and unsubscribe recipients"
 - sendry-web, MCP single sends: `list_sends` has the filters of the Sends page, `get_send` shows one email with its opens and clicks, `get_send_stats` counts sends and errors for a period
 - sendry-web, MCP blocks and images: `create_block`, `delete_block` (new right "Delete library blocks", with a `confirm_code`), `upload_media` (from a public address) and `create_upload_link` (one-time link for `curl -T`); PNG, JPEG, GIF and WebP up to 10 MB, 60 per hour per user
 
 ### Changed
-- sendry-web: MCP token rights are grouped by the sections of the panel; deleting, the pilot launch and the audit log are separate rights. Existing tokens keep their access
+- sendry-web: MCP token rights are grouped by the sections of the panel; deleting, the pilot launch and the audit log are separate rights. Existing tokens keep their access, and get the new tools of the rights they have: "Edit templates" now also creates blocks and uploads images, "Edit lists and recipients" edits recipient cards and lists, "Read" shows single sends
+- sendry-web, MCP: a `confirm_code` works once, for an hour and only for the token that got it; the warning of `deploy_domain` shows the redirect and copy addresses in full
 - sendry-web: new layout of the domain page and form: what is in DNS now and the recommended records are separate blocks, the modes are explained, limits and the default sender are marked as not applied by the mail server yet
 - sendry-web: in the domain list the whole row opens the domain
 - sendry-web: the page switch of the audit log stays at the bottom of the window while the table scrolls
 
 ### Fixed
-- sendry-web: the DKIM selector of a domain is always that of its key. It could differ, and the key was published in DNS under a name the servers do not sign with
+- sendry-web: the DKIM selector of a domain is always that of its key. It could differ, and the key was published in DNS under a name the servers do not sign with. Such domains are shown as outdated after the update until they are synced to the servers once
+- sendry-web: the server checks the domain form itself: name, mode, addresses and limits; a domain is no longer saved without its DKIM key when the key cannot be read
+- sendry-web: the first user no longer becomes an administrator again at every start; it happens only when there is no administrator
+- sendry-web: the MCP token tables fit a phone screen
 
 ## [0.13.1] - 2026-12-24
 

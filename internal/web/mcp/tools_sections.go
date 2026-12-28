@@ -364,7 +364,7 @@ func (s *Server) saveContent(ctx context.Context, auth *models.MCPAuth, tool, ac
 	if len(added) > 0 {
 		what += "; variables added: " + strings.Join(added, ", ")
 	}
-	if err := s.confirmContent(tool, code, what, old, t); err != nil {
+	if err := s.confirmContent(auth, tool, code, what, old, t); err != nil {
 		return builderSavedOut{}, err
 	}
 	if err := s.templates.UpdateRead(t, note, actor(auth)); err != nil {
@@ -982,11 +982,11 @@ func (s *Server) addDeleteBlock(srv *sdk.Server, auth *models.MCPAuth) {
 		if err != nil {
 			return nil, blockDeletedOut{}, s.internal("block usage", err)
 		}
-		want := confirmCode("delete_block", b.ID, b.Name, b.Category, b.HTML, b.Background, b.BorderRadius, b.PaddingV, b.PaddingH, usage[b.ID])
-		if strings.TrimSpace(in.ConfirmCode) != want {
+		ok, code := s.confirm(auth, in.ConfirmCode, "delete_block", b.ID, b.Name, b.Category, b.HTML, b.Background, b.BorderRadius, b.PaddingV, b.PaddingH, usage[b.ID])
+		if !ok {
 			return nil, blockDeletedOut{}, s.refused(auth, "delete_block", "not confirmed", userErrf(
 				"WARNING: this DELETES the block %q (category %q) from the library for everybody, and there is no button to bring it back. Templates that have a copy of it: %d; they keep the copy and do not change. Nothing was deleted yet. "+
-					"Show this warning to the person, and only after their explicit yes repeat the call with confirm_code %q", capName(b.Name), capName(b.Category), usage[b.ID], want))
+					"Show this warning to the person, and only after their explicit yes repeat the call with confirm_code %q", capName(b.Name), capName(b.Category), usage[b.ID], code))
 		}
 		if err := s.blocks.DeleteRead(b); err != nil {
 			if errors.Is(err, repository.ErrBlockConflict) {

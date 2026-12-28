@@ -116,3 +116,53 @@ func TestCentralDomainSelectorIsOfTheKey(t *testing.T) {
 		t.Errorf("imported domain = %+v, want selector s9 kept", d)
 	}
 }
+
+// The server refuses what the browser form would not let through.
+func TestCentralDomainsRefuseBadForm(t *testing.T) {
+	h, _ := newDKIMTestHandlers(t)
+	d := &models.Domain{Domain: "shop.example", Mode: "sandbox"}
+	if err := h.domains.Create(d); err != nil {
+		t.Fatal(err)
+	}
+	post := func(fn http.HandlerFunc, form url.Values) int {
+		req := httptest.NewRequest(http.MethodPost, "/domains", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.SetPathValue("id", d.ID)
+		rec := httptest.NewRecorder()
+		fn(rec, req)
+		return rec.Code
+	}
+	for name, form := range map[string]url.Values{
+		"name":         {"domain": {"bad domain!"}},
+		"short name":   {"domain": {"localhost"}},
+		"mode":         {"mode": {"zzz"}},
+		"no addresses": {"mode": {"redirect"}},
+		"address":      {"mode": {"bcc"}, "bcc_to": {"a@shop.example\nnope"}},
+		"negative":     {"rate_limit_hour": {"-5"}},
+		"not a number": {"rate_limit_day": {"many"}},
+		"sender":       {"default_from": {"nope"}},
+		"missing key":  {"dkim_enabled": {"on"}, "dkim_key_id": {"gone"}},
+	} {
+		if form.Get("domain") == "" {
+			form.Set("domain", "new.example")
+			if code := post(h.CentralDomainsUpdate, form); code != http.StatusBadRequest {
+				t.Errorf("update, %s: %d", name, code)
+			}
+		}
+		if code := post(h.CentralDomainsCreate, form); code != http.StatusBadRequest {
+			t.Errorf("create, %s: %d", name, code)
+		}
+	}
+	list, err := h.domains.List(models.DomainFilter{})
+	if err != nil || len(list) != 1 || list[0].Mode != "sandbox" {
+		t.Errorf("domains after refused forms: %+v, %v", list, err)
+	}
+
+	// a key that cannot be read must not unlink the one the domain has
+	if _, err := h.db.Exec(`ALTER TABLE dkim_keys RENAME TO dkim_keys_gone`); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.signWithKey(&models.Domain{}, "some-key"); err == nil {
+		t.Error("a database error was taken for a missing key")
+	}
+}

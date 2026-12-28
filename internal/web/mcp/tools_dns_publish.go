@@ -94,7 +94,7 @@ type dnsPlan struct {
 }
 
 func (p *dnsPlan) digest() string {
-	return confirmCode("publish_dns", p.domain.ID, p.provider.Name(), p.zone, p.results)
+	return stateDigest("publish_dns", p.domain.ID, p.provider.Name(), p.zone, p.results)
 }
 
 func (s *Server) dnsPlan(ctx context.Context, name string) (*dnsPlan, error) {

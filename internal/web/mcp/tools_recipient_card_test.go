@@ -12,7 +12,7 @@ import (
 func TestRecipientCardToolRights(t *testing.T) {
 	s := &Server{}
 	for key, want := range map[string][]string{
-		models.MCPPermPII:         {"get_recipient", "list_recipients"},
+		models.MCPPermRecipView:   {"get_recipient", "list_recipients"},
 		models.MCPPermRecipRemove: {"remove_recipients", "unsubscribe_recipients"},
 	} {
 		got := s.ToolNames([]string{key})
@@ -21,7 +21,7 @@ func TestRecipientCardToolRights(t *testing.T) {
 			t.Errorf("%s: %v", key, got)
 		}
 	}
-	for _, n := range s.ToolNames([]string{models.MCPPermRead, models.MCPPermRecip, models.MCPPermDeleteLists}) {
+	for _, n := range s.ToolNames([]string{models.MCPPermRead, models.MCPPermPII, models.MCPPermRecip, models.MCPPermDeleteLists}) {
 		if slices.Contains([]string{"get_recipient", "list_recipients", "remove_recipients", "unsubscribe_recipients"}, n) {
 			t.Errorf("%s exposed without its right", n)
 		}
@@ -30,7 +30,7 @@ func TestRecipientCardToolRights(t *testing.T) {
 
 func TestUpdateRecipient(t *testing.T) {
 	d, srv := setup(t)
-	cs := connect(t, srv.URL, issue(t, d, models.MCPPermRecip).Token)
+	cs := connect(t, srv.URL, issue(t, d, models.MCPPermRecip, models.MCPPermRecipView).Token)
 	list := newList(t, cs, "L")
 	addRecips(t, cs, list, false, map[string]any{"email": "a@example.com", "name": "Ann", "variables": map[string]any{"city": "Berlin", "old": "x"}})
 	if _, err := d.Exec(`UPDATE recipients SET tags = '["vip","old"]', variables = '{"id":12345678901234567890,"city":"Berlin","old":"x"}'`); err != nil {
@@ -76,6 +76,12 @@ func TestUpdateRecipient(t *testing.T) {
 	decode(t, call(t, cs, "update_recipient", map[string]any{"list_id": list, "email": "a@example.com", "name": "B"}), &out)
 	if out.Status != "bounced" || dbStatus(t, d, list, "a@example.com") != "bounced" {
 		t.Errorf("status: %+v", out)
+	}
+
+	// without the right to see recipients the answer does not describe the card
+	blind := connect(t, srv.URL, issue(t, d, models.MCPPermRecip).Token)
+	if raw := call(t, blind, "update_recipient", map[string]any{"list_id": list, "email": "a@example.com", "name": "B"}); strings.Contains(raw, "bounced") || strings.Contains(raw, "vip") || strings.Contains(raw, "city") {
+		t.Errorf("card shown without the right: %s", raw)
 	}
 
 	many := make([]string, 31)
@@ -129,7 +135,7 @@ func TestUpdateRecipientList(t *testing.T) {
 
 func TestListAndGetRecipient(t *testing.T) {
 	d, srv := setup(t)
-	cs := connect(t, srv.URL, issue(t, d, models.MCPPermRecip, models.MCPPermPII, models.MCPPermRecipRemove).Token)
+	cs := connect(t, srv.URL, issue(t, d, models.MCPPermRecip, models.MCPPermRecipView, models.MCPPermRecipRemove).Token)
 	one, two := newList(t, cs, "One"), newList(t, cs, "Two")
 	addRecips(t, cs, one, false, map[string]any{"email": "ann@example.com", "name": "Ann", "variables": map[string]any{"city": "Berlin"}}, rec("bob@example.com"), rec("cid@example.org"))
 	addRecips(t, cs, two, false, rec("ann@example.com"))
@@ -223,8 +229,19 @@ func TestRemoveAndUnsubscribeRecipients(t *testing.T) {
 	if out.Done != 1 || len(out.Skipped) != 3 || out.ListTotal != 3 || out.ListActive != 2 {
 		t.Errorf("remove: %+v", out)
 	}
-	if out.Skipped[0].Index != 1 || !strings.Contains(out.Skipped[0].Reason, "unsubscribe it instead") {
+	if out.Skipped[0].Index != 1 {
 		t.Errorf("history: %+v", out.Skipped)
+	}
+	for _, sk := range out.Skipped { // the reason must not tell who is in the list
+		if sk.Reason != skipReasonHidden {
+			t.Errorf("reason shown without the right: %+v", sk)
+		}
+	}
+	seeing := connect(t, srv.URL, issue(t, d, models.MCPPermRecipRemove, models.MCPPermRecipView).Token)
+	var full bulkRecipientsOut
+	decode(t, call(t, seeing, "remove_recipients", map[string]any{"list_id": list, "emails": []string{"sent@example.com"}}), &full)
+	if len(full.Skipped) != 1 || !strings.Contains(full.Skipped[0].Reason, "unsubscribe it instead") {
+		t.Errorf("reason with the right: %+v", full)
 	}
 	if dbStatus(t, d, other, "free@example.com") != "active" || dbStatus(t, d, list, "bounced@example.com") != "bounced" {
 		t.Error("another record was touched")
