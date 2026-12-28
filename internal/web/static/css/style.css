@@ -1853,6 +1853,26 @@ code {
     border-top: 1px solid var(--border);
 }
 
+/* Page switch of a long table: stays at the bottom of the window. A direct child
+   of the .card after .card-body, so that it sticks for the whole table */
+.pagination-sticky {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin-top: 0;
+    padding: 0.75rem 1.5rem;
+    border-radius: 0 0 var(--radius) var(--radius);
+    background: linear-gradient(var(--cf-band), var(--cf-band)), var(--bg-card);
+}
+
+/* It appears only when a few rows are on the screen: a sticky element keeps its
+   margin inside the card, so it never rises above this height. The body takes
+   the margin back, there is no gap in the layout */
+@supports selector(:has(a)) {
+    .pagination-sticky { margin-top: 25rem; }
+    .card-body:has(+ .pagination-sticky) { margin-bottom: -25rem; }
+}
+
 .pagination-info {
     color: var(--text-muted);
     font-size: 0.875rem;

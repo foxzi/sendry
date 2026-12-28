@@ -148,18 +148,6 @@
                 </tbody>
             </table>
         </div>
-
-        {{if gt .TotalPages 1}}
-        <div class="pagination">
-            {{if gt .Page 1}}
-            <a data-i18n="cmp.prev" href="/sends?page={{sub .Page 1}}{{if .Search}}&search={{.Search}}{{end}}{{if .Status}}&status={{.Status}}{{end}}{{if .Domain}}&domain={{.Domain}}{{end}}{{if .Server}}&server={{.Server}}{{end}}{{if .ErrorType}}&error_type={{.ErrorType}}{{end}}{{if .Kind}}&kind={{.Kind}}{{end}}#results" class="btn btn-sm">&laquo; Prev</a>
-            {{end}}
-            <span class="pagination-info"><span data-i18n="common.page">Page</span> {{.Page}} <span data-i18n="common.of">of</span> {{.TotalPages}} ({{.Total}} <span data-i18n="cmp.total_lc">total</span>)</span>
-            {{if lt .Page .TotalPages}}
-            <a data-i18n="cmp.next" href="/sends?page={{add .Page 1}}{{if .Search}}&search={{.Search}}{{end}}{{if .Status}}&status={{.Status}}{{end}}{{if .Domain}}&domain={{.Domain}}{{end}}{{if .Server}}&server={{.Server}}{{end}}{{if .ErrorType}}&error_type={{.ErrorType}}{{end}}{{if .Kind}}&kind={{.Kind}}{{end}}#results" class="btn btn-sm">Next &raquo;</a>
-            {{end}}
-        </div>
-        {{end}}
         {{else}}
         <div class="empty-state">
             <p data-i18n="cmp.no_sends">No sends found</p>
@@ -167,5 +155,16 @@
         </div>
         {{end}}
     </div>
+    {{if and .Sends (gt .TotalPages 1)}}
+    <div class="pagination pagination-sticky">
+        {{if gt .Page 1}}
+        <a data-i18n="cmp.prev" href="/sends?page={{sub .Page 1}}{{if .Search}}&search={{.Search}}{{end}}{{if .Status}}&status={{.Status}}{{end}}{{if .Domain}}&domain={{.Domain}}{{end}}{{if .Server}}&server={{.Server}}{{end}}{{if .ErrorType}}&error_type={{.ErrorType}}{{end}}{{if .Kind}}&kind={{.Kind}}{{end}}#results" class="btn btn-sm">&laquo; Prev</a>
+        {{end}}
+        <span class="pagination-info"><span data-i18n="common.page">Page</span> {{.Page}} <span data-i18n="common.of">of</span> {{.TotalPages}} ({{.Total}} <span data-i18n="cmp.total_lc">total</span>)</span>
+        {{if lt .Page .TotalPages}}
+        <a data-i18n="cmp.next" href="/sends?page={{add .Page 1}}{{if .Search}}&search={{.Search}}{{end}}{{if .Status}}&status={{.Status}}{{end}}{{if .Domain}}&domain={{.Domain}}{{end}}{{if .Server}}&server={{.Server}}{{end}}{{if .ErrorType}}&error_type={{.ErrorType}}{{end}}{{if .Kind}}&kind={{.Kind}}{{end}}#results" class="btn btn-sm">Next &raquo;</a>
+        {{end}}
+    </div>
+    {{end}}
 </div>
 {{end}}

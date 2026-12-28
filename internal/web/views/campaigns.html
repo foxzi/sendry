@@ -67,18 +67,6 @@
             </tbody>
         </table>
         </div>
-
-        {{if gt .TotalPages 1}}
-        <div class="pagination">
-            {{if gt .Page 1}}
-            <a data-i18n="cmp.prev" href="/campaigns?page={{sub .Page 1}}{{if .Search}}&search={{.Search}}{{end}}" class="btn btn-sm">&laquo; Prev</a>
-            {{end}}
-            <span class="pagination-info"><span data-i18n="common.page">Page</span> {{.Page}} <span data-i18n="common.of">of</span> {{.TotalPages}} ({{.Total}} <span data-i18n="cmp.total_lc">total</span>)</span>
-            {{if lt .Page .TotalPages}}
-            <a data-i18n="cmp.next" href="/campaigns?page={{add .Page 1}}{{if .Search}}&search={{.Search}}{{end}}" class="btn btn-sm">Next &raquo;</a>
-            {{end}}
-        </div>
-        {{end}}
         {{else if .Search}}
         <div class="empty-state">
             <p data-i18n="common.nothing_found">Nothing found</p>
@@ -91,5 +79,16 @@
         </div>
         {{end}}
     </div>
+    {{if and .Campaigns (gt .TotalPages 1)}}
+    <div class="pagination pagination-sticky">
+        {{if gt .Page 1}}
+        <a data-i18n="cmp.prev" href="/campaigns?page={{sub .Page 1}}{{if .Search}}&search={{.Search}}{{end}}" class="btn btn-sm">&laquo; Prev</a>
+        {{end}}
+        <span class="pagination-info"><span data-i18n="common.page">Page</span> {{.Page}} <span data-i18n="common.of">of</span> {{.TotalPages}} ({{.Total}} <span data-i18n="cmp.total_lc">total</span>)</span>
+        {{if lt .Page .TotalPages}}
+        <a data-i18n="cmp.next" href="/campaigns?page={{add .Page 1}}{{if .Search}}&search={{.Search}}{{end}}" class="btn btn-sm">Next &raquo;</a>
+        {{end}}
+    </div>
+    {{end}}
 </div>
 {{end}}

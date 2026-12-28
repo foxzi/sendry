@@ -29,11 +29,21 @@ func (h *Handlers) GlobalVariables(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	const limit = 25
+	total := len(vars)
+	totalPages := max((total+limit-1)/limit, 1)
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	page = min(max(page, 1), totalPages)
+	start := (page - 1) * limit
+
 	data := map[string]any{
-		"Title":     "Variables",
-		"Active":    "variables",
-		"User":      h.getUserFromContext(r),
-		"Variables": vars,
+		"Title":      "Variables",
+		"Active":     "variables",
+		"User":       h.getUserFromContext(r),
+		"Variables":  vars[start:min(start+limit, total)],
+		"Total":      total,
+		"Page":       page,
+		"TotalPages": totalPages,
 	}
 
 	h.render(w, "settings_variables", data)
