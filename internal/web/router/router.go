@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/mail"
 	"strings"
 	"sync"
 
@@ -26,7 +27,9 @@ var (
 
 // APISendRequest represents the API request for sending email
 type APISendRequest struct {
-	From         string            `json:"from"`
+	From string `json:"from"`
+	// FromName is the sender display name shown next to the address
+	FromName     string            `json:"from_name,omitempty"`
 	To           []string          `json:"to"`
 	CC           []string          `json:"cc,omitempty"`
 	BCC          []string          `json:"bcc,omitempty"`
@@ -170,6 +173,10 @@ func (r *EmailRouter) Send(ctx context.Context, req *APISendRequest, apiKey *mod
 	if senderDomain == "" {
 		return nil, fmt.Errorf("%w: invalid from address", ErrInvalidRequest)
 	}
+	from, err := senderWithName(req.From, req.FromName)
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid from address", ErrInvalidRequest)
+	}
 
 	// Find domain in database
 	domain, err := r.domains.GetByDomain(senderDomain)
@@ -195,6 +202,7 @@ func (r *EmailRouter) Send(ctx context.Context, req *APISendRequest, apiKey *mod
 	if err != nil {
 		return nil, err
 	}
+	sendReq.From = from
 
 	// Select server
 	var selectedServer *ServerInfo
@@ -499,6 +507,21 @@ func (r *EmailRouter) sendWithFailover(ctx context.Context, req *sendry.SendRequ
 	}
 
 	return nil, primary.Name, ErrAllServersFailed
+}
+
+// senderWithName puts the display name into the sender address, encoded for a
+// message header. An empty name leaves the address as it was given.
+func senderWithName(from, name string) (string, error) {
+	name = strings.TrimSpace(strings.NewReplacer("\r", "", "\n", "").Replace(name))
+	if name == "" {
+		return from, nil
+	}
+	addr, err := mail.ParseAddress(from)
+	if err != nil {
+		return "", err
+	}
+	addr.Name = name
+	return addr.String(), nil
 }
 
 // extractDomain extracts domain from email address

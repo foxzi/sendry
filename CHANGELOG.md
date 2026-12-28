@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - sendry-web: on the page of your MCP tokens the form of a new token stays in view while the table scrolls
 
 ### Fixed
+- sendry-web: `POST /api/v1/send` and `/api/v1/send/template` accept `from_name`; the panel ignored it, and mail sent by sites came without the sender name
 - sendry-web: unfolding the domains of an API key no longer changes the column widths of the table
 - sendry-web: the DKIM selector of a domain is always that of its key. It could differ, and the key was published in DNS under a name the servers do not sign with. Such domains are shown as outdated after the update until they are synced to the servers once
 - sendry-web: the server checks the domain form itself: name, mode, addresses and limits; a domain is no longer saved without its DKIM key when the key cannot be read
