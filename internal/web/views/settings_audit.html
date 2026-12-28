@@ -133,11 +133,16 @@
 }
 .audit-table .audit-name {
     display: block;
+    min-width: 9rem;
     margin-top: 0.125rem;
     overflow-wrap: anywhere;
 }
 .audit-table td {
     vertical-align: top;
+}
+/* An email breaks only before its @: the column keeps the width of the longer part */
+.audit-table td.cell-break {
+    overflow-wrap: break-word;
 }
 .audit-details {
     width: 50%;
@@ -154,7 +159,7 @@
     margin: 0 0 0.25rem;
 }
 .audit-list dt {
-    max-width: 14rem;
+    max-width: 8rem;
     color: var(--text-muted);
     overflow-wrap: anywhere;
 }
@@ -169,7 +174,7 @@
     white-space: pre-wrap;
 }
 .audit-list dd {
-    max-height: 9rem;
+    max-height: 18rem;
     overflow-y: auto;
 }
 .audit-old {
