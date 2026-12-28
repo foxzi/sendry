@@ -8,90 +8,135 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- sendry-web: MCP tools to change the infrastructure, with two new rights. "Domains and DKIM": `create_domain`, `update_domain` and `create_dkim_key` change only the panel, `deploy_domain` sends a domain with its key to the named servers and first refuses with a warning of what will change on each of them and a `confirm_code`; it warns when the DKIM record is not in DNS or holds another key. "Publish DNS": `preview_dns_publish` shows the current and the new SPF, DKIM and DMARC, `publish_dns` writes the agreed ones to the zone in namedot and refuses when anything changed since the preview. Deleting domains, keys and records stays in the panel. Tokens issued before do not get these rights
-- sendry-web: MCP tools to look at the infrastructure, with the new right "View infrastructure": `list_servers` (state, version, IP addresses, queue and DLQ size, last blacklist check), `check_server_blacklists`, `get_domain` (settings and whether each server has them), `list_dkim_keys` (public part only), `list_sandbox_messages`. They change nothing on the servers
-- sendry-web: MCP tools to work with recipients: `list_recipients` (a list with search, status and tag filters, or a search over all lists) and `get_recipient` (the card: lists, name, variables, tags, latest campaign messages) need the right to see addresses; `update_recipient` edits the name, variables and tags of an address, `update_recipient_list` renames a list; `remove_recipients` and `unsubscribe_recipients` (up to 100 addresses) need the new right "Remove and unsubscribe recipients". An address that got campaigns or is not active cannot be removed, and resubscribing stays in the panel
-- sendry-web: MCP works with templates of the block builder. `get_template_sections` shows the container and the sections (outline first, HTML by section number), `update_template_section` changes one section by replacing fragments, `set_template_sections` inserts, removes and reorders them, `create_builder_template` makes a template from sections copied from other templates or library blocks, `list_blocks`, `get_block` and `list_media` show the library and the images, `preview_template` takes a draft made of sections. The template keeps its ID, the answer lists variables that appeared or disappeared
-- sendry-web: MCP shows single sends as the Sends page does: `list_sends` searches by subject, by address (with the right to see addresses), dates, template, error type, opened and clicked; `get_send` shows one email with its opens and clicked links; `get_send_stats` counts sends and errors by type for a period
-- sendry-web: MCP tool `create_block` (template rights) adds a block to the library: a copy of a template section or of another block, or own HTML, with edits. A name that is already taken is refused
-- sendry-web: MCP tool `delete_block` with the new right "Delete library blocks": any block of the library, first refused with a warning and a `confirm_code`. Templates keep their copies; the deleted block is kept in the audit log
-- sendry-web: MCP tools to upload images (template rights): `upload_media` downloads one from a public web address (never from the panel's own network), `create_upload_link` gives a one-time link for 10 minutes to send a file from the computer with `curl -T`. PNG, JPEG, GIF and WebP up to 10 MB, 60 per hour per user
-- sendry-web: MCP tool `update_block` (template rights) edits a library block: fragments of its HTML, name, category and look. Existing templates keep their copies; the change goes to the audit log with the old and new value
-- sendry-web: template versions keep the blocks and the container settings, and a version can be restored: "Restore" in the version history and the MCP tool `restore_template_version`. Versions of builder templates saved before this release, except the current one, have no blocks and cannot be restored
-- sendry-web: in the preview of publishing DNS records every value can be edited by hand, the highlighting of added and removed terms follows the edits, and a record that is up to date can be edited too; a value with a mistake (a bad SPF term, no DMARC policy, no DKIM key) is refused and nothing is published. The recommended SPF comes in two forms to choose from: with `include:<spf_include>` or with the public IP addresses of the panel's MTA servers. The form with addresses replaces the include, unless the address of some server is unknown (offline, behind NAT, an old MTA version): then the include stays and the servers are named. The DNS check accepts either form
-- sendry-web: the audit log tells what was changed: edits of campaigns (settings and template versions), templates, blocks, global variables, users, SMTP servers and the tracking address are recorded with the value before and after. The page shows the name of the object with a link to it, readable labels instead of raw JSON, a link to compare template versions, and the whole entry as JSON on click, where a changed field is two highlighted lines, the value before and after. Values of variables that look like secrets are not recorded, nor are the campaign variable values changed through MCP; for recipients only the names of the changed fields are. Entries made before this change keep what they had
-- MTA API: `GET /api/v1/server` returns the hostname and the outgoing IPv4/IPv6 addresses, as the OS routes them. sendry-web shows them on the server list and the server page (asked once in 10 minutes), a private address is marked as behind NAT
-- sendry-web: address card: clicking an email in a recipient list or in the recipients of a launch opens the address with its status, the other lists it is in and every campaign message sent to it with sent / opened / clicked and its events (the latest 50 per message, with the count of all). The name, tags and variables are edited in one form; an active address can be unsubscribed by hand (source `manual`) and an unsubscribed one resubscribed. Edits, unsubscribes and resubscribes go to the audit log
-- sendry-web: segment a recipient list for one launch: on the "To" step of the launch form, up to 20 conditions joined by "all" or "any" on the date added, opens, clicks and received messages, tags, variables and the address. The number of matching active recipients is counted while editing, tags and variable names of the list are suggested. The segment is stored with the launch (`send_jobs.segment`), shown on the campaign and launch pages and kept when a scheduled launch is changed; a launch whose segment matches nobody is refused. Lists in the form scroll in their own box and get a search field when there are more than five
-- sendry-web: the search on the Audience page also finds addresses in all lists, from three characters
-- sendry-web: recipient API (permission `lists`): `GET /api/v1/lists/{id}/recipients/{email}` returns the record of the address; `POST /api/v1/lists/{id}/recipients/{email}/unsubscribe` unsubscribes it in that list; `POST .../resubscribe` undoes only an unsubscribe made through the API (`409 NOT_UNSUBSCRIBED_BY_API` for one made by the reader or by hand in the panel)
-- sendry-web: publishing SPF, DKIM and DMARC to namedot from the domain page: when the domain's zone is in the configured namedot account, the DNS check shows the state of each record there and "Choose records and publish" opens a preview with the resulting values (added terms highlighted, removed ones struck through) and a tick per record. An existing SPF record is kept and only gets the missing recommended terms; a DKIM record is compared by its public key, and another key under the same selector or the domain's own DMARC policy is replaced only when ticked; several TXT records under the DKIM selector or several SPF records on the name are reported with a note on the page and left alone. A record that changed after the preview was opened is not published. The result is shown on the page and each change is logged with the old and new value
-- sendry-web: the domain DNS check shows the domain's name servers (NS, from the parent zone for a subdomain without its own) and whether its zone is in the Cloudflare and namedot accounts set in the new `dns_providers` section of `web.yaml` (or `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_EMAIL` + `CLOUDFLARE_API_KEY`, `NAMEDOT_API_URL`, `NAMEDOT_API_TOKEN`)
-- sendry-web: recipient list API with the existing API keys: `GET /api/v1/lists` (lists with live counts), `POST /api/v1/lists/{id}/recipients` (up to 1000 addresses in one transaction; invalid ones reported, duplicates collapsed, existing active ones updated only with `update_existing`, unsubscribed addresses never reactivated), `DELETE /api/v1/lists/{id}/recipients/{email}` (not for unsubscribed ones); every change goes to the audit log
-- sendry-web: template preheader (the preview line after the subject): supports variables, kept in versions, export/import and deployed templates, frozen with the subject at job start, inserted as a hidden block after `<body>`
-- sendry-web: Copy button on the campaign page creates a campaign with the same settings and variants, named with a "(copy)" suffix; launches, schedule and stats are not copied
-- sendry-web: "Add to panel" on a server domain page and list creates the panel domain from the server settings and records it as deployed there; without a matching DKIM key (same domain and selector) the domain is added with DKIM on and no key, and its card warns to link one
+- sendry-web, MCP infrastructure: new right "View infrastructure" (`list_servers`, `check_server_blacklists`, `get_domain`, `list_dkim_keys`, `list_sandbox_messages`), "Domains and DKIM" (`create_domain`, `update_domain`, `create_dkim_key`, `deploy_domain` with a warning and a `confirm_code`) and "Publish DNS" (`preview_dns_publish`, `publish_dns`, namedot only). Deleting stays in the panel; existing tokens do not get these rights
+- sendry-web, MCP recipients: `list_recipients`, `get_recipient`, `update_recipient`, `update_recipient_list`; `remove_recipients` and `unsubscribe_recipients` need the new right "Remove and unsubscribe recipients"
+- sendry-web, MCP single sends: `list_sends` has the filters of the Sends page, `get_send` shows one email with its opens and clicks, `get_send_stats` counts sends and errors for a period
+- sendry-web, MCP blocks and images: `create_block`, `delete_block` (new right "Delete library blocks", with a `confirm_code`), `upload_media` (from a public address) and `create_upload_link` (one-time link for `curl -T`); PNG, JPEG, GIF and WebP up to 10 MB, 60 per hour per user
 
 ### Changed
+- sendry-web: MCP token rights are grouped by the sections of the panel; deleting, the pilot launch and the audit log are separate rights. Existing tokens keep their access
+- sendry-web: new layout of the domain page and form: what is in DNS now and the recommended records are separate blocks, the modes are explained, limits and the default sender are marked as not applied by the mail server yet
+- sendry-web: in the domain list the whole row opens the domain
 - sendry-web: the page switch of the audit log stays at the bottom of the window while the table scrolls
-- sendry-web: in the domain list the whole row opens the domain; the "View" button is gone
-- sendry-web: the domain page is laid out anew: the top line says whether the servers work by the current settings and what to do if not, what is in DNS now (after the check) and the recommended records to copy are two separate blocks. The config hash is no longer shown
-- sendry-web: the forms that create and edit a domain are laid out anew: who gets the emails is a choice of four explained modes, DKIM warns about a missing key and a key of another domain, and the save bar tells what to do next. The limits and the default sender carry a note that the mail server does not apply them yet
-- sendry-web: the rights of an MCP token are grouped by the sections of the panel: General, Campaigns, Templates, Audience, Infrastructure, Administration. Three rights are split: deleting is separate for campaigns, templates and lists, the pilot launch is separate from test emails, the audit log from global variables. Tokens issued before keep the access they had
-- sendry-web: MCP `update_template` changes the subject, preheader, name, folder and description of builder templates. A change of the content of a template that was ever sent through the API is refused first with a warning and a `confirm_code`, like one that reaches a scheduled launch
-- sendry-web: the MCP request limit is 120 per minute instead of 60
-- sendry-web: MCP job tools follow one rule: they work on any launch, as the panel does, and whatever sends mail, cancels a launch or changes a recipient list needs the person's explicit yes. `cancel_job` also cancels full and scheduled launches; the `summary_digest` and `expected_*` inputs of the launch and job tools are gone; `update_campaign` is no longer refused while a launch is scheduled and says which launches it affects. A launch or pilot is refused when the sender domain is not in the panel, and warns when it is not in production mode. Pilot warnings compare the email that was sent with the one to be sent
-- sendry-web: adding an address that is already in the list (by hand, import or API) with an empty name, variables or tags keeps the stored ones instead of erasing them; a CSV import without those columns no longer wipes what was set on the address card
-- sendry-web: an unsubscribed recipient cannot be deleted from the panel either (`409`), since an import would add the address back as active; deleting a recipient goes to the audit log
-- sendry-web: the tag filter of a list matches the whole tag exactly instead of a substring
-- sendry-web: the panel domain list and the DKIM key lists (panel page and the per-server page) show the newest first, by creation time, instead of by name; the domain and key selects in forms keep their order
-- sendry-web: icon buttons in tables (campaigns, recipient lists, API keys) show their name at once on hover and on keyboard focus instead of the browser's delayed tooltip
-- sendry-web: the explanation on the error page when a list, recipient or template cannot be deleted (campaigns were sent, the recipient is unsubscribed, variants use the template) is translated to the UI language instead of always being in English
-- sendry-web: the Audience page shows the actions of a recipient list as icons (import, edit) and adds a delete icon; deleting asks for confirmation, as on the list page
-- sendry-web: `dns-sync` adds the missing recommended terms to an existing SPF record instead of overwriting it, treats a DKIM record with the same public key as up to date and skips a DKIM selector that holds several TXT records
-- sendry-web: the domain DNS check runs in the panel instead of on the first MTA in the list, so it works with all servers down; SPF, DKIM and DMARC records that differ from the recommended values (the ones `dns-sync` publishes) are warnings, not OK; an SPF record that has every recommended term and a DKIM record with the same public key count as matching
-- sendry-web: domain deployment state is checked against the servers: each server domain list is fetched in one API call and cached for a minute; per server a domain is in sync, outdated, not on server, differing (with the differing settings), failed or not checked. Sync redeploys outdated, missing and differing domains. The domain list shows one icon with the number of servers, the domain card shows the state per server with "Check now"
-- sendry-web: server domain pages are titled with the server name, use the same layout as the panel domain card and show whether the panel manages the domain
-- sendry-web: static files are served with a content ETag and `Cache-Control: no-cache` (repeat loads get 304); the page is hidden until translation is applied, so non-English users no longer see an English flash; the UI language is remembered in a cookie
-- sendry-web: errors on a page load (not found, admin only, failed action) show the panel's error page with the menu, a short explanation, Back and Go to overview; requests from scripts still get the plain text message
-- sendry-web: the Russian UI says «Недоставленные (DLQ)» instead of «DLQ»
-- sendry-web: a DKIM key is uploaded to a server only when a domain that uses it is deployed there. Creating a key no longer offers servers, and the key page has no Deploy buttons: instead of a per-server status (a panel record that was never checked against the server) it links to the domain, whose card shows the real state. The key lists lose the deployment column, and the button that removed a key from one server is gone; deleting a key still removes it from the servers. Before, uploading a key rewrote the domain on the server with only its mode and DKIM (rate limits, redirect and BCC were dropped) and switched signing to the new selector before its DNS record existed
-- sendry-web: a DKIM key opened from a server page goes to the panel's key page, which lists every server with its deployment state; the separate per-server key page is removed (`/servers/{server}/dkim/{id}` redirects to `/dkim/{id}`)
-- sendry-web: the button on a running launch page says "Stop run" and its confirmation explains that messages already handed to the server will still be delivered; a scheduled launch keeps "Cancel launch"
-- sendry-web: the dashboard shows sent / total next to the progress bar of a launch; the activity charts draw straight lines between points instead of smoothed curves
-- sendry-web: block page and block form: the appearance inputs (radius, padding, background) line up in one row, the details table has left-aligned labels
-
-### Removed
-- sendry-web: template deploy to MTA servers (the "Deployment Status" card on the template page, `POST /templates/{id}/deploy` and the `template_deployments` table). Campaigns and test emails render templates in the panel; the MTA templates API stays
-- MTA API: `GET /api/v1/dns/check/{domain}`; domain records are checked by the panel. IP checks (`/api/v1/ip/check/{ip}`, `/api/v1/ip/dnsbls`) stay
-- sendry-web: the per-server DNS check page (`/servers/{server}/dns-check`); the domain page has the same check
-- sendry-web: the per-server IP check page (`/servers/{server}/ip-check`); the server page checks its own outgoing IPv4 in DNSBL with one button and keeps the last result with its time (`dnsbl_checks`)
-
-### Security
-- sendry-web: API keys have permissions: `send` (send email and check its status) and `lists` (recipient list API). A new key gets `send` by default, `lists` is off; a key cannot be saved without a permission; existing keys keep only `send` (old `template` and `status` values count as `send`). Before, any active key could read and change every recipient list. Requests outside the key's permissions get `403 PERMISSION_DENIED`
-- MTA API: addresses in send and template-send requests must have one `@` and no spaces, brackets or quotes; a quoted local part like `"x> NOTIFY=SUCCESS"@example.com` was unquoted by `net/mail` and smuggled SMTP parameters into MAIL FROM / RCPT TO
 
 ### Fixed
-- sendry-web: the DKIM selector of a domain is always that of its key and is no longer asked for in the domain form. It could differ, and then the panel published the key in DNS under a name the servers do not sign with
-- sendry-web: the styles of the blocks (mobile layout and font sizes) are put in the `<head>` of the email instead of the body, where Gmail ignores them; identical ones are kept once. All builder templates are assembled again once at the first start after the update, each gets a new version
-- MTA API, sendry-web SMTP servers: text and HTML of a message are sent in base64. Before, a line over 998 bytes was split by mail servers on the way, sometimes inside a non-Latin letter, and the whole email was shown as garbage. `MIME-Version`, `Content-Type` and `Content-Transfer-Encoding` given in `headers` are ignored, since the message has its own
-- MTA API: `GET /api/v1/sandbox/messages/{id}` returns the decoded text and HTML of multipart, base64 and quoted-printable messages in `body` and `html` instead of the raw source
-- sendry-web: variables that stand only in a condition (`{{if eq .PaymentState "paid"}}`, `{{if not .X}}`, `{{else if .Y}}`) are listed by MCP `get_template` and get a sample value in previews and test emails; the values a variable is compared with are listed too, and `preview_template` names the variables it filled with sample values
-- sendry-web: the text version of a builder template no longer starts with `{{.Subject}}` and `96` from the head of the HTML; saved templates get it at the next save
-- sendry-web: radio buttons in forms no longer stretch and wrap their labels, and have no oval on click
+- sendry-web: the DKIM selector of a domain is always that of its key. It could differ, and the key was published in DNS under a name the servers do not sign with
+
+## [0.13.1] - 2026-12-24
+
+### Added
+- sendry-web: MCP tool `update_block` edits a library block; existing templates keep their copies
+
+### Fixed
+- sendry-web: block styles (mobile layout, font sizes) go to the `<head>` of the email, Gmail ignored them in the body. All builder templates are assembled again at the first start after the update, each gets a new version
+
+## [0.13.0] - 2026-12-23
+
+### Added
+- sendry-web: MCP works with builder templates: `get_template_sections`, `update_template_section`, `set_template_sections`, `create_builder_template`, `list_blocks`, `get_block`, `list_media`; `preview_template` takes a draft made of sections
+- sendry-web: a template version can be restored, in the version history or with MCP `restore_template_version`. Older versions of builder templates, except the current one, have no blocks and cannot be restored
+
+### Changed
+- sendry-web: MCP `update_template` also edits the subject, preheader, name, folder and description of builder templates; changing the content of a template already sent through the API needs a `confirm_code`
+- sendry-web: the MCP request limit is 120 per minute instead of 60
+
+### Fixed
+- MTA API, sendry-web SMTP servers: text and HTML are sent in base64; lines over 998 bytes were split on the way and could garble the email. `MIME-Version`, `Content-Type` and `Content-Transfer-Encoding` given in `headers` are ignored
+- MTA API: `GET /api/v1/sandbox/messages/{id}` returns decoded text and HTML instead of the raw source
+- sendry-web: variables used only in a condition are listed by MCP and get sample values in previews and test emails
+- sendry-web: the text version of a builder template no longer starts with `{{.Subject}}` and `96`; saved templates get it at the next save
+
+## [0.12.2] - 2026-12-23
+
+### Added
+- sendry-web: values can be edited by hand in the preview of publishing DNS records, a value with a mistake is refused. The recommended SPF is offered with `include:<spf_include>` or with the IP addresses of the MTA servers
+- sendry-web: the audit log shows what was changed: values before and after, names with links, the full entry as JSON. Secret-looking variable values are not recorded; for recipients only the names of the changed fields are
+
+### Changed
+- sendry-web: MCP job tools work on any launch; whatever sends mail, cancels a launch or changes a recipient list needs the person's explicit yes. The `summary_digest` and `expected_*` inputs are gone. A launch is refused when the sender domain is not in the panel
+
+### Fixed
 - sendry-web: MCP `preview_template` uses the global variables; list tools refuse an unknown status, kind or mode instead of returning an empty list
-- sendry-web: a recipient with an empty or NULL status (older data) emptied the list table and failed the launch with 500; such recipients are active, and a startup migration writes the status down
-- sendry-web: a launch form refused for the list, segment or servers came back without the pilot and the schedule time, so the next submit could send a scheduled launch at once
-- sendry-web: a message of a cancelled launch that was never sent is shown as cancelled, not pending
-- sendry-web: the column header of the DNS publishing table said "DNS Record" instead of "Record" (a duplicate translation key)
-- sendry-web, namedot: a TXT value stored as several quoted strings (a long SPF or DKIM record) was read with the quotes between the strings as part of the value, so adding terms to such an SPF record wrote it back with literal quotes inside; the strings are now joined into one value
-- sendry-web `dns-sync`: a domain without SPF but with another TXT record at the apex (e.g. `google-site-verification`) had that record overwritten with SPF; now SPF is added next to it. With namedot an update replaced every TXT value at the name and a create on a name that already had TXT values made a second RRSet; now only the one value changes
-- sendry-web: the server key page offered to deploy a DKIM key to servers that already had it and did not list the current server
-- sendry-web: DELETE `/api/v1/lists/{id}/recipients/{email}` missed an address with a literal `%` in the local part (the path was unescaped twice)
-- sendry-web: the campaign test send rendered without the preheader; sample variables of the template page and test page include variables used only in the preheader
-- sendry-web: syncing a domain added with "Add to panel" whose DKIM key the panel does not have no longer deploys it without DKIM (the MTA would stop signing); the deployment is marked failed until a key is linked
-- MTA: a domain with DKIM enabled whose key file is missing or unreadable (for example the key was deleted through the API while the domain still pointed at it) no longer keeps the MTA from starting; the error is logged and mail for that domain is sent unsigned until the key is restored
-- Domain rate limits deployed from the panel never reached the MTA: the MTA expected `MessagesPerHour` instead of the documented `rate_limit.messages_per_hour`. **Upgrade note**: until every MTA is upgraded the panel writes and reads both spellings, so it keeps working with 0.4.x–0.7.x MTAs
+- sendry-web: radio buttons in forms no longer stretch and wrap their labels
+
+## [0.10.1] - 2026-12-14
+
+### Added
+- MTA API: `GET /api/v1/server` returns the hostname and the outgoing IP addresses; sendry-web shows them on the server pages
+
+### Removed
+- sendry-web: template deploy to MTA servers (`POST /templates/{id}/deploy`, the `template_deployments` table); the MTA templates API stays
+- sendry-web: the per-server IP check page; the server page checks its own IPv4 in DNSBL and keeps the last result
+
+## [0.9.0] - 2026-11-23
+
+### Added
+- sendry-web: address card: status, lists and campaign messages of an address with opens and clicks; edit, unsubscribe, resubscribe
+- sendry-web: a launch can go to a segment of the list: up to 20 conditions on dates, opens, clicks, tags, variables and the address
+- sendry-web: publishing SPF, DKIM and DMARC to namedot from the domain page, with a preview and a tick per record. An existing SPF only gets the missing terms; another DKIM key or DMARC policy is replaced only when ticked
+- sendry-web: recipient API (permission `lists`): get an address, `POST .../unsubscribe`, `POST .../resubscribe` (only undoes an unsubscribe made through the API, else `409 NOT_UNSUBSCRIBED_BY_API`)
+- sendry-web: the search on the Audience page also finds addresses in all lists
+
+### Changed
+- sendry-web: adding an address that is already in the list with an empty name, variables or tags keeps the stored ones
+- sendry-web: an unsubscribed recipient cannot be deleted from the panel (`409`)
+- sendry-web: the tag filter of a list matches the whole tag instead of a substring
+- sendry-web: `dns-sync` adds the missing terms to an existing SPF record instead of overwriting it, and leaves a DKIM record with the same key alone
+- sendry-web: domain and DKIM key lists show the newest first; table actions are icons with instant tooltips; the reasons why something cannot be deleted are translated
+
+### Fixed
+- sendry-web: a recipient with an empty status (older data) emptied the list table and failed the launch with 500
+- sendry-web: a refused launch form lost the pilot and the schedule time, so the next submit could send a scheduled launch at once
+- sendry-web: a never sent message of a cancelled launch is shown as cancelled, not pending
+- sendry-web: the column header of the DNS publishing table said "DNS Record" instead of "Record"
+- sendry-web, namedot: a TXT value stored as several quoted strings was written back with literal quotes inside
+
+## [0.8.2] - 2026-11-19
+
+### Changed
+- sendry-web: a DKIM key is uploaded to a server only when a domain that uses it is deployed there; the key page has no Deploy buttons. Before, uploading a key dropped the domain's rate limits, redirect and BCC on the server and switched signing before the DNS record existed
+
+## [0.8.1] - 2026-11-17
+
+### Added
+- sendry-web: the domain DNS check shows the name servers and whether the zone is in the Cloudflare and namedot accounts of the new `dns_providers` section of `web.yaml` (or `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_EMAIL` + `CLOUDFLARE_API_KEY`, `NAMEDOT_API_URL`, `NAMEDOT_API_TOKEN`)
+
+### Changed
+- sendry-web: the domain DNS check runs in the panel and works with all servers down; records that differ from the recommended ones are warnings
+
+### Removed
+- MTA API: `GET /api/v1/dns/check/{domain}`; IP checks (`/api/v1/ip/check/{ip}`, `/api/v1/ip/dnsbls`) stay
+- sendry-web: the per-server DNS check page; the domain page has the same check
+
+### Fixed
+- sendry-web `dns-sync`: another TXT record at the apex (e.g. `google-site-verification`) was overwritten with SPF; with namedot an update replaced every TXT value at the name
+
+## [0.8.0] - 2026-11-10
+
+### Added
+- sendry-web: recipient list API: `GET /api/v1/lists`, `POST /api/v1/lists/{id}/recipients` (up to 1000 addresses, unsubscribed ones never reactivated), `DELETE /api/v1/lists/{id}/recipients/{email}`
+- sendry-web: template preheader with variables
+- sendry-web: Copy button on the campaign page
+- sendry-web: "Add to panel" creates a panel domain from the settings on a server
+
+### Changed
+- sendry-web: domain deployment state is checked against the servers; Sync redeploys outdated, missing and differing domains
+- sendry-web: a DKIM key opened from a server page goes to the panel's key page (`/servers/{server}/dkim/{id}` redirects to `/dkim/{id}`)
+- sendry-web: page load errors show the panel's error page; no English flash for other languages; static files are cached by ETag
+- sendry-web: "Stop run" on a running launch explains that messages already handed to the server will still be delivered
+- sendry-web: smaller changes to the server domain pages, the block pages, the dashboard charts and the Russian name of the DLQ
+
+### Security
+- sendry-web: API keys have permissions `send` and `lists`; new keys get `send` by default, existing keys keep only `send`. Before, any active key could read and change every recipient list. Other requests get `403 PERMISSION_DENIED`
+- MTA API: addresses with spaces, brackets, quotes or several `@` are refused; a quoted local part could smuggle SMTP parameters into MAIL FROM / RCPT TO
+
+### Fixed
+- Domain rate limits deployed from the panel never reached the MTA (`MessagesPerHour` instead of `rate_limit.messages_per_hour`). **Upgrade note**: until every MTA is upgraded the panel writes and reads both spellings, so it keeps working with 0.4.x–0.7.x MTAs
+- MTA: a missing DKIM key file no longer keeps the MTA from starting; the error is logged and mail for that domain is sent unsigned
+- sendry-web: syncing a domain whose DKIM key the panel does not have no longer deploys it without DKIM
+- sendry-web: DELETE `/api/v1/lists/{id}/recipients/{email}` missed an address with a literal `%`
+- sendry-web: the campaign test send rendered without the preheader
+- sendry-web: the server key page offered to deploy a DKIM key to servers that already had it
 
 ## [0.7.0] - 2026-10-26
 
@@ -627,7 +672,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DEB/RPM/APK packaging
 - Docker images
 
-[Unreleased]: https://github.com/foxzi/sendry/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/foxzi/sendry/compare/v0.13.1...HEAD
+[0.13.1]: https://github.com/foxzi/sendry/compare/v0.13.0...v0.13.1
+[0.13.0]: https://github.com/foxzi/sendry/compare/v0.12.2...v0.13.0
+[0.12.2]: https://github.com/foxzi/sendry/compare/v0.10.1...v0.12.2
+[0.10.1]: https://github.com/foxzi/sendry/compare/v0.9.0...v0.10.1
+[0.9.0]: https://github.com/foxzi/sendry/compare/v0.8.2...v0.9.0
+[0.8.2]: https://github.com/foxzi/sendry/compare/v0.8.1...v0.8.2
+[0.8.1]: https://github.com/foxzi/sendry/compare/v0.8.0...v0.8.1
+[0.8.0]: https://github.com/foxzi/sendry/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/foxzi/sendry/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/foxzi/sendry/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/foxzi/sendry/compare/v0.4.22...v0.5.0
