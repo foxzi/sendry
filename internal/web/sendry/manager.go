@@ -252,7 +252,7 @@ func (m *Manager) GetAllStatus(ctx context.Context) []*ServerStatus {
 				status.Version = health.Version
 				status.Uptime = health.Uptime
 				if health.Queue != nil {
-					status.QueueSize = health.Queue.Pending
+					status.QueueSize = health.Queue.Waiting()
 				}
 				m.fillServerInfo(ctx, status, client)
 			}
@@ -292,7 +292,7 @@ func (m *Manager) GetServerStatus(ctx context.Context, name string) (*ServerStat
 		status.Version = health.Version
 		status.Uptime = health.Uptime
 		if health.Queue != nil {
-			status.QueueSize = health.Queue.Pending
+			status.QueueSize = health.Queue.Waiting()
 		}
 		m.fillServerInfo(ctx, status, client)
 	}

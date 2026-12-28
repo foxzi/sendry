@@ -272,6 +272,9 @@ func (s *BoltStorage) List(ctx context.Context, filter ListFilter) ([]*Message, 
 			if filter.Status != "" && msg.Status != filter.Status {
 				continue
 			}
+			if filter.Waiting && !msg.Status.Waiting() {
+				continue
+			}
 
 			// Apply offset
 			if skipped < filter.Offset {

@@ -49,6 +49,9 @@ func (m *mockQueue) List(ctx context.Context, filter queue.ListFilter) ([]*queue
 		if filter.Status != "" && msg.Status != filter.Status {
 			continue
 		}
+		if filter.Waiting && !msg.Status.Waiting() {
+			continue
+		}
 		result = append(result, msg)
 		if filter.Limit > 0 && len(result) >= filter.Limit {
 			break
@@ -320,6 +323,9 @@ func TestQueueEndpoint(t *testing.T) {
 
 	if resp.Stats.Total != 2 {
 		t.Errorf("Stats.Total = %d, want 2", resp.Stats.Total)
+	}
+	if len(resp.Messages) != 1 || resp.Messages[0].ID != "1" {
+		t.Errorf("Messages = %+v, want only the pending one", resp.Messages)
 	}
 }
 

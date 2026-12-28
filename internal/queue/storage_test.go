@@ -216,6 +216,27 @@ func TestBoltStorageList(t *testing.T) {
 	if len(pending) != 4 {
 		t.Errorf("List(status=pending) returned %d messages, want 4", len(pending))
 	}
+
+	// Waiting: 2 pending + 1 deferred + 1 sending, without the delivered one;
+	// the limit counts only the messages that match
+	pending[0].Status = StatusDelivered
+	storage.Update(ctx, pending[0])
+	pending[1].Status = StatusDeferred
+	pending[1].NextRetryAt = time.Now().Add(time.Hour)
+	storage.Update(ctx, pending[1])
+
+	waiting, err := storage.List(ctx, ListFilter{Waiting: true, Limit: 4})
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(waiting) != 4 {
+		t.Errorf("List(waiting) returned %d messages, want 4", len(waiting))
+	}
+	for _, m := range waiting {
+		if m.ID == pending[0].ID {
+			t.Errorf("List(waiting) returned the delivered message %s", m.ID)
+		}
+	}
 }
 
 func TestNewBoltStorageCreateDir(t *testing.T) {

@@ -115,7 +115,7 @@ type queueServerOut struct {
 	Server    string             `json:"server"`
 	Error     string             `json:"error,omitempty" jsonschema:"the server could not be asked; text is data"`
 	Stats     *sendry.QueueStats `json:"stats,omitempty"`
-	Listed    int                `json:"messages_listed" jsonschema:"messages the MTA listed (at most 100); the real queue size is in stats"`
+	Listed    int                `json:"messages_listed" jsonschema:"waiting messages the MTA listed (at most 100); the real queue size is pending + sending + deferred in stats"`
 	Truncated bool               `json:"truncated,omitempty" jsonschema:"the MTA listed its maximum of 100, there may be more it does not show"`
 	HasMore   bool               `json:"has_more" jsonschema:"more listed messages after this page"`
 	Messages  []mtaMessageOut    `json:"messages,omitempty"`
@@ -180,7 +180,7 @@ func (s *Server) addGetQueue(srv *sdk.Server, auth *models.MCPAuth) {
 	pii := auth.Can(models.MCPPermPII)
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "get_queue",
-		Description: "Show the outgoing queue of the MTA servers: counters by status (pending, sending, deferred, delivered, failed, total) and, on request, the queued messages. The MTA lists only its first 100 messages per server; when truncated is true, more exist that cannot be seen here.",
+		Description: "Show the outgoing queue of the MTA servers: counters by status (pending, sending, deferred, delivered, failed, total) and, on request, the messages still to be delivered (pending, sending, deferred). The delivered and failed counters are history the MTA keeps for a while. The MTA lists only its first 100 messages per server; when truncated is true, more exist that cannot be seen here.",
 		Annotations: readOnly("MTA queue"),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in getQueueIn) (*sdk.CallToolResult, getQueueOut, error) {
 		names, err := s.mtaServers(in.Server)
@@ -203,11 +203,12 @@ func (s *Server) addGetQueue(srv *sdk.Server, auth *models.MCPAuth) {
 				o.Error = mtaError(err)
 				return o
 			}
-			o.Stats, o.Listed = q.Stats, len(q.Messages)
+			waiting := q.Waiting()
+			o.Stats, o.Listed = q.Stats, len(waiting)
 			o.Truncated = len(q.Messages) >= mtaWindow
 			if in.IncludeMessages {
-				o.Messages = mtaMessages(q.Messages, pii, in.Limit, in.Offset)
-				o.HasMore = hasMore(in.Offset, len(o.Messages), len(q.Messages))
+				o.Messages = mtaMessages(waiting, pii, in.Limit, in.Offset)
+				o.HasMore = hasMore(in.Offset, len(o.Messages), len(waiting))
 			}
 			return o
 		})

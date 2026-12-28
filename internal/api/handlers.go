@@ -330,8 +330,9 @@ func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get recent messages
-	messages, err := s.queue.List(r.Context(), queue.ListFilter{Limit: 100})
+	// Only what is still to be delivered: the storage also keeps delivered and
+	// failed messages, for /status and the DLQ
+	messages, err := s.queue.List(r.Context(), queue.ListFilter{Waiting: true, Limit: 100})
 	if err != nil {
 		s.logger.Error("failed to list messages", "error", err)
 		s.sendError(w, http.StatusInternalServerError, "Failed to list messages")

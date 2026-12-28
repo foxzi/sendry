@@ -123,19 +123,32 @@ func (c *Client) DeleteFromQueue(ctx context.Context, id string) error {
 	return c.request(ctx, http.MethodDelete, "/api/v1/queue/"+url.PathEscape(id), nil, nil)
 }
 
-// PurgeQueue deletes all messages from queue
+// PurgeQueue deletes all waiting messages from the queue. The MTA lists at
+// most 100 at a time, so it asks until nothing new comes. A message being sent
+// right now is left alone: the MTA writes it back when the attempt ends.
 func (c *Client) PurgeQueue(ctx context.Context) (int, error) {
-	queue, err := c.GetQueue(ctx)
-	if err != nil {
-		return 0, err
-	}
 	deleted := 0
-	for _, m := range queue.Messages {
-		if err := c.DeleteFromQueue(ctx, m.ID); err == nil {
-			deleted++
+	tried := make(map[string]bool)
+	for {
+		queue, err := c.GetQueue(ctx)
+		if err != nil {
+			return deleted, err
+		}
+		progress := false
+		for _, m := range queue.Waiting() {
+			if m.Status == "sending" || tried[m.ID] {
+				continue
+			}
+			tried[m.ID] = true
+			if err := c.DeleteFromQueue(ctx, m.ID); err == nil {
+				deleted++
+				progress = true
+			}
+		}
+		if !progress {
+			return deleted, nil
 		}
 	}
-	return deleted, nil
 }
 
 // GetDLQ gets dead letter queue

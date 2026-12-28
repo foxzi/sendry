@@ -15,6 +15,12 @@ const (
 	StatusDeferred  MessageStatus = "deferred"
 )
 
+// Waiting reports whether the message is still to be delivered. Delivered and
+// failed messages stay in the storage for a while as history.
+func (s MessageStatus) Waiting() bool {
+	return s == StatusPending || s == StatusSending || s == StatusDeferred
+}
+
 // Message represents an email message in the queue
 type Message struct {
 	ID          string        `json:"id"`
@@ -43,7 +49,8 @@ type QueueStats struct {
 
 // ListFilter represents filter options for listing messages
 type ListFilter struct {
-	Status MessageStatus
-	Limit  int
-	Offset int
+	Status  MessageStatus
+	Waiting bool // only messages that are still to be delivered
+	Limit   int
+	Offset  int
 }

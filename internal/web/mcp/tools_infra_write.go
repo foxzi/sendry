@@ -108,8 +108,8 @@ func (s *Server) mtaAction(ctx context.Context, auth *models.MCPAuth, in mtaMess
 		return mtaActionOut{}, userErrf("message %q is not in the %s of %s (the server lists only its first %d messages). Nothing was done; check get_queue or list_dlq", shown, where, name, mtaWindow)
 	}
 
-	// the GET /queue listing holds every status, and the failed ones are the
-	// DLQ messages: the queue tool acts only on what is waiting to be sent
+	// an MTA older than the panel lists every status in GET /queue, and the
+	// failed ones are the DLQ messages: the queue tool acts only on what is waiting to be sent
 	if !dlq {
 		switch msg.Status {
 		case "pending", "deferred":
