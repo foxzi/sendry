@@ -390,7 +390,7 @@ HTML шаблона:
 
 #### `spf_include`
 
-Специальная глобальная переменная, которая используется в разделе **Domains → Recommended DNS Records** и командой [`dns-sync`](dns-sync.ru.md).
+Специальная глобальная переменная, которая используется в разделе **Domains → Recommended records** и командой [`dns-sync`](dns-sync.ru.md).
 
 - Ключ: `spf_include`
 - Значение: SPF-домен вашего провайдера без `include:` и без `v=spf1`, например `_spf.mailgun.org` или `spf.sendgrid.net`.

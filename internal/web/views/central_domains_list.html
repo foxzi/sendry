@@ -21,13 +21,12 @@
                     <th>DKIM</th>
                     <th data-i18n="servers">Servers</th>
                     <th data-i18n="common.created">Created</th>
-                    <th data-i18n="actions">Actions</th>
                 </tr>
             </thead>
             <tbody>
                 {{range .Domains}}
-                <tr>
-                    <td>{{.Domain}}</td>
+                <tr class="row-link" data-href="/domains/{{.ID}}">
+                    <td><a href="/domains/{{.ID}}">{{.Domain}}</a></td>
                     <td>
                         <span class="badge badge-{{if eq .Mode "production"}}running{{else if eq .Mode "sandbox"}}draft{{else if eq .Mode "redirect"}}warning{{else}}info{{end}}" data-i18n="infra.mode.{{if .Mode}}{{.Mode}}{{else}}production{{end}}">
                             {{if .Mode}}{{.Mode}}{{else}}production{{end}}
@@ -62,9 +61,6 @@
                         {{end}}
                     </td>
                     <td>{{.CreatedAt.Format "2006-01-02"}}</td>
-                    <td>
-                        <a href="/domains/{{.ID}}" class="btn btn-sm btn-secondary" data-i18n="view">View</a>
-                    </td>
                 </tr>
                 {{end}}
             </tbody>

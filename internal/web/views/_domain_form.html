@@ -1,0 +1,153 @@
+{{/* Fields shared by the pages that create and edit a panel domain: where the
+     mail goes, DKIM, limits and the default sender.
+     Takes the page data: .Domain, .DKIMKeys. */}}
+{{define "domain_form_fields"}}
+<section class="df-sec">
+    <div class="df-about">
+        <h2 id="df-mode-title" data-i18n="infra.df_mode">Who gets the emails</h2>
+        <p data-i18n="infra.df_mode_about">What the server does with emails sent from this domain.</p>
+    </div>
+    <div class="df-fields">
+        {{$mode := .Domain.Mode}}{{if not $mode}}{{$mode = "production"}}{{end}}
+        <div class="df-modes" role="radiogroup" aria-labelledby="df-mode-title">
+            <label class="df-mode">
+                <input type="radio" name="mode" value="production"{{if eq $mode "production"}} checked{{end}}>
+                <span><b data-i18n="infra.mode.production">production</b><span data-i18n="infra.df_production">Emails go to their recipients. The normal working mode.</span></span>
+            </label>
+            <label class="df-mode">
+                <input type="radio" name="mode" value="sandbox"{{if eq $mode "sandbox"}} checked{{end}}>
+                <span><b data-i18n="infra.mode.sandbox">sandbox</b><span data-i18n="infra.df_sandbox">Nobody gets anything: emails stay on the server.</span></span>
+            </label>
+            <div class="df-mode-wrap">
+                <label class="df-mode">
+                    <input type="radio" name="mode" value="redirect"{{if eq $mode "redirect"}} checked{{end}}>
+                    <span><b data-i18n="infra.mode.redirect">redirect</b><span data-i18n="infra.df_redirect">Emails go to your addresses instead of the recipients. For checks.</span></span>
+                </label>
+                <div class="df-mode-more" data-df-mode="redirect"{{if ne $mode "redirect"}} hidden{{end}}>
+                    <label for="redirect_to" data-i18n="infra.df_redirect_to">Send all emails to</label>
+                    <textarea id="redirect_to" name="redirect_to" class="input" rows="3" placeholder="qa@example.com">{{range .Domain.RedirectTo}}{{.}}
+{{end}}</textarea>
+                    <p class="df-help" data-i18n="infra.one_email_per_line">One email per line</p>
+                </div>
+            </div>
+            <div class="df-mode-wrap">
+                <label class="df-mode">
+                    <input type="radio" name="mode" value="bcc"{{if eq $mode "bcc"}} checked{{end}}>
+                    <span><b data-i18n="infra.mode.bcc">bcc</b><span data-i18n="infra.df_bcc">Emails go to their recipients, and a copy of each goes to your addresses.</span></span>
+                </label>
+                <div class="df-mode-more" data-df-mode="bcc"{{if ne $mode "bcc"}} hidden{{end}}>
+                    <label for="bcc_to" data-i18n="infra.df_bcc_to">Send copies to</label>
+                    <textarea id="bcc_to" name="bcc_to" class="input" rows="3" placeholder="archive@example.com">{{range .Domain.BCCTo}}{{.}}
+{{end}}</textarea>
+                    <p class="df-help" data-i18n="infra.one_email_per_line">One email per line</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="df-sec">
+    <div class="df-about">
+        <h2 data-i18n="infra.df_dkim">DKIM signature</h2>
+        <p data-i18n="infra.df_dkim_about">Proves to mail services that the email really comes from your domain. Without it emails land in spam more often.</p>
+    </div>
+    <div class="df-fields">
+        <label class="df-switch">
+            <input type="checkbox" role="switch" name="dkim_enabled" id="dkim_enabled"{{if .Domain.DKIMEnabled}} checked{{end}}>
+            <span data-i18n="infra.df_sign">Sign emails</span>
+        </label>
+        <p class="df-warn" id="df-dkim-off"{{if .Domain.DKIMEnabled}} hidden{{end}} data-i18n="infra.df_dkim_off">Emails will go out unsigned.</p>
+
+        <div class="df-dkim" id="dkim-fields"{{if not .Domain.DKIMEnabled}} hidden{{end}}>
+            <div class="df-field">
+                <label for="dkim_key_id" data-i18n="infra.df_key">Key</label>
+                <select id="dkim_key_id" name="dkim_key_id" class="input">
+                    <option value="" data-i18n="infra.df_key_none">Not selected</option>
+                    {{range .DKIMKeys}}
+                    <option value="{{.ID}}" data-domain="{{.Domain}}" data-selector="{{.Selector}}"{{if eq .ID $.Domain.DKIMKeyID}} selected{{end}}>{{.Domain}} ({{.Selector}})</option>
+                    {{end}}
+                </select>
+                <p class="df-help" id="df-key-help"><span data-i18n="infra.df_key_help">No key for this domain?</span> <a href="/dkim/new" target="_blank" rel="noopener" data-i18n="infra.df_key_new">Create a key</a></p>
+                <p class="df-warn" id="df-key-none" hidden data-i18n="infra.df_key_none_warn">Select a key: without it the panel will not deploy the domain to the servers.</p>
+                <p class="df-warn" id="df-key-other" hidden data-i18n="infra.df_key_other_warn">This key was made for another domain. Better create one for this domain.</p>
+            </div>
+            <p class="df-dns" id="df-dns" hidden><span data-i18n="infra.df_dns_name">Name of the DNS record with the key:</span> <code id="df-dns-name" data-domain="{{.Domain.Domain}}"></code></p>
+        </div>
+    </div>
+</section>
+
+<section class="df-sec">
+    <div class="df-about">
+        <h2 data-i18n="infra.df_limits">Limits and sender</h2>
+        <p data-i18n="infra.df_limits_about">How many emails the domain may send, and the sender address for emails without one.</p>
+    </div>
+    <div class="df-fields df-limits">
+        <p class="df-warn" data-i18n="infra.df_limits_note">Saved, but the mail server does not apply these settings yet.</p>
+        <div class="df-grid">
+            <div class="df-field">
+                <label for="rate_limit_hour" data-i18n="infra.messages_per_hour">Messages per Hour</label>
+                <input type="number" id="rate_limit_hour" name="rate_limit_hour" class="input" min="0" value="{{if .Domain.RateLimitHour}}{{.Domain.RateLimitHour}}{{end}}">
+            </div>
+            <div class="df-field">
+                <label for="rate_limit_day" data-i18n="infra.messages_per_day">Messages per Day</label>
+                <input type="number" id="rate_limit_day" name="rate_limit_day" class="input" min="0" value="{{if .Domain.RateLimitDay}}{{.Domain.RateLimitDay}}{{end}}">
+            </div>
+            <div class="df-field">
+                <label for="rate_limit_recipients" data-i18n="infra.recipients_per_message">Recipients per Message</label>
+                <input type="number" id="rate_limit_recipients" name="rate_limit_recipients" class="input" min="0" value="{{if .Domain.RateLimitRecipients}}{{.Domain.RateLimitRecipients}}{{end}}">
+            </div>
+        </div>
+        <div class="df-field">
+            <label for="default_from" data-i18n="infra.default_from_address">Default From Address</label>
+            <input type="email" id="default_from" name="default_from" class="input" value="{{.Domain.DefaultFrom}}" placeholder="noreply@example.com">
+        </div>
+    </div>
+</section>
+{{end}}
+
+{{define "domain_form_script"}}
+<script>
+(function() {
+    var $ = function(id) { return document.getElementById(id); };
+    var form = $('domain-form'), key = $('dkim_key_id');
+    var dnsName = $('df-dns-name'), nameInput = $('domain'); // the name is typed only on the create page
+
+    function domainName() {
+        return nameInput ? nameInput.value.trim().toLowerCase() : dnsName.dataset.domain;
+    }
+    function refresh() {
+        var mode = form.elements.mode.value;
+        form.querySelectorAll('[data-df-mode]').forEach(function(box) {
+            var on = box.dataset.dfMode === mode;
+            box.hidden = !on;
+            box.querySelector('textarea').required = on;
+        });
+        var signed = $('dkim_enabled').checked, opt = key.options[key.selectedIndex], name = domainName();
+        $('dkim-fields').hidden = !signed;
+        $('df-dkim-off').hidden = signed;
+        $('df-key-none').hidden = !!key.value;
+        $('df-key-other').hidden = !key.value || !name || opt.dataset.domain.toLowerCase() === name;
+        $('df-key-help').hidden = ownKey() > 0;
+        $('df-dns').hidden = !key.value;
+        dnsName.textContent = (opt.dataset.selector || '') + '._domainkey.' + (name || 'example.com');
+    }
+    // Index of the option with the domain's own key, 0 when the panel has none
+    function ownKey() {
+        var name = domainName();
+        for (var n = 1; n < key.options.length; n++) {
+            if (key.options[n].dataset.domain.toLowerCase() === name) return n;
+        }
+        return 0;
+    }
+    function pickOwnKey() { key.selectedIndex = ownKey(); }
+
+    $('dkim_enabled').addEventListener('change', function() {
+        if (this.checked && !key.value) pickOwnKey();
+    });
+    if (nameInput) nameInput.addEventListener('input', pickOwnKey);
+    form.addEventListener('input', refresh);
+    form.addEventListener('change', refresh);
+    refresh();
+})();
+</script>
+{{end}}

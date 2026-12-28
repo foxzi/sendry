@@ -6,10 +6,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/foxzi/sendry/internal/dnscheck"
 	"github.com/foxzi/sendry/internal/web/audit"
 	"github.com/foxzi/sendry/internal/web/dnsprovider"
 	"github.com/foxzi/sendry/internal/web/dnssync"
@@ -526,10 +528,22 @@ func (h *Handlers) CentralDomainsNew(w http.ResponseWriter, r *http.Request) {
 		"User":     h.getUserFromContext(r),
 		"Servers":  h.getServersStatus(),
 		"DKIMKeys": dkimKeys,
-		"Modes":    []string{"production", "sandbox", "redirect", "bcc"},
+		"Domain":   &models.Domain{Mode: "production"},
 	}
 
 	h.render(w, "central_domain_new", data)
+}
+
+// signWithKey turns DKIM signing on with a key of the panel. The servers sign
+// with the selector of the key, so the domain has it too. Without a key the
+// domain keeps the selector it has, e.g. the one imported from a server.
+func (h *Handlers) signWithKey(d *models.Domain, keyID string) {
+	d.DKIMEnabled, d.DKIMKeyID = true, ""
+	if key, _ := h.dkim.GetByID(keyID); key != nil {
+		d.DKIMKeyID, d.DKIMSelector = key.ID, key.Selector
+	} else if d.DKIMSelector == "" {
+		d.DKIMSelector = "mail"
+	}
 }
 
 // CentralDomainsCreate creates a new domain locally
@@ -560,12 +574,7 @@ func (h *Handlers) CentralDomainsCreate(w http.ResponseWriter, r *http.Request) 
 
 	// Parse DKIM settings
 	if r.FormValue("dkim_enabled") == "on" {
-		domain.DKIMEnabled = true
-		domain.DKIMSelector = r.FormValue("dkim_selector")
-		if domain.DKIMSelector == "" {
-			domain.DKIMSelector = "mail"
-		}
-		domain.DKIMKeyID = r.FormValue("dkim_key_id")
+		h.signWithKey(domain, r.FormValue("dkim_key_id"))
 	}
 
 	// Parse rate limits
@@ -602,6 +611,48 @@ func (h *Handlers) CentralDomainsCreate(w http.ResponseWriter, r *http.Request) 
 	}
 
 	http.Redirect(w, r, fmt.Sprintf("/domains/%s", domain.ID), http.StatusSeeOther)
+}
+
+// overallState sums up a domain's servers for the top of its page: the state
+// that asks for attention first, or "none" when it is not deployed.
+func overallState(states map[string]deploymentState) string {
+	if len(states) == 0 {
+		return "none"
+	}
+	var failed, sync, unknown bool
+	for _, st := range states {
+		switch {
+		case st.Status == drift.Failed:
+			failed = true
+		case st.NeedsSync():
+			sync = true
+		case st.Status != drift.Synced:
+			unknown = true
+		}
+	}
+	switch {
+	case failed:
+		return "failed"
+	case sync:
+		return "sync"
+	case unknown:
+		return "unknown"
+	}
+	return "synced"
+}
+
+// overallIcons are the srv_status_icon colours of overallState.
+var overallIcons = map[string]string{"synced": "success", "sync": "warning", "failed": "failed", "unknown": "draft", "none": "draft"}
+
+// dnsResultsByRecord keys the results of a DNS check by the record they are
+// about, the first word of their type: "DKIM Record (mail._domainkey)" is DKIM.
+func dnsResultsByRecord(results []dnscheck.CheckResult) map[string]*dnscheck.CheckResult {
+	byRecord := make(map[string]*dnscheck.CheckResult, len(results))
+	for i := range results {
+		record, _, _ := strings.Cut(results[i].Type, " ")
+		byRecord[record] = &results[i]
+	}
+	return byRecord
 }
 
 // CentralDomainsView shows domain details
@@ -670,9 +721,14 @@ func (h *Handlers) CentralDomainsView(w http.ResponseWriter, r *http.Request) {
 		"SyncCount":   syncCount,
 		"CheckedAt":   checkedAt,
 		"ImportNoKey": r.URL.Query().Get("imported") == "nokey",
-		"ConfigHash":  domain.ConfigHash(),
+		"Overall":     overallState(states),
+		"OverallIcon": overallIcons,
 		"SPF":         spf,
 		"SPFInclude":  spfInclude,
+		"CanPublishDNS": slices.ContainsFunc(h.dnsProviders, func(p dnsprovider.Provider) bool {
+			return dnsprovider.CanPublish(p.Name())
+		}),
+		"DNSResults": map[string]*dnscheck.CheckResult{}, // by record (SPF, DKIM...), filled by the check
 		// Servers missing from the SPF form with addresses.
 		"SPFUnknownServers": strings.Join(unknownServers, ", "),
 	}
@@ -712,7 +768,7 @@ func (h *Handlers) CentralDomainsView(w http.ResponseWriter, r *http.Request) {
 		if result, err := checkDomainRecords(ctx, domain.Domain, selector, recommended, net.DefaultResolver.LookupTXT); err != nil {
 			data["DNSCheckError"] = err.Error()
 		} else {
-			data["DNSCheck"] = result
+			data["DNSResults"] = dnsResultsByRecord(result.Results)
 		}
 
 		hosting := <-hostingDone
@@ -860,7 +916,6 @@ func (h *Handlers) CentralDomainsEdit(w http.ResponseWriter, r *http.Request) {
 		"User":     h.getUserFromContext(r),
 		"Domain":   domain,
 		"DKIMKeys": dkimKeys,
-		"Modes":    []string{"production", "sandbox", "redirect", "bcc"},
 	}
 
 	h.render(w, "central_domain_edit", data)
@@ -887,12 +942,7 @@ func (h *Handlers) CentralDomainsUpdate(w http.ResponseWriter, r *http.Request) 
 
 	// Parse DKIM settings
 	if r.FormValue("dkim_enabled") == "on" {
-		domain.DKIMEnabled = true
-		domain.DKIMSelector = r.FormValue("dkim_selector")
-		if domain.DKIMSelector == "" {
-			domain.DKIMSelector = "mail"
-		}
-		domain.DKIMKeyID = r.FormValue("dkim_key_id")
+		h.signWithKey(domain, r.FormValue("dkim_key_id"))
 	} else {
 		domain.DKIMEnabled = false
 		domain.DKIMSelector = ""

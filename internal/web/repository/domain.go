@@ -43,6 +43,11 @@ func (r *DomainRepository) Create(domain *models.Domain) error {
 	return nil
 }
 
+// domainSelector reads a domain's DKIM selector. The servers sign with the
+// selector of the linked key, so that one counts; the domain's own column is
+// for a domain without a key, e.g. one imported from a server.
+const domainSelector = `COALESCE((SELECT k.selector FROM dkim_keys k WHERE k.id = dkim_key_id), dkim_selector, '')`
+
 // GetByID returns a domain by ID
 func (r *DomainRepository) GetByID(id string) (*models.Domain, error) {
 	domain := &models.Domain{}
@@ -50,7 +55,7 @@ func (r *DomainRepository) GetByID(id string) (*models.Domain, error) {
 	var dkimKeyID sql.NullString
 
 	err := r.db.QueryRow(`
-		SELECT id, domain, mode, COALESCE(default_from, ''), dkim_enabled, COALESCE(dkim_selector, ''), dkim_key_id,
+		SELECT id, domain, mode, COALESCE(default_from, ''), dkim_enabled, `+domainSelector+`, dkim_key_id,
 			rate_limit_hour, rate_limit_day, rate_limit_recipients, redirect_to, bcc_to, created_at, updated_at
 		FROM domains WHERE id = ?`, id,
 	).Scan(&domain.ID, &domain.Domain, &domain.Mode, &domain.DefaultFrom,
@@ -93,7 +98,7 @@ func (r *DomainRepository) GetByDomain(domainName string) (*models.Domain, error
 	var dkimKeyID sql.NullString
 
 	err := r.db.QueryRow(`
-		SELECT id, domain, mode, COALESCE(default_from, ''), dkim_enabled, COALESCE(dkim_selector, ''), dkim_key_id,
+		SELECT id, domain, mode, COALESCE(default_from, ''), dkim_enabled, `+domainSelector+`, dkim_key_id,
 			rate_limit_hour, rate_limit_day, rate_limit_recipients, redirect_to, bcc_to, created_at, updated_at
 		FROM domains WHERE domain = ?`, domainName,
 	).Scan(&domain.ID, &domain.Domain, &domain.Mode, &domain.DefaultFrom,
@@ -172,7 +177,7 @@ func (r *DomainRepository) ListByDKIMKey(keyID string) ([]models.Domain, error) 
 // List returns all domains with deployment counts
 func (r *DomainRepository) List(filter models.DomainFilter) ([]models.DomainListItem, error) {
 	query := `
-		SELECT d.id, d.domain, d.mode, d.dkim_enabled, COALESCE(d.dkim_selector, ''), d.created_at,
+		SELECT d.id, d.domain, d.mode, d.dkim_enabled, ` + domainSelector + `, d.created_at,
 			COUNT(dd.id) as deployment_count,
 			SUM(CASE WHEN dd.status = 'outdated' THEN 1 ELSE 0 END) as outdated_count
 		FROM domains d

@@ -39,7 +39,7 @@ func CompareWithRecommended(ctx context.Context, res *dnscheck.DomainCheckResult
 			r.Message = "Matches the recommended value"
 		} else {
 			r.Status = "warning"
-			r.Message = "Differs from the recommended value (see Recommended DNS Records below)"
+			r.Message = "Differs from the recommended value"
 		}
 	}
 

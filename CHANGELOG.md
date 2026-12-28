@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - sendry-web: "Add to panel" on a server domain page and list creates the panel domain from the server settings and records it as deployed there; without a matching DKIM key (same domain and selector) the domain is added with DKIM on and no key, and its card warns to link one
 
 ### Changed
+- sendry-web: in the domain list the whole row opens the domain; the "View" button is gone
+- sendry-web: the domain page is laid out anew: the top line says whether the servers work by the current settings and what to do if not, what is in DNS now (after the check) and the recommended records to copy are two separate blocks. The config hash is no longer shown
+- sendry-web: the forms that create and edit a domain are laid out anew: who gets the emails is a choice of four explained modes, DKIM warns about a missing key and a key of another domain, and the save bar tells what to do next. The limits and the default sender carry a note that the mail server does not apply them yet
 - sendry-web: the rights of an MCP token are grouped by the sections of the panel: General, Campaigns, Templates, Audience, Infrastructure, Administration. Three rights are split: deleting is separate for campaigns, templates and lists, the pilot launch is separate from test emails, the audit log from global variables. Tokens issued before keep the access they had
 - sendry-web: MCP `update_template` changes the subject, preheader, name, folder and description of builder templates. A change of the content of a template that was ever sent through the API is refused first with a warning and a `confirm_code`, like one that reaches a scheduled launch
 - sendry-web: the MCP request limit is 120 per minute instead of 60
@@ -64,6 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MTA API: addresses in send and template-send requests must have one `@` and no spaces, brackets or quotes; a quoted local part like `"x> NOTIFY=SUCCESS"@example.com` was unquoted by `net/mail` and smuggled SMTP parameters into MAIL FROM / RCPT TO
 
 ### Fixed
+- sendry-web: the DKIM selector of a domain is always that of its key and is no longer asked for in the domain form. It could differ, and then the panel published the key in DNS under a name the servers do not sign with
 - sendry-web: the styles of the blocks (mobile layout and font sizes) are put in the `<head>` of the email instead of the body, where Gmail ignores them; identical ones are kept once. All builder templates are assembled again once at the first start after the update, each gets a new version
 - MTA API, sendry-web SMTP servers: text and HTML of a message are sent in base64. Before, a line over 998 bytes was split by mail servers on the way, sometimes inside a non-Latin letter, and the whole email was shown as garbage. `MIME-Version`, `Content-Type` and `Content-Transfer-Encoding` given in `headers` are ignored, since the message has its own
 - MTA API: `GET /api/v1/sandbox/messages/{id}` returns the decoded text and HTML of multipart, base64 and quoted-printable messages in `body` and `html` instead of the raw source

@@ -45,6 +45,9 @@ func (p providerZone) NeedsManualFix() bool {
 	return false
 }
 
+// CanPublish tells whether the panel publishes records to this provider.
+func (p providerZone) CanPublish() bool { return dnsprovider.CanPublish(p.Key) }
+
 // HasEditable tells whether some record can be edited and published, even
 // when it is up to date now.
 func (p providerZone) HasEditable() bool {

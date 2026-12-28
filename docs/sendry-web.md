@@ -373,7 +373,7 @@ Common use cases:
 
 #### `spf_include`
 
-Special global variable used by **Domains → Recommended DNS Records** and by the [`dns-sync` command](dns-sync.md).
+Special global variable used by **Domains → Recommended records** and by the [`dns-sync` command](dns-sync.md).
 
 - Key: `spf_include`
 - Value: SPF domain of your upstream provider without `include:` or `v=spf1`, for example `_spf.mailgun.org` or `spf.sendgrid.net`.
