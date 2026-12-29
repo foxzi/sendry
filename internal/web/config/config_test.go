@@ -104,3 +104,22 @@ func TestDNSProvidersEnvFallback(t *testing.T) {
 		t.Errorf("namedot = %+v", n)
 	}
 }
+
+func TestSendsMaxAgeDays(t *testing.T) {
+	for yaml, want := range map[string]int{
+		"":                                      365,
+		"database:\n  sends_max_age_days: 0\n":  0,
+		"database:\n  sends_max_age_days: 90\n": 90,
+	} {
+		cfg, err := loadYAML(t, baseYAML+yaml)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := *cfg.Database.SendsMaxAgeDays; got != want {
+			t.Errorf("%q: %d days, want %d", yaml, got, want)
+		}
+	}
+	if _, err := loadYAML(t, baseYAML+"database:\n  sends_max_age_days: -1\n"); err == nil {
+		t.Error("negative age accepted")
+	}
+}

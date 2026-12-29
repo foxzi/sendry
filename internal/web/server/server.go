@@ -388,10 +388,11 @@ func (s *Server) Run(ctx context.Context) error {
 	// Start background worker
 	s.worker.Start()
 
-	// Purge expired sessions in the background
+	// Purge expired sessions and old send history in the background
 	cleanupCtx, cancelCleanup := context.WithCancel(ctx)
 	defer cancelCleanup()
 	go s.sessionCleanupLoop(cleanupCtx)
+	go s.sendsCleanupLoop(cleanupCtx)
 
 	errCh := make(chan error, 1)
 

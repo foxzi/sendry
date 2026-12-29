@@ -298,6 +298,47 @@ func (r *SendRepository) ErrorCounts(filter models.SendFilter) ([]models.ErrorCo
 	return counts, rows.Err()
 }
 
+// DeleteOlderThan deletes up to limit sends created before cutoff, with their
+// opens and clicks (email_events has no foreign keys), and returns their number.
+func (r *SendRepository) DeleteOlderThan(cutoff time.Time, limit int) (int, error) {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	// Dates are stored in several forms, see sendWhere
+	rows, err := tx.Query(`SELECT id FROM sends WHERE datetime(created_at) < datetime(?) LIMIT ?`, cutoff.UTC(), limit)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var ids []any
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return 0, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+
+	in := ` IN (?` + strings.Repeat(`, ?`, len(ids)-1) + `)`
+	if _, err := tx.Exec(`DELETE FROM email_events WHERE source_type = ? AND source_id`+in,
+		append([]any{models.SourceSend}, ids...)...); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`DELETE FROM sends WHERE id`+in, ids...); err != nil {
+		return 0, err
+	}
+	return len(ids), tx.Commit()
+}
+
 // GetQueuedSends returns sends accepted by the MTA but not delivered yet, starting after the given rowid.
 // It also returns the rowid of the last send, to be passed as afterRowID on the next call.
 func (r *SendRepository) GetQueuedSends(afterRowID int64, limit int) ([]models.Send, int64, error) {

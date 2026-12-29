@@ -17,6 +17,7 @@ server:
 
 database:
   path: "{{ sendry_web_data_dir }}/app.db"
+  sends_max_age_days: {{ sendry_web_sends_max_age_days }}
 
 auth:
   local_enabled: {{ sendry_web_local_auth_enabled | lower }}

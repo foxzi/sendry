@@ -34,6 +34,9 @@ server:
 
 database:
   path: "/var/lib/sendry-web/app.db"
+  # Days to keep the send history (API and test emails) with its opens and
+  # clicks. Default 365; 0 = keep forever. Campaigns are not affected.
+  sends_max_age_days: 365
 
 auth:
   local_enabled: true

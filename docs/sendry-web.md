@@ -41,6 +41,7 @@ server:
 
 database:
   path: "/var/lib/sendry-web/app.db"
+  sends_max_age_days: 365   # send history, days; 0 = keep forever
 
 logging:
   level: info    # debug, info, warn, error
@@ -231,6 +232,9 @@ Emails sent via the panel API. `queued` means accepted by the MTA, delivery not 
 not be reached. The worker updates `queued` sends by polling the MTA, like job items. Before this change `sent`
 meant "accepted by the MTA"; old records are not re-checked. The API response still returns
 `"status": "sent"` meaning "accepted". Delivery Errors block and the error type filter work as on the job page.
+
+Sends older than `database.sends_max_age_days` (365 by default, 0 = never) are deleted once a day together with their
+opens and clicks. Links in those emails keep working. Campaign mail is not affected.
 
 ### Monitoring
 
