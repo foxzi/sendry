@@ -337,7 +337,7 @@ func abTest(p jobParams, variants []models.CampaignVariant) models.ABTest {
 // the list, and starts it unless it is scheduled. variants must not be empty.
 func (h *Handlers) startJob(r *http.Request, c *models.Campaign, variants []models.CampaignVariant, p jobParams) (*models.SendJob, *statusError) {
 	ab := abTest(p, variants)
-	items, recipients, unsubscribed, perr := h.buildJobItems(variants, p, ab)
+	items, recipients, unsubscribed, perr := h.buildJobItems(c.FromEmail, variants, p, ab)
 	if perr != nil {
 		return nil, perr
 	}
@@ -380,9 +380,9 @@ func (h *Handlers) startJob(r *http.Request, c *models.Campaign, variants []mode
 // With an A/B test only a random test part of the recipients gets the
 // versions, evenly whatever their weights; the rest are held items of the
 // final part, without a variant until the winner is picked.
-func (h *Handlers) buildJobItems(variants []models.CampaignVariant, p jobParams, ab models.ABTest) ([]models.SendJobItem, int, int, *statusError) {
+func (h *Handlers) buildJobItems(from string, variants []models.CampaignVariant, p jobParams, ab models.ABTest) ([]models.SendJobItem, int, int, *statusError) {
 	plan, err := h.recipients.PlanLaunch(repository.LaunchPlanSpec{
-		ListID: p.RecipientListID, Segment: p.Segment, Limit: p.DryRunLimit,
+		ListID: p.RecipientListID, From: from, Segment: p.Segment, Limit: p.DryRunLimit,
 		Variants: variants, Servers: p.Servers, Strategy: p.Strategy,
 		Weights: h.cfg.Sendry.MultiSend.Weights, AB: ab,
 	})

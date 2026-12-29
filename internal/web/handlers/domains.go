@@ -777,9 +777,15 @@ func (h *Handlers) CentralDomainsView(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	rules, err := h.deliveryRules.List()
+	if err != nil {
+		h.logger.Error("failed to load delivery rules", "error", err)
+	}
+
 	data := map[string]any{
 		"Title":       fmt.Sprintf("Domain: %s", domain.Domain),
 		"Active":      "domains",
+		"Routes":      deliveryRoutes(rules, domain.Domain),
 		"User":        h.getUserFromContext(r),
 		"Domain":      domain,
 		"Servers":     servers,

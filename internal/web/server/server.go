@@ -266,6 +266,14 @@ func (s *Server) setupRoutes() http.Handler {
 	infra("GET /dkim/{id}", h.CentralDKIMView)
 	infra("DELETE /dkim/{id}", h.CentralDKIMDelete)
 
+	// Which servers mail goes through and when it is sent again
+	infra("GET /delivery-rules", h.DeliveryRules)
+	infra("GET /delivery-rules/new", h.DeliveryRuleNew)
+	infra("GET /delivery-rules/{id}", h.DeliveryRuleEdit)
+	infra("POST /delivery-rules", h.DeliveryRuleSave)
+	infra("POST /delivery-rules/{id}", h.DeliveryRuleSave)
+	infra("POST /delivery-rules/{id}/delete", h.DeliveryRuleDelete)
+
 	// Central Domain Management
 	infra("GET /domains", h.CentralDomainsList)
 	infra("GET /domains/new", h.CentralDomainsNew)

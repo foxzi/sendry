@@ -130,6 +130,7 @@ func (db *DB) Migrate() error {
 		migrationJobCampaignSettings,
 		migrationDNSBLChecks,
 		migrationMCPTokens,
+		migrationDeliveryRules,
 	}
 
 	for _, m := range migrations {
@@ -1063,4 +1064,36 @@ CREATE TABLE IF NOT EXISTS mcp_tokens (
     revoked_at TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_mcp_tokens_user ON mcp_tokens(user_id);
+`
+
+// Delivery rules, and what a retry through another server needs: the messages
+// a rule may have to send again (kept until the delivery is over) and the
+// attempts that failed before the current server.
+const migrationDeliveryRules = `
+CREATE TABLE IF NOT EXISTS delivery_rules (
+    id TEXT PRIMARY KEY,
+    from_domain TEXT NOT NULL DEFAULT '',
+    domains JSON NOT NULL,
+    servers JSON NOT NULL,
+    retry_on JSON NOT NULL DEFAULT '[]',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS send_messages (
+    send_id TEXT PRIMARY KEY REFERENCES sends(id) ON DELETE CASCADE,
+    message JSON NOT NULL,
+    created_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_send_messages_created ON send_messages(created_at);
+
+CREATE TABLE IF NOT EXISTS send_attempts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    send_id TEXT NOT NULL REFERENCES sends(id) ON DELETE CASCADE,
+    server_name TEXT NOT NULL,
+    server_msg_id TEXT,
+    error_message TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_send_attempts_send ON send_attempts(send_id);
 `

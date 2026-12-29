@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -66,11 +68,24 @@ func (c *Client) request(ctx context.Context, method, path string, body any, res
 
 	if result != nil && resp.StatusCode != http.StatusNoContent {
 		if err := json.NewDecoder(resp.Body).Decode(result); err != nil {
-			return fmt.Errorf("decode response: %w", err)
+			return fmt.Errorf("%w: %w", errDecodeResponse, err)
 		}
 	}
 
 	return nil
+}
+
+var errDecodeResponse = errors.New("decode response")
+
+// MayHaveAccepted reports whether the server may have carried out the request
+// that ended with err: it was sent, but its answer was not received.
+func MayHaveAccepted(err error) bool {
+	var op *net.OpError
+	if errors.As(err, &op) && op.Op == "dial" {
+		return false // not connected
+	}
+	var noAnswer *url.Error
+	return errors.As(err, &noAnswer) || errors.Is(err, errDecodeResponse)
 }
 
 // Health checks server health

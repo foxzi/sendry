@@ -1,0 +1,25 @@
+{{/* The rule of the form drawn as a route: sender, server, recipients, and
+     under the server the detour taken after an error. The form redraws the
+     [data-route] parts as it is filled in. Takes a deliveryRoute. */}}
+{{define "delivery_route"}}
+<div class="route-box">
+    <div class="route">
+        <div class="route-stop route-from">
+            <span class="route-cap" data-i18n="infra.dr_sender">Sender</span>
+            <strong data-route="from">{{if .FromDomain}}{{.FromDomain}}{{else}}<span data-i18n="infra.dr_any_domain">any domain</span>{{end}}</strong>
+        </div>
+        <div class="route-stop route-via">
+            <span class="route-cap" data-i18n="common.server">Server</span>
+            <strong data-route="via">{{if or .Retry (not .Servers)}}<span data-i18n="infra.dr_as_usual">as usual</span>{{else}}{{joinList .Servers}}{{end}}</strong>
+        </div>
+        <div class="route-detour" data-route="detour"{{if not .Retry}} hidden{{end}}>
+            <span class="route-cap"><span data-i18n="infra.dr_on_error">On error:</span> <span data-route="errors">{{range $i, $t := .Retry}}{{if $i}}, {{end}}<span data-i18n="error_type.{{$t}}">{{$t.Label}}</span>{{end}}</span></span>
+            <strong data-route="retry">{{if .Servers}}{{joinList .Servers}}{{else}}<span data-i18n="infra.dr_other_server">another server</span>{{end}}</strong>
+        </div>
+        <div class="route-stop route-to">
+            <span class="route-cap" data-i18n="infra.dr_recipients">Recipients</span>
+            <strong data-route="to">{{range $i, $d := .To}}{{if $i}}, {{end}}{{$d}}{{else}}<span data-i18n="infra.dr_everyone">everyone</span>{{end}}</strong>
+        </div>
+    </div>
+</div>
+{{end}}
