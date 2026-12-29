@@ -436,6 +436,15 @@ func (h *Handlers) CampaignJobs(w http.ResponseWriter, r *http.Request) {
 		"Jobs":     h.jobsWithStats(jobs),
 	}
 
+	// Engagement over all started launches; nothing to show before the first
+	stats, err := h.tracking.CampaignStats(id)
+	if err != nil {
+		h.logger.Error("failed to load campaign tracking stats", "error", err)
+	}
+	if stats.Jobs > 0 {
+		data["Tracking"] = trackingCards(c, stats, err)
+	}
+
 	h.render(w, r, "campaign_jobs", data)
 }
 

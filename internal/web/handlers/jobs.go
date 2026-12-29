@@ -154,13 +154,15 @@ func (h *Handlers) JobView(w http.ResponseWriter, r *http.Request) {
 
 // trackingCards returns the stats for the engagement cards of a job or
 // campaign page, or nil to hide them: on a load error (statsErr), or when the
-// campaign tracks neither opens nor clicks and nobody unsubscribed or was
-// skipped as unsubscribed (unsubscribe links are always on).
+// campaign tracks neither opens nor clicks and there is nothing to show: no
+// opens or clicks from the time it did, nobody unsubscribed or was skipped as
+// unsubscribed (unsubscribe links are always on).
 func trackingCards(c *models.Campaign, st models.TrackingStats, statsErr error) *models.TrackingStats {
 	if statsErr != nil {
 		return nil
 	}
-	if c != nil && !c.TrackOpens && !c.TrackClicks && st.Unsubscribed == 0 && st.SkippedUnsub == 0 {
+	if c != nil && !c.TrackOpens && !c.TrackClicks &&
+		st.UniqueOpens == 0 && st.UniqueClicks == 0 && st.Unsubscribed == 0 && st.SkippedUnsub == 0 {
 		return nil
 	}
 	return &st

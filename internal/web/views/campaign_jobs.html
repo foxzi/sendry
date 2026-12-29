@@ -7,6 +7,8 @@
     </div>
 </div>
 
+{{with .Tracking}}{{template "tracking_cards" .}}{{end}}
+
 <div class="card">
     <div class="card-body">
         {{if .Jobs}}

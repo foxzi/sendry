@@ -39,7 +39,7 @@
                         {{if .FromName}}{{.FromName}} &lt;{{.FromEmail}}&gt;{{else}}{{.FromEmail}}{{end}}
                     </td>
                     <td>{{.VariantCount}}</td>
-                    <td>{{.JobCount}}</td>
+                    <td>{{if .JobCount}}<a href="/campaigns/{{.ID}}/jobs">{{.JobCount}}</a>{{else}}0{{end}}</td>
                     <td>{{fmtTime .UpdatedAt "2006-01-02 15:04"}}</td>
                     <td class="actions">
                         <div class="icon-actions">
