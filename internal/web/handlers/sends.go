@@ -81,7 +81,7 @@ func (h *Handlers) SendsList(w http.ResponseWriter, r *http.Request) {
 		"ErrorTypes": stats.ErrorTypes,
 	}
 
-	h.render(w, "sends_list", data)
+	h.render(w, r, "sends_list", data)
 }
 
 // SendView shows details of a single send
@@ -145,5 +145,5 @@ func (h *Handlers) SendView(w http.ResponseWriter, r *http.Request) {
 		"APIKeyName":   apiKeyName,
 	}
 
-	h.render(w, "send_view", data)
+	h.render(w, r, "send_view", data)
 }

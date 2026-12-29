@@ -26,11 +26,11 @@
             {{end}}
             <tr>
                 <th data-i18n="common.created">Created</th>
-                <td>{{.Block.CreatedAt.Format "2006-01-02 15:04"}}</td>
+                <td>{{fmtTime .Block.CreatedAt "2006-01-02 15:04"}}</td>
             </tr>
             <tr>
                 <th data-i18n="common.updated">Updated</th>
-                <td>{{.Block.UpdatedAt.Format "2006-01-02 15:04"}}</td>
+                <td>{{fmtTime .Block.UpdatedAt "2006-01-02 15:04"}}</td>
             </tr>
         </table>
         </div>

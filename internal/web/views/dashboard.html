@@ -94,7 +94,7 @@
                                 <span class="progress-count">{{.Stats.Sent}} / {{.Stats.Total}}</span>
                             </div>
                         </td>
-                        <td>{{.Job.CreatedAt.Format "2006-01-02 15:04"}}</td>
+                        <td>{{fmtTime .Job.CreatedAt "2006-01-02 15:04"}}</td>
                     </tr>
                     {{end}}
                 </tbody>

@@ -149,21 +149,21 @@
                 </dd>
 
                 <dt data-i18n="common.created">Created</dt>
-                <dd>{{.Job.CreatedAt.Format "2006-01-02 15:04:05"}}</dd>
+                <dd>{{fmtTime .Job.CreatedAt "2006-01-02 15:04:05"}}</dd>
 
                 {{if .Job.ScheduledAt}}
                 <dt data-i18n="cmp.scheduled_col">Scheduled</dt>
-                <dd>{{.Job.ScheduledAt.Format "2006-01-02 15:04:05"}}</dd>
+                <dd>{{fmtTime .Job.ScheduledAt "2006-01-02 15:04:05"}}</dd>
                 {{end}}
 
                 {{if .Job.StartedAt}}
                 <dt data-i18n="cmp.started">Started</dt>
-                <dd>{{.Job.StartedAt.Format "2006-01-02 15:04:05"}}</dd>
+                <dd>{{fmtTime .Job.StartedAt "2006-01-02 15:04:05"}}</dd>
                 {{end}}
 
                 {{if .Job.CompletedAt}}
                 <dt data-i18n="cmp.completed_col">Completed</dt>
-                <dd>{{.Job.CompletedAt.Format "2006-01-02 15:04:05"}}</dd>
+                <dd>{{fmtTime .Job.CompletedAt "2006-01-02 15:04:05"}}</dd>
                 {{end}}
             </dl>
         </div>

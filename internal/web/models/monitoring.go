@@ -21,8 +21,9 @@ type DomainStats struct {
 
 // MonitoringFilter defines filters for monitoring queries
 type MonitoringFilter struct {
-	Period string // "24h", "7d", "30d"
-	Domain string // optional: filter by sender domain
+	Period string         // "24h", "7d", "30d"
+	Domain string         // optional: filter by sender domain
+	Loc    *time.Location // zone the hours and days of the chart are cut in; nil is UTC
 }
 
 // MonitoringData contains all data for the monitoring page charts

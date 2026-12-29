@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/foxzi/sendry/internal/web/localtime"
 	"github.com/foxzi/sendry/internal/web/models"
 )
 
@@ -27,6 +28,7 @@ func (h *Handlers) CampaignSegmentCount(w http.ResponseWriter, r *http.Request) 
 		h.jsonError(w, "Invalid segment: "+err.Error(), http.StatusBadRequest)
 		return
 	}
+	seg.SetLocation(localtime.FromRequest(r))
 	list, err := h.recipients.GetListByID(body.ListID)
 	if err != nil {
 		h.logger.Error("failed to get recipient list", "error", err)

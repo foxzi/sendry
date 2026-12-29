@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/foxzi/sendry/internal/web/audit"
+	"github.com/foxzi/sendry/internal/web/localtime"
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/repository"
 )
@@ -57,7 +58,7 @@ func (h *Handlers) APIKeysList(w http.ResponseWriter, r *http.Request) {
 		"Permissions": models.APIKeyPermissions,
 	}
 
-	h.render(w, "apikeys_list", data)
+	h.render(w, r, "apikeys_list", data)
 }
 
 // APIKeyCreate creates a new API key
@@ -76,8 +77,9 @@ func (h *Handlers) APIKeyCreate(w http.ResponseWriter, r *http.Request) {
 	// Parse expiration
 	var expiresAt *time.Time
 	if exp := r.FormValue("expires_at"); exp != "" {
-		t, err := time.Parse("2006-01-02", exp)
+		t, err := time.ParseInLocation("2006-01-02", exp, localtime.OrUTC(r))
 		if err == nil {
+			t = t.UTC()
 			expiresAt = &t
 		}
 	}

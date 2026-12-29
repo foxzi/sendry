@@ -49,7 +49,7 @@ func (h *Handlers) renderTrackingSettings(w http.ResponseWriter, r *http.Request
 		"Error":    errMsg,
 		"Success":  okMsg,
 	}
-	h.render(w, "settings_tracking", data)
+	h.render(w, r, "settings_tracking", data)
 }
 
 // TrackingSettings handles GET /settings/tracking.
@@ -185,7 +185,7 @@ func (h *Handlers) JobClickMap(w http.ResponseWriter, r *http.Request) {
 		"Rows":      rows,
 		"Links":     links,
 	}
-	h.render(w, "job_clickmap", data)
+	h.render(w, r, "job_clickmap", data)
 }
 
 // JobClickMapSnapshot handles GET /jobs/{id}/clickmap/snapshot?variant=ID and

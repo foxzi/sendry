@@ -51,7 +51,7 @@ func (h *Handlers) renderMCPTokens(w http.ResponseWriter, r *http.Request, newTo
 		"LimitHit":    limitHit,
 	}
 	data["Tokens"] = listPage(r, data, rows)
-	h.render(w, "mcp_tokens", data)
+	h.render(w, r, "mcp_tokens", data)
 }
 
 func mcpTokenStatus(t *models.MCPToken, now time.Time) string {
@@ -170,7 +170,7 @@ func (h *Handlers) MCPTokensAdmin(w http.ResponseWriter, r *http.Request) {
 		"ShowRevoked": showRevoked,
 	}
 	data["Tokens"] = listPage(r, data, rows)
-	h.render(w, "mcp_tokens_admin", data)
+	h.render(w, r, "mcp_tokens_admin", data)
 }
 
 // MCPTokenRevokeAdmin revokes a token of any user (admin only) and audits whose it was.

@@ -47,7 +47,7 @@ func (h *Handlers) JobList(w http.ResponseWriter, r *http.Request) {
 		"Status":     status,
 	}
 
-	h.render(w, "jobs", data)
+	h.render(w, r, "jobs", data)
 }
 
 // jobsWithStats builds template rows (Job, Stats, Progress) for a list of jobs.
@@ -149,7 +149,7 @@ func (h *Handlers) JobView(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	h.render(w, "job_view", data)
+	h.render(w, r, "job_view", data)
 }
 
 // trackingCards returns the stats for the engagement cards of a job or
@@ -222,7 +222,7 @@ func (h *Handlers) JobItems(w http.ResponseWriter, r *http.Request) {
 		"Clicked":    clicked,
 	}
 
-	h.render(w, "job_items", data)
+	h.render(w, r, "job_items", data)
 }
 
 // auditJob records a status change of a launch, in the shape of the MCP entries.

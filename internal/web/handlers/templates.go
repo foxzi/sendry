@@ -64,7 +64,7 @@ func (h *Handlers) TemplateList(w http.ResponseWriter, r *http.Request) {
 		"Folders":    folders,
 	}
 
-	h.render(w, "templates", data)
+	h.render(w, r, "templates", data)
 }
 
 func (h *Handlers) TemplateView(w http.ResponseWriter, r *http.Request) {
@@ -90,7 +90,7 @@ func (h *Handlers) TemplateView(w http.ResponseWriter, r *http.Request) {
 		"VariablesShape": string(skeleton),
 	}
 
-	h.render(w, "template_view", data)
+	h.render(w, r, "template_view", data)
 }
 
 func (h *Handlers) TemplateDelete(w http.ResponseWriter, r *http.Request) {
@@ -199,7 +199,7 @@ func (h *Handlers) TemplateVersions(w http.ResponseWriter, r *http.Request) {
 		"Versions": versions,
 	}
 
-	h.render(w, "template_versions", data)
+	h.render(w, r, "template_versions", data)
 }
 
 func (h *Handlers) TemplateDiff(w http.ResponseWriter, r *http.Request) {
@@ -229,7 +229,7 @@ func (h *Handlers) TemplateDiff(w http.ResponseWriter, r *http.Request) {
 			"Template": t,
 			"Versions": versions,
 		}
-		h.render(w, "template_diff", data)
+		h.render(w, r, "template_diff", data)
 		return
 	}
 
@@ -264,7 +264,7 @@ func (h *Handlers) TemplateDiff(w http.ResponseWriter, r *http.Request) {
 		"Version2": ver2,
 	}
 
-	h.render(w, "template_diff", data)
+	h.render(w, r, "template_diff", data)
 }
 
 func (h *Handlers) TemplatePreview(w http.ResponseWriter, r *http.Request) {
@@ -307,7 +307,7 @@ func (h *Handlers) TemplatePreview(w http.ResponseWriter, r *http.Request) {
 		"Preheader": preheader,
 	}
 
-	h.render(w, "template_preview", data)
+	h.render(w, r, "template_preview", data)
 }
 
 // TemplateExportData represents template data for export/import
@@ -366,7 +366,7 @@ func (h *Handlers) TemplateImportPage(w http.ResponseWriter, r *http.Request) {
 		"Folders": folders,
 	}
 
-	h.render(w, "template_import", data)
+	h.render(w, r, "template_import", data)
 }
 
 func (h *Handlers) TemplateImport(w http.ResponseWriter, r *http.Request) {
@@ -477,7 +477,7 @@ func (h *Handlers) TemplateTestPage(w http.ResponseWriter, r *http.Request) {
 		"SampleJSON": sampleJSON,
 	}
 
-	h.render(w, "template_test", data)
+	h.render(w, r, "template_test", data)
 }
 
 func (h *Handlers) TemplateTest(w http.ResponseWriter, r *http.Request) {

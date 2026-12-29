@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foxzi/sendry/internal/web/localtime"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/repository"
@@ -290,6 +291,7 @@ func parseJobParams(r *http.Request) (jobParams, *statusError) {
 	if err != nil {
 		return p, &statusError{http.StatusBadRequest, "Invalid segment: " + err.Error()}
 	}
+	seg.SetLocation(localtime.FromRequest(r))
 	p.Segment = seg
 	if len(p.Servers) == 0 {
 		return p, &statusError{http.StatusBadRequest, "At least one server is required"}
@@ -434,7 +436,7 @@ func (h *Handlers) CampaignJobs(w http.ResponseWriter, r *http.Request) {
 		"Jobs":     h.jobsWithStats(jobs),
 	}
 
-	h.render(w, "campaign_jobs", data)
+	h.render(w, r, "campaign_jobs", data)
 }
 
 // jobRecipients returns the active recipients of a list to send a job to, in

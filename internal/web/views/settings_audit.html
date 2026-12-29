@@ -57,7 +57,7 @@
             <tbody>
                 {{range .Entries}}
                 <tr>
-                    <td class="audit-time"><span class="nowrap">{{.CreatedAt.Format "2006-01-02"}}</span> <span class="nowrap">{{.CreatedAt.Format "15:04:05"}}</span></td>
+                    <td class="audit-time"><span class="nowrap">{{fmtTime .CreatedAt "2006-01-02"}}</span> <span class="nowrap">{{fmtTime .CreatedAt "15:04:05"}}</span></td>
                     <td class="cell-break">{{if .UserEmail}}{{emailBreak .UserEmail}}{{else}}<span class="text-muted" data-i18n="system">System</span>{{end}}{{if .IPAddress}}<span class="audit-id" title="IP">{{.IPAddress}}</span>{{end}}</td>
                     <td class="nowrap"><span class="badge badge-{{.Action}}" data-i18n="admin.action.{{.Action}}">{{.Action}}</span></td>
                     <td>
@@ -209,4 +209,4 @@
 {{end}}
 
 {{define "audit_label"}}<span data-i18n="audit.f.{{.Key}}">{{.Key}}</span>{{if .Param}} {{.Param}}{{end}}{{end}}
-{{define "audit_value"}}{{if .Key}}<span data-i18n="{{.Key}}">{{.Text}}</span>{{else if .URL}}<a href="{{.URL}}">{{.Text}}</a>{{else}}<span class="audit-value">{{.Text}}</span>{{end}}{{end}}
+{{define "audit_value"}}{{if not .Time.IsZero}}<span class="audit-value">{{fmtTime .Time "2006-01-02 15:04:05"}}</span>{{else if .Key}}<span data-i18n="{{.Key}}">{{.Text}}</span>{{else if .URL}}<a href="{{.URL}}">{{.Text}}</a>{{else}}<span class="audit-value">{{.Text}}</span>{{end}}{{end}}

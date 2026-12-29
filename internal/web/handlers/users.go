@@ -24,7 +24,7 @@ func (h *Handlers) UserList(w http.ResponseWriter, r *http.Request) {
 	}
 	data["Users"] = listPage(r, data, users)
 
-	h.render(w, "settings_users", data)
+	h.render(w, r, "settings_users", data)
 }
 
 // UserNew shows the create user form
@@ -34,7 +34,7 @@ func (h *Handlers) UserNew(w http.ResponseWriter, r *http.Request) {
 		"Active": "users",
 		"User":   h.getUserFromContext(r),
 	}
-	h.render(w, "settings_user_form", data)
+	h.render(w, r, "settings_user_form", data)
 }
 
 // UserCreate handles user creation
@@ -56,7 +56,7 @@ func (h *Handlers) UserCreate(w http.ResponseWriter, r *http.Request) {
 			"User":   h.getUserFromContext(r),
 			"Error":  "Email and password are required",
 		}
-		h.render(w, "settings_user_form", data)
+		h.render(w, r, "settings_user_form", data)
 		return
 	}
 	if role != models.RoleAdmin && role != models.RoleUser {
@@ -71,7 +71,7 @@ func (h *Handlers) UserCreate(w http.ResponseWriter, r *http.Request) {
 			"User":   h.getUserFromContext(r),
 			"Error":  "Failed to create user: " + err.Error(),
 		}
-		h.render(w, "settings_user_form", data)
+		h.render(w, r, "settings_user_form", data)
 		return
 	}
 
@@ -98,7 +98,7 @@ func (h *Handlers) UserEdit(w http.ResponseWriter, r *http.Request) {
 		"User":     h.getUserFromContext(r),
 		"EditUser": target,
 	}
-	h.render(w, "settings_user_form", data)
+	h.render(w, r, "settings_user_form", data)
 }
 
 // UserUpdate handles user update (name + role)
@@ -129,7 +129,7 @@ func (h *Handlers) UserUpdate(w http.ResponseWriter, r *http.Request) {
 				"EditUser": target,
 				"Error":    "Cannot remove the last admin",
 			}
-			h.render(w, "settings_user_form", data)
+			h.render(w, r, "settings_user_form", data)
 			return
 		}
 	}
@@ -171,7 +171,7 @@ func (h *Handlers) UserChangePassword(w http.ResponseWriter, r *http.Request) {
 			"EditUser": target,
 			"Error":    "Passwords do not match or are empty",
 		}
-		h.render(w, "settings_user_form", data)
+		h.render(w, r, "settings_user_form", data)
 		return
 	}
 

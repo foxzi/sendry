@@ -32,7 +32,7 @@ func (h *Handlers) CampaignList(w http.ResponseWriter, r *http.Request) {
 		h.error(w, r, http.StatusInternalServerError, "Failed to load campaigns")
 		return
 	}
-	h.render(w, "campaigns", map[string]any{
+	h.render(w, r, "campaigns", map[string]any{
 		"Title":      "Campaigns",
 		"Active":     "campaigns",
 		"User":       h.getUserFromContext(r),
@@ -239,7 +239,7 @@ func (h *Handlers) campaign2Page(w http.ResponseWriter, r *http.Request, mode st
 		data["Title"] = "New campaign"
 	}
 	data["Active"] = "campaigns"
-	h.render(w, "campaign_wizard", data)
+	h.render(w, r, "campaign_wizard", data)
 }
 
 // CampaignCreate creates a campaign and answers with JSON: {"id": "..."} or

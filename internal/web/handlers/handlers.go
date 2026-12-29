@@ -13,6 +13,7 @@ import (
 	"github.com/foxzi/sendry/internal/web/crypto"
 	"github.com/foxzi/sendry/internal/web/db"
 	"github.com/foxzi/sendry/internal/web/dnsprovider"
+	"github.com/foxzi/sendry/internal/web/localtime"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/repository"
@@ -163,7 +164,7 @@ func (h *Handlers) Dashboard(w http.ResponseWriter, r *http.Request) {
 		"RecentJobs": h.jobsWithStats(recentJobs),
 	}
 
-	h.render(w, "dashboard", data)
+	h.render(w, r, "dashboard", data)
 }
 
 // NotFound answers a GET no route matched. A link with a trailing slash
@@ -203,9 +204,9 @@ func safeRedirectPath(p string) bool {
 }
 
 // Helper to render templates
-func (h *Handlers) render(w http.ResponseWriter, name string, data any) {
+func (h *Handlers) render(w http.ResponseWriter, r *http.Request, name string, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := h.views.Render(w, name, data); err != nil {
+	if err := h.views.RenderIn(w, name, data, localtime.FromRequest(r)); err != nil {
 		h.logger.Error("failed to render template", "name", name, "error", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 	}
@@ -263,7 +264,7 @@ func (h *Handlers) errorPage(w http.ResponseWriter, r *http.Request, status int,
 		data["User"] = h.getUserFromContext(r)
 	}
 	var buf bytes.Buffer
-	if err := h.views.Render(&buf, "error", data); err != nil {
+	if err := h.views.RenderIn(&buf, "error", data, localtime.FromRequest(r)); err != nil {
 		h.logger.Error("failed to render error page", "error", err)
 		http.Error(w, message, status)
 		return

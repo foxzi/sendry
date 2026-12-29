@@ -69,7 +69,7 @@ func (h *Handlers) MediaList(w http.ResponseWriter, r *http.Request) {
 		"Total":      total,
 	}
 
-	h.render(w, "media", data)
+	h.render(w, r, "media", data)
 }
 
 func (h *Handlers) MediaUpload(w http.ResponseWriter, r *http.Request) {

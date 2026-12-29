@@ -99,12 +99,12 @@
             {{end}}
             <tr>
                 <th data-i18n="common.created">Created</th>
-                <td>{{.Send.CreatedAt.Format "2006-01-02 15:04:05"}}</td>
+                <td>{{fmtTime .Send.CreatedAt "2006-01-02 15:04:05"}}</td>
             </tr>
             {{if .Send.SentAt}}
             <tr>
                 <th data-i18n="cmp.sent">Sent</th>
-                <td>{{.Send.SentAt.Format "2006-01-02 15:04:05"}}</td>
+                <td>{{fmtTime .Send.SentAt "2006-01-02 15:04:05"}}</td>
             </tr>
             {{end}}
             {{if .Send.ErrorMessage}}
@@ -143,7 +143,7 @@
             <tbody>
                 {{range .Events}}
                 <tr>
-                    <td>{{.CreatedAt.Format "2006-01-02 15:04:05"}}</td>
+                    <td>{{fmtTime .CreatedAt "2006-01-02 15:04:05"}}</td>
                     <td>
                         {{if eq .Type "open"}}<span data-i18n="trk.ev_open">Open</span>
                         {{else if eq .Type "click"}}<span data-i18n="trk.ev_click">Click</span>

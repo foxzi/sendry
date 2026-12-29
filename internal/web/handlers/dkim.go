@@ -35,7 +35,7 @@ func (h *Handlers) DKIMList(w http.ResponseWriter, r *http.Request) {
 	}
 	data["Keys"] = listPage(r, data, keys)
 
-	h.render(w, "dkim_list", data)
+	h.render(w, r, "dkim_list", data)
 }
 
 // DKIMNew shows the new DKIM key form
@@ -55,7 +55,7 @@ func (h *Handlers) DKIMNew(w http.ResponseWriter, r *http.Request) {
 		"ServerName": serverName,
 	}
 
-	h.render(w, "dkim_new", data)
+	h.render(w, r, "dkim_new", data)
 }
 
 // DKIMCreate creates a new DKIM key
@@ -128,7 +128,7 @@ func (h *Handlers) CentralDKIMList(w http.ResponseWriter, r *http.Request) {
 	}
 	data["Keys"] = listPage(r, data, keys)
 
-	h.render(w, "central_dkim_list", data)
+	h.render(w, r, "central_dkim_list", data)
 }
 
 // CentralDKIMNew shows the new DKIM key form (central management)
@@ -139,7 +139,7 @@ func (h *Handlers) CentralDKIMNew(w http.ResponseWriter, r *http.Request) {
 		"User":   h.getUserFromContext(r),
 	}
 
-	h.render(w, "central_dkim_new", data)
+	h.render(w, r, "central_dkim_new", data)
 }
 
 // CentralDKIMCreate creates a new DKIM key (central management)
@@ -220,7 +220,7 @@ func (h *Handlers) CentralDKIMView(w http.ResponseWriter, r *http.Request) {
 		"DNSName":       key.Selector + "._domainkey." + key.Domain,
 	}
 
-	h.render(w, "central_dkim_view", data)
+	h.render(w, r, "central_dkim_view", data)
 }
 
 // CentralDKIMDelete deletes a DKIM key (central management)

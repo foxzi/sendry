@@ -40,7 +40,7 @@
                     </td>
                     <td>{{.VariantCount}}</td>
                     <td>{{.JobCount}}</td>
-                    <td>{{.UpdatedAt.Format "2006-01-02 15:04"}}</td>
+                    <td>{{fmtTime .UpdatedAt "2006-01-02 15:04"}}</td>
                     <td class="actions">
                         <div class="icon-actions">
                         <a href="/campaigns/{{.ID}}?step=check" class="btn-icon-sm btn-icon-success" title="Send" data-i18n-title="cmp.cf_send_btn" aria-label="Send" data-i18n-aria="cmp.cf_send_btn">

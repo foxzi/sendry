@@ -35,7 +35,7 @@
                         <span class="badge" data-i18n="admin.user">user</span>
                         {{end}}
                     </td>
-                    <td>{{.CreatedAt.Format "2006-01-02 15:04"}}</td>
+                    <td>{{fmtTime .CreatedAt "2006-01-02 15:04"}}</td>
                     <td class="actions">
                         <a href="/settings/users/{{.ID}}/edit" class="btn btn-sm btn-secondary" data-i18n="edit">Edit</a>
                         <form method="post" action="/settings/users/{{.ID}}" style="display:inline;" onsubmit="return confirm(I18n.t('admin.delete_this_user'))">

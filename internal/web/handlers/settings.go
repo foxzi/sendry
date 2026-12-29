@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/foxzi/sendry/internal/web/audit"
+	"github.com/foxzi/sendry/internal/web/localtime"
 	"github.com/foxzi/sendry/internal/web/middleware"
 	"github.com/foxzi/sendry/internal/web/models"
 )
@@ -18,7 +19,7 @@ func (h *Handlers) Settings(w http.ResponseWriter, r *http.Request) {
 		"User":   h.getUserFromContext(r),
 	}
 
-	h.render(w, "settings", data)
+	h.render(w, r, "settings", data)
 }
 
 // GlobalVariables lists and manages global template variables
@@ -36,7 +37,7 @@ func (h *Handlers) GlobalVariables(w http.ResponseWriter, r *http.Request) {
 	}
 	data["Variables"] = listPage(r, data, vars)
 
-	h.render(w, "settings_variables", data)
+	h.render(w, r, "settings_variables", data)
 }
 
 // GlobalVariablesUpdate updates global variables
@@ -127,7 +128,7 @@ func (h *Handlers) AuditLog(w http.ResponseWriter, r *http.Request) {
 		"Filter":     filter,
 	}
 
-	h.render(w, "settings_audit", data)
+	h.render(w, r, "settings_audit", data)
 }
 
 // Monitoring shows system monitoring overview
@@ -175,7 +176,7 @@ func (h *Handlers) Monitoring(w http.ResponseWriter, r *http.Request) {
 		"Domains":    domains,
 	}
 
-	h.render(w, "monitoring", data)
+	h.render(w, r, "monitoring", data)
 }
 
 // MonitoringAPIStats returns JSON data for monitoring charts
@@ -190,6 +191,7 @@ func (h *Handlers) MonitoringAPIStats(w http.ResponseWriter, r *http.Request) {
 	filter := models.MonitoringFilter{
 		Period: period,
 		Domain: domain,
+		Loc:    localtime.OrUTC(r),
 	}
 
 	// Get time series data

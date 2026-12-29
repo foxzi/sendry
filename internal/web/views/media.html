@@ -104,7 +104,7 @@
                 <img src="{{.URL}}" alt="{{.OrigName}}" class="media-thumb" loading="lazy">
                 <div class="media-info">
                     <div class="media-name" title="{{.OrigName}}">{{.OrigName}}</div>
-                    <div class="media-meta">{{.CreatedAt.Format "2006-01-02"}}</div>
+                    <div class="media-meta">{{fmtTime .CreatedAt "2006-01-02"}}</div>
                 </div>
                 <div class="media-actions">
                     <button class="btn btn-sm" onclick="copyURL('{{.URL}}')" data-i18n="tpl.copy_url">Copy URL</button>

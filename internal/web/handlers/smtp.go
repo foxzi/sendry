@@ -25,7 +25,7 @@ func (h *Handlers) SMTPList(w http.ResponseWriter, r *http.Request) {
 		"User":    h.getUserFromContext(r),
 		"Servers": servers,
 	}
-	h.render(w, "smtp_list", data)
+	h.render(w, r, "smtp_list", data)
 }
 
 func (h *Handlers) SMTPNew(w http.ResponseWriter, r *http.Request) {
@@ -34,7 +34,7 @@ func (h *Handlers) SMTPNew(w http.ResponseWriter, r *http.Request) {
 		"Active": "settings",
 		"User":   h.getUserFromContext(r),
 	}
-	h.render(w, "smtp_form", data)
+	h.render(w, r, "smtp_form", data)
 }
 
 func (h *Handlers) SMTPCreate(w http.ResponseWriter, r *http.Request) {
@@ -87,7 +87,7 @@ func (h *Handlers) SMTPEdit(w http.ResponseWriter, r *http.Request) {
 		"Server": srv,
 		"IsEdit": true,
 	}
-	h.render(w, "smtp_form", data)
+	h.render(w, r, "smtp_form", data)
 }
 
 func (h *Handlers) SMTPUpdate(w http.ResponseWriter, r *http.Request) {

@@ -29,7 +29,7 @@
                     <th class="sortable" data-col="2" data-i18n="to">To</th>
                     <th class="sortable" data-col="3" data-i18n="subject">Subject</th>
                     <th class="sortable" data-col="4" data-i18n="status">Status</th>
-                    <th class="sortable" data-col="5" data-i18n="common.created">Created</th>
+                    <th class="sortable sort-desc" data-col="5" data-i18n="common.created">Created</th>
                     <th data-i18n="actions">Actions</th>
                 </tr>
             </thead>
@@ -41,7 +41,7 @@
                     <td>{{joinList .To}}</td>
                     <td>{{.Subject}}</td>
                     <td><span class="badge badge-{{.Status}}" data-i18n="status.{{.Status}}">{{.Status}}</span></td>
-                    <td class="nowrap" title="{{.CreatedAt}}">{{shortTime .CreatedAt}}</td>
+                    <td class="nowrap" title="{{fmtTime .CreatedAt "2006-01-02 15:04:05"}}">{{fmtTime .CreatedAt "2006-01-02 15:04"}}</td>
                     <td class="actions">
                         <div class="icon-actions">
                             <form method="post" action="/servers/{{$.ServerName}}/dlq/{{.ID}}/retry" onsubmit="return confirm(I18n.t('infra.retry_this_message'))">

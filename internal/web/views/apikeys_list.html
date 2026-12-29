@@ -81,9 +81,9 @@
                         {{end}}
                     </td>
                     <td class="date-cell" data-label="Last used" data-i18n-label="admin.last_used">
-                        {{if .LastUsedAt}}{{.LastUsedAt.Format "2006-01-02 15:04"}}{{else}}<span class="text-secondary" data-i18n="admin.never_used">never</span>{{end}}
-                        <div class="cell-sub"><span data-i18n="admin.created_on">created</span> {{.CreatedAt.Format "2006-01-02"}}</div>
-                        {{if .ExpiresAt}}<div class="cell-sub"><span data-i18n="admin.expires_on">expires</span> {{.ExpiresAt.Format "2006-01-02"}}</div>{{end}}
+                        {{if .LastUsedAt}}{{fmtTime .LastUsedAt "2006-01-02 15:04"}}{{else}}<span class="text-secondary" data-i18n="admin.never_used">never</span>{{end}}
+                        <div class="cell-sub"><span data-i18n="admin.created_on">created</span> {{fmtTime .CreatedAt "2006-01-02"}}</div>
+                        {{if .ExpiresAt}}<div class="cell-sub"><span data-i18n="admin.expires_on">expires</span> {{fmtTime .ExpiresAt "2006-01-02"}}</div>{{end}}
                     </td>
                     <td class="actions">
                         <div class="icon-actions">

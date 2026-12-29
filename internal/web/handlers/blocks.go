@@ -58,7 +58,7 @@ func (h *Handlers) BlockList(w http.ResponseWriter, r *http.Request) {
 		"Total":      total,
 	}
 
-	h.render(w, "blocks", data)
+	h.render(w, r, "blocks", data)
 }
 
 func (h *Handlers) BlockNew(w http.ResponseWriter, r *http.Request) {
@@ -71,7 +71,7 @@ func (h *Handlers) BlockNew(w http.ResponseWriter, r *http.Request) {
 		"Categories": categories,
 	}
 
-	h.render(w, "block_form", data)
+	h.render(w, r, "block_form", data)
 }
 
 func (h *Handlers) BlockCreate(w http.ResponseWriter, r *http.Request) {
@@ -141,7 +141,7 @@ func (h *Handlers) BlockView(w http.ResponseWriter, r *http.Request) {
 		"SampleJSON": string(sampleJSON),
 	}
 
-	h.render(w, "block_view", data)
+	h.render(w, r, "block_view", data)
 }
 
 func (h *Handlers) BlockEdit(w http.ResponseWriter, r *http.Request) {
@@ -171,7 +171,7 @@ func (h *Handlers) BlockEdit(w http.ResponseWriter, r *http.Request) {
 		"SampleJSON": string(sampleJSON),
 	}
 
-	h.render(w, "block_form", data)
+	h.render(w, r, "block_form", data)
 }
 
 func (h *Handlers) BlockUpdate(w http.ResponseWriter, r *http.Request) {

@@ -342,15 +342,21 @@
         });
     }
 
-    // <time class="local-time" datetime="..."> shown in the browser's time zone
+    // The server renders times in the zone from the tz cookie. Without the cookie
+    // (first page after an update) it sends UTC in <time class="local-time">,
+    // converted here to the same format.
     function initLocalTimes() {
-        var lang;
-        try { lang = localStorage.getItem('lang'); } catch (e) {}
+        function pad(n) { return (n < 10 ? '0' : '') + n; }
         document.querySelectorAll('time.local-time').forEach(function(el) {
             var d = new Date(el.getAttribute('datetime'));
             if (isNaN(d.getTime())) return;
-            el.textContent = d.toLocaleString(lang || undefined,
-                {dateStyle: 'medium', timeStyle: 'short'});
+            el.textContent = el.getAttribute('data-format')
+                .replace('2006', d.getFullYear())
+                .replace('01', pad(d.getMonth() + 1))
+                .replace('02', pad(d.getDate()))
+                .replace('15', pad(d.getHours()))
+                .replace('04', pad(d.getMinutes()))
+                .replace('05', pad(d.getSeconds()));
         });
     }
 
