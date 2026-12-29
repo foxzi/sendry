@@ -371,20 +371,6 @@ func TestCampaignLaunchRedirect(t *testing.T) {
 	}
 }
 
-// assertInOrder fails unless every part is in body, each after the previous one
-func assertInOrder(t *testing.T, body string, parts ...string) {
-	t.Helper()
-	at := 0
-	for _, p := range parts {
-		i := strings.Index(body[at:], p)
-		if i < 0 {
-			t.Errorf("%q missing or out of order", p)
-			return
-		}
-		at += i + len(p)
-	}
-}
-
 // Switching the tracking row changes the pixel the launches not started yet
 // will carry: their statistics snapshot follows the campaign.
 func TestCampaignSection_TrackUpdatesScheduledJobs(t *testing.T) {

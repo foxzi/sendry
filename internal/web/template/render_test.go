@@ -35,12 +35,22 @@ func TestPreprocess(t *testing.T) {
 }
 
 func TestRenderHTML_Flat(t *testing.T) {
-	out, err := RenderHTML("t", "<p>Привет, {{Name}}!</p>", map[string]any{"Name": "Иван"})
-	if err != nil {
-		t.Fatalf("err: %v", err)
-	}
-	if out != "<p>Привет, Иван!</p>" {
-		t.Errorf("got %q", out)
+	vars := map[string]any{"Name": "Иван", "first_name": "John", "company": "Acme Corp"}
+	for _, tc := range []struct{ name, in, want string }{
+		{"one variable", "<p>Привет, {{Name}}!</p>", "<p>Привет, Иван!</p>"},
+		{"several variables", "Hello, {{first_name}}! Welcome to {{company}}.", "Hello, John! Welcome to Acme Corp."},
+		{"no variables", "Hello, World!", "Hello, World!"},
+		{"empty template", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := RenderHTML("t", tc.in, vars)
+			if err != nil {
+				t.Fatalf("err: %v", err)
+			}
+			if out != tc.want {
+				t.Errorf("got %q, want %q", out, tc.want)
+			}
+		})
 	}
 }
 

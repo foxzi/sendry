@@ -163,3 +163,16 @@ func TestSendRepository_Kind(t *testing.T) {
 		t.Errorf("GetStats() = %+v, %v; want total 2", st, err)
 	}
 }
+
+func TestSenderDomain(t *testing.T) {
+	for in, want := range map[string]string{
+		"shop@Example.com":        "example.com",
+		"Shop <shop@example.com>": "example.com",
+		`"Shop, Inc" <a@mail.ru>`: "mail.ru",
+		"broken":                  "",
+	} {
+		if got := SenderDomain(in); got != want {
+			t.Errorf("SenderDomain(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

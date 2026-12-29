@@ -256,18 +256,12 @@ func TestRetryRefreezesOnlyWhenNothingWasDelivered(t *testing.T) {
 		}
 		editCampaign(t, d) // the fix
 
-		if n, err := w.jobs.RetryFailedItems("j1"); err != nil || n != 2 {
+		if n, err := w.jobs.RetryJob("j1", false); err != nil || n != 2 {
 			t.Fatalf("retry: %d %v", n, err)
 		}
-		if s, _ := w.jobs.GetCampaignSettings("j1"); s != nil {
-			t.Errorf("the settings of a job that delivered nothing were kept: %+v", s)
-		}
 		fail.Store(false)
-		if _, err := w.jobs.RestartJob("j1"); err != nil {
-			t.Fatal(err)
-		}
 		if s, _ := w.jobs.GetCampaignSettings("j1"); s == nil || s.FromEmail != "new@example.com" {
-			t.Errorf("a restart must freeze the fixed settings: %+v", s)
+			t.Errorf("the retry must freeze the fixed settings: %+v", s)
 		}
 		w.processJob(runningJob(t, w))
 		got := mails()
@@ -284,13 +278,10 @@ func TestRetryRefreezesOnlyWhenNothingWasDelivered(t *testing.T) {
 		finish(t, w, "completed")
 		editCampaign(t, d)
 
-		if n, err := w.jobs.RetryFailedItems("j1"); err != nil || n != 2 {
+		if n, err := w.jobs.RetryJob("j1", false); err != nil || n != 2 {
 			t.Fatalf("retry: %d %v", n, err)
 		}
 		fail.Store(false)
-		if _, err := w.jobs.RestartJob("j1"); err != nil {
-			t.Fatal(err)
-		}
 		w.processJob(runningJob(t, w))
 		got := mails()
 		if len(got) != 4 {

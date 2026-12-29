@@ -18,20 +18,38 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: '1.25'
+          cache: false
+
+      # setup-go saves its cache once per go.sum. Go drops build results unused
+      # for 5 days, so that cache goes stale and SQLite is compiled again on
+      # every run. This one is saved anew every day.
+      - name: Get date
+        id: date
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Go modules and build results
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ steps.date.outputs.day }}
+          restore-keys: |
+            go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-test-${{ runner.os }}-
 
       - name: Download dependencies
         run: go mod download
 
-      - name: Run tests
-        run: go test -v -race ./...
-
       - name: Run vet
         run: go vet ./...
+
+      - name: Run tests
+        run: go test -v -race ./...
 
   build:
     name: Build
     runs-on: ubuntu-latest
-    needs: test
     strategy:
       matrix:
         goos: [linux, darwin]

@@ -334,7 +334,8 @@ func TestJobRepository_RetryDropsUnusedFrozenTemplate(t *testing.T) {
 			if err := repo.FreezeVariantTemplate(snap, &models.JobVariantTemplate{TemplateID: "t1", HTML: "{{broken"}); err != nil {
 				t.Fatal(err)
 			}
-			if n, err := repo.RetryFailedItems(jobID); err != nil || n == 0 {
+			mustExec(t, db, `UPDATE send_jobs SET status = 'completed' WHERE id = ?`, jobID)
+			if n, err := repo.RetryJob(jobID, false); err != nil || n == 0 {
 				t.Fatalf("retry: %d %v", n, err)
 			}
 			frozen, err := repo.GetVariantTemplates(jobID)
