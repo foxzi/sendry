@@ -29,10 +29,14 @@ func segmentWhere(seg *models.Segment, now time.Time) (string, []any, error) {
 	if seg == nil || len(seg.Conditions) == 0 {
 		return "", nil, nil
 	}
+	loc, err := seg.Location()
+	if err != nil {
+		return "", nil, err
+	}
 	parts := make([]string, 0, len(seg.Conditions))
 	var args []any
 	for _, c := range seg.Conditions {
-		q, a, err := segmentCondition(c, now)
+		q, a, err := segmentCondition(c, now, loc)
 		if err != nil {
 			return "", nil, err
 		}
@@ -46,10 +50,10 @@ func segmentWhere(seg *models.Segment, now time.Time) (string, []any, error) {
 	return " AND (" + strings.Join(parts, glue) + ")", args, nil
 }
 
-func segmentCondition(c models.SegmentCondition, now time.Time) (string, []any, error) {
+func segmentCondition(c models.SegmentCondition, now time.Time, loc *time.Location) (string, []any, error) {
 	switch c.Field {
 	case models.SegmentFieldAdded:
-		cmp, at, err := segmentTimeBound(c, now)
+		cmp, at, err := segmentTimeBound(c, now, loc)
 		if err != nil {
 			return "", nil, err
 		}
@@ -63,7 +67,7 @@ func segmentCondition(c models.SegmentCondition, now time.Time) (string, []any, 
 		if c.Op == models.SegmentOpNever {
 			return "NOT " + exists + ")", nil, nil
 		}
-		cmp, at, err := segmentTimeBound(c, now)
+		cmp, at, err := segmentTimeBound(c, now, loc)
 		if err != nil {
 			return "", nil, err
 		}
@@ -122,7 +126,7 @@ func segmentCondition(c models.SegmentCondition, now time.Time) (string, []any, 
 
 // segmentTimeBound returns the comparison and the UTC moment of a date
 // condition: "last N days" and "after" are ">= moment", "before" is "< moment".
-func segmentTimeBound(c models.SegmentCondition, now time.Time) (string, string, error) {
+func segmentTimeBound(c models.SegmentCondition, now time.Time, loc *time.Location) (string, string, error) {
 	switch c.Op {
 	case models.SegmentOpLastDays, models.SegmentOpNotLastDays:
 		days, err := c.Days()
@@ -131,7 +135,7 @@ func segmentTimeBound(c models.SegmentCondition, now time.Time) (string, string,
 		}
 		return ">=", now.UTC().AddDate(0, 0, -days).Format(segmentTimeLayout), nil
 	case models.SegmentOpAfter, models.SegmentOpBefore:
-		day, err := c.Date()
+		day, err := c.Date(loc)
 		if err != nil {
 			return "", "", err
 		}
@@ -139,7 +143,7 @@ func segmentTimeBound(c models.SegmentCondition, now time.Time) (string, string,
 		if c.Op == models.SegmentOpBefore {
 			cmp = "<"
 		}
-		return cmp, day.Format(segmentTimeLayout), nil
+		return cmp, day.UTC().Format(segmentTimeLayout), nil
 	}
 	return "", "", fmt.Errorf("unknown segment operator %s", c.Op)
 }

@@ -22,7 +22,8 @@
     </a>
 </div>
 
-<div class="grid-2">
+<div class="{{if .User.IsAdmin}}grid-2{{end}}">
+    {{if .User.IsAdmin}}
     <div class="card">
         <div class="card-header">
             <h2 data-i18n="cmp.servers_status">Servers status</h2>
@@ -63,6 +64,7 @@
             {{end}}
         </div>
     </div>
+    {{end}}
 
     <div class="card">
         <div class="card-header">
@@ -94,7 +96,7 @@
                                 <span class="progress-count">{{.Stats.Sent}} / {{.Stats.Total}}</span>
                             </div>
                         </td>
-                        <td>{{.Job.CreatedAt.Format "2006-01-02 15:04"}}</td>
+                        <td>{{fmtTime .Job.CreatedAt "2006-01-02 15:04"}}</td>
                     </tr>
                     {{end}}
                 </tbody>

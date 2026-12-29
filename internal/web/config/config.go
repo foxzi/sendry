@@ -68,7 +68,13 @@ type TLSConfig struct {
 
 type DatabaseConfig struct {
 	Path string `yaml:"path"`
+	// SendsMaxAgeDays is how long the send history (API and test emails) is
+	// kept. Unset = DefaultSendsMaxAgeDays; 0 = forever.
+	SendsMaxAgeDays *int `yaml:"sends_max_age_days"`
 }
+
+// DefaultSendsMaxAgeDays is database.sends_max_age_days when it is not set
+const DefaultSendsMaxAgeDays = 365
 
 type AuthConfig struct {
 	LocalEnabled  bool          `yaml:"local_enabled"`
@@ -160,6 +166,10 @@ func setDefaults(cfg *Config) {
 	if cfg.Database.Path == "" {
 		cfg.Database.Path = "/var/lib/sendry-web/app.db"
 	}
+	if cfg.Database.SendsMaxAgeDays == nil {
+		days := DefaultSendsMaxAgeDays
+		cfg.Database.SendsMaxAgeDays = &days
+	}
 	if cfg.Server.UploadPath == "" {
 		cfg.Server.UploadPath = "/var/lib/sendry-web/uploads"
 	}
@@ -214,6 +224,9 @@ func validate(cfg *Config) error {
 				return fmt.Errorf("server.trusted_proxies: invalid IP or CIDR %q", p)
 			}
 		}
+	}
+	if d := cfg.Database.SendsMaxAgeDays; d != nil && *d < 0 {
+		return fmt.Errorf("database.sends_max_age_days must not be negative")
 	}
 	switch cfg.Sendry.MultiSend.Strategy {
 	case StrategyRoundRobin, StrategyWeighted, StrategyFirstHealthy, StrategyWeightedRoundRobin, StrategyDomainAffinity:

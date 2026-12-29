@@ -71,7 +71,7 @@
                     <td><span class="badge badge-{{.SourceType}}" data-i18n="cmp.source_{{.SourceType}}">{{.SourceType}}</span></td>
                     <td>{{.TotalCount}}</td>
                     <td>{{.ActiveCount}}</td>
-                    <td>{{.UpdatedAt.Format "2006-01-02 15:04"}}</td>
+                    <td>{{fmtTime .UpdatedAt "2006-01-02 15:04"}}</td>
                     <td class="actions">
                         <div class="icon-actions">
                         <a href="/recipients/{{.ID}}/import" class="btn-icon-sm" title="Import" data-i18n-title="cmp.import" aria-label="Import" data-i18n-aria="cmp.import">

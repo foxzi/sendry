@@ -36,7 +36,7 @@ func setupWith(t *testing.T, configure func(*Server)) (*sql.DB, *httptest.Server
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	if _, err := d.DB.Exec(`INSERT INTO users (id, email, name, role, password_hash) VALUES ('u1', 'u1@example.com', '', 'user', 'x')`); err != nil {
+	if _, err := d.DB.Exec(`INSERT INTO users (id, email, name, role, password_hash) VALUES ('u1', 'u1@example.com', '', 'admin', 'x')`); err != nil {
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))

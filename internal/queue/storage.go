@@ -419,7 +419,7 @@ func (s *BoltStorage) MoveToDLQ(ctx context.Context, msg *Message) error {
 	})
 }
 
-// ListDLQ returns messages in the dead letter queue
+// ListDLQ returns messages in the dead letter queue, the last failed first
 func (s *BoltStorage) ListDLQ(ctx context.Context, limit, offset int) ([]*Message, error) {
 	var messages []*Message
 
@@ -431,7 +431,7 @@ func (s *BoltStorage) ListDLQ(ctx context.Context, limit, offset int) ([]*Messag
 		count := 0
 		skipped := 0
 
-		for k, v := c.First(); k != nil; k, v = c.Next() {
+		for k, v := c.Last(); k != nil; k, v = c.Prev() {
 			// Apply offset
 			if skipped < offset {
 				skipped++

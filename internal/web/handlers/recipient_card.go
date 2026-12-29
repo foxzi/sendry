@@ -406,7 +406,7 @@ func (h *Handlers) renderRecipientCard(w http.ResponseWriter, r *http.Request, s
 	if status != http.StatusOK {
 		w.WriteHeader(status)
 	}
-	h.render(w, "recipient_view", data)
+	h.render(w, r, "recipient_view", data)
 }
 
 // RecipientUpdate saves the fields edited on the card: the name and, when

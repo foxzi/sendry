@@ -94,7 +94,7 @@ func (h *Handlers) DomainsList(w http.ResponseWriter, r *http.Request) {
 	data["Domains"] = list
 	data["Panel"] = panel
 
-	h.render(w, "domains_list", data)
+	h.render(w, r, "domains_list", data)
 }
 
 // DomainsNew shows new domain form
@@ -113,7 +113,7 @@ func (h *Handlers) DomainsNew(w http.ResponseWriter, r *http.Request) {
 		"Modes":      []string{"production", "sandbox", "redirect", "bcc"},
 	}
 
-	h.render(w, "domain_new", data)
+	h.render(w, r, "domain_new", data)
 }
 
 // DomainsCreate creates a new domain
@@ -249,7 +249,7 @@ func (h *Handlers) DomainsView(w http.ResponseWriter, r *http.Request) {
 		"Modes":      []string{"production", "sandbox", "redirect", "bcc"},
 	}
 
-	h.render(w, "domain_view", data)
+	h.render(w, r, "domain_view", data)
 }
 
 // DomainsEdit shows domain edit form
@@ -283,7 +283,7 @@ func (h *Handlers) DomainsEdit(w http.ResponseWriter, r *http.Request) {
 		"Modes":      []string{"production", "sandbox", "redirect", "bcc"},
 	}
 
-	h.render(w, "domain_edit", data)
+	h.render(w, r, "domain_edit", data)
 }
 
 // DomainsUpdate updates a domain
@@ -523,7 +523,7 @@ func (h *Handlers) CentralDomainsList(w http.ResponseWriter, r *http.Request) {
 	data["Domains"] = domains
 	data["Drift"] = drift
 
-	h.render(w, "central_domains_list", data)
+	h.render(w, r, "central_domains_list", data)
 }
 
 // CentralDomainsNew shows the new domain form
@@ -539,7 +539,7 @@ func (h *Handlers) CentralDomainsNew(w http.ResponseWriter, r *http.Request) {
 		"Domain":   &models.Domain{Mode: "production"},
 	}
 
-	h.render(w, "central_domain_new", data)
+	h.render(w, r, "central_domain_new", data)
 }
 
 // signWithKey turns DKIM signing on with a key of the panel. The servers sign
@@ -848,7 +848,7 @@ func (h *Handlers) CentralDomainsView(w http.ResponseWriter, r *http.Request) {
 		data["DNSCheckRan"] = true
 	}
 
-	h.render(w, "central_domain_view", data)
+	h.render(w, r, "central_domain_view", data)
 }
 
 // CentralDomainsPublishDNS publishes the records chosen in the preview
@@ -985,7 +985,7 @@ func (h *Handlers) CentralDomainsEdit(w http.ResponseWriter, r *http.Request) {
 		"DKIMKeys": dkimKeys,
 	}
 
-	h.render(w, "central_domain_edit", data)
+	h.render(w, r, "central_domain_edit", data)
 }
 
 // CentralDomainsUpdate updates a domain

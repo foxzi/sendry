@@ -119,11 +119,6 @@ func countActiveMCPTokens(q queryer, userID string, now time.Time) (int, error) 
 	return n, rows.Err()
 }
 
-// CountActive returns the number of active (not revoked, not expired) tokens of the user.
-func (r *MCPTokenRepository) CountActive(userID string) (int, error) {
-	return countActiveMCPTokens(r.db, userID, time.Now())
-}
-
 // CountAll returns how many tokens the user has, revoked and expired included.
 func (r *MCPTokenRepository) CountAll(userID string) (int, error) {
 	var n int

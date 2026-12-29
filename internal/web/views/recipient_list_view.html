@@ -25,7 +25,7 @@
     </form>
 </div>
 {{else if .List.ReviewedAt}}
-<p class="text-muted" id="list-reviewed"><span data-i18n="cmp.list_reviewed_by">Reviewed by</span> {{.List.ReviewedBy}}, {{.List.ReviewedAt.Format "2006-01-02 15:04"}} UTC</p>
+<p class="text-muted" id="list-reviewed"><span data-i18n="cmp.list_reviewed_by">Reviewed by</span> {{.List.ReviewedBy}}, {{fmtTime .List.ReviewedAt "2006-01-02 15:04"}} UTC</p>
 {{end}}
 
 <div class="stats-grid" style="margin-bottom: 1.5rem">
@@ -110,7 +110,7 @@
                     <td>
                         {{template "recipient_status" .Status}}
                     </td>
-                    <td>{{.CreatedAt.Format "2006-01-02"}}</td>
+                    <td>{{fmtTime .CreatedAt "2006-01-02"}}</td>
                     <td>
                         {{if ne .Status "unsubscribed"}}
                         <form method="post" action="/recipients/{{$.List.ID}}/recipients/{{.ID}}" style="display:inline" onsubmit="return confirm(I18n.t('cmp.confirm_delete_recipient'))">

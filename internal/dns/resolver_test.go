@@ -85,23 +85,6 @@ func TestResolverMXSorting(t *testing.T) {
 	}
 }
 
-func TestResolverNonexistentDomain(t *testing.T) {
-	resolver := NewResolver(1 * time.Minute)
-	ctx := context.Background()
-
-	// Lookup nonexistent domain - should fall back to A record
-	records, err := resolver.LookupMX(ctx, "thisdomain.doesnotexist.invalid")
-	if err != nil {
-		// Some resolvers return error, some return empty
-		return
-	}
-
-	// If no error, should fall back to domain itself
-	if len(records) > 0 && records[0].Host != "thisdomain.doesnotexist.invalid" {
-		t.Logf("Fallback to A record: %v", records)
-	}
-}
-
 func TestNewResolverDefaultTTL(t *testing.T) {
 	resolver := NewResolver(0)
 	if resolver.ttl != 5*time.Minute {

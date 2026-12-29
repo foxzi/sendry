@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/foxzi/sendry/internal/web/stats"
@@ -51,14 +52,24 @@ var funcs = template.FuncMap{
 		}
 		return float64(a) * 100 / float64(b)
 	},
+	// slice cuts by characters: a cut by bytes breaks a Cyrillic letter in two
 	"slice": func(s string, start, end int) string {
-		if start >= len(s) {
+		r := []rune(s)
+		if start >= len(r) {
 			return ""
 		}
-		if end > len(s) {
-			end = len(s)
+		if end > len(r) {
+			end = len(r)
 		}
-		return s[start:end]
+		return string(r[start:end])
+	},
+	// truncate shortens s to max characters and marks the cut
+	"truncate": func(s string, max int) string {
+		r := []rune(s)
+		if len(r) <= max {
+			return s
+		}
+		return strings.TrimSpace(string(r[:max])) + "..."
 	},
 	"toJSON": func(v any) template.JS {
 		b, err := json.Marshal(v)
@@ -67,11 +78,6 @@ var funcs = template.FuncMap{
 		}
 		s := strings.ReplaceAll(string(b), "</", `<\/`)
 		return template.JS(s)
-	},
-	// softBreaks escapes s and allows line breaks after commas, so compact
-	// JSON wraps between fields instead of in the middle of a key.
-	"softBreaks": func(s string) template.HTML {
-		return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(s), ",", ",<wbr>"))
 	},
 	// emailBreak escapes an address and lets it wrap before the "@",
 	// so a narrow column shows "name" / "@domain" instead of a cut domain.
@@ -89,14 +95,8 @@ var funcs = template.FuncMap{
 	},
 	"errorType":   stats.ClassifyError,
 	"currentYear": func() int { return time.Now().Year() },
-	// shortTime renders a timestamp to the minute; zero times render empty
-	"shortTime": func(v any) string {
-		t, ok := v.(time.Time)
-		if !ok || t.IsZero() {
-			return ""
-		}
-		return t.Format("2006-01-02 15:04")
-	},
+	// fmtTime is replaced for each time zone, see Engine.inZone
+	"fmtTime": formatTime(nil),
 	// joinList joins a list of addresses with commas; other values print as is
 	"joinList": func(v any) string {
 		if l, ok := v.([]string); ok {
@@ -106,15 +106,73 @@ var funcs = template.FuncMap{
 	},
 }
 
+// formatTime returns the template function that prints a timestamp in loc with
+// a Go layout; zero times print empty. When the viewer's zone is not known (nil)
+// it prints UTC, marked as such, in a <time> that app.js converts.
+func formatTime(loc *time.Location) func(v any, layout string) any {
+	return func(v any, layout string) any {
+		var t time.Time
+		switch x := v.(type) {
+		case time.Time:
+			t = x
+		case *time.Time:
+			if x != nil {
+				t = *x
+			}
+		}
+		if t.IsZero() {
+			return ""
+		}
+		if loc != nil {
+			return t.In(loc).Format(layout)
+		}
+		t = t.UTC()
+		text := t.Format(layout)
+		if strings.Contains(layout, "15:04") {
+			text += " UTC"
+		}
+		return template.HTML(fmt.Sprintf(`<time class="local-time" datetime="%s" data-format="%s">%s</time>`,
+			t.Format(time.RFC3339), template.HTMLEscapeString(layout), text))
+	}
+}
+
+// Engine keeps the parsed pages and never executes them: a page is cloned for
+// each time zone it is shown in, because template functions are set per template.
 type Engine struct {
 	templates  map[string]*template.Template
 	standalone map[string]*template.Template
+
+	mu    sync.Mutex
+	zoned map[zonedPage]*template.Template
+}
+
+type zonedPage struct{ page, zone string }
+
+// inZone returns the page with its times in loc (nil = not known)
+func (e *Engine) inZone(name string, page *template.Template, loc *time.Location) (*template.Template, error) {
+	key := zonedPage{page: name}
+	if loc != nil {
+		key.zone = loc.String()
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if tmpl, ok := e.zoned[key]; ok {
+		return tmpl, nil
+	}
+	tmpl, err := page.Clone()
+	if err != nil {
+		return nil, err
+	}
+	tmpl.Funcs(template.FuncMap{"fmtTime": formatTime(loc)})
+	e.zoned[key] = tmpl
+	return tmpl, nil
 }
 
 func New() (*Engine, error) {
 	e := &Engine{
 		templates:  make(map[string]*template.Template),
 		standalone: make(map[string]*template.Template),
+		zoned:      make(map[zonedPage]*template.Template),
 	}
 
 	// Parse layout with functions
@@ -170,19 +228,17 @@ func New() (*Engine, error) {
 	return e, nil
 }
 
-func (e *Engine) Render(w io.Writer, name string, data any) error {
-	// Check standalone first
-	if tmpl, ok := e.standalone[name]; ok {
-		return tmpl.Execute(w, data)
+// RenderIn renders a page with its times in loc (nil: the viewer's time zone
+// is not known)
+func (e *Engine) RenderIn(w io.Writer, name string, data any, loc *time.Location) error {
+	page, ok := e.standalone[name]
+	if !ok {
+		page, ok = e.templates[name]
 	}
-
-	// Then check layout templates
-	if tmpl, ok := e.templates[name]; ok {
-		return tmpl.Execute(w, data)
+	if !ok {
+		return fmt.Errorf("unknown page %q", name)
 	}
-
-	// Try to parse on the fly
-	tmpl, err := template.New(name+".html").Funcs(funcs).ParseFS(templatesFS, name+".html")
+	tmpl, err := e.inZone(name, page, loc)
 	if err != nil {
 		return err
 	}

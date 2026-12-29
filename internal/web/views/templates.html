@@ -51,7 +51,7 @@
                         {{end}}
                     </td>
                     <td>v{{.CurrentVersion}}</td>
-                    <td class="nowrap">{{.UpdatedAt.Format "2006-01-02 15:04"}}</td>
+                    <td class="nowrap">{{fmtTime .UpdatedAt "2006-01-02 15:04"}}</td>
                     <td class="actions">
                         <div class="icon-actions">
                         <a href="/templates/{{.ID}}/builder" class="btn-icon-sm" title="Edit" data-i18n-title="edit" aria-label="Edit" data-i18n-aria="edit">

@@ -50,7 +50,7 @@
                         </div>
                     </td>
                     <td>{{.Stats.Sent}} / {{.Stats.Total}}</td>
-                    <td>{{.Job.CreatedAt.Format "2006-01-02 15:04"}}</td>
+                    <td>{{fmtTime .Job.CreatedAt "2006-01-02 15:04"}}</td>
                     <td class="actions">
                         <a href="/jobs/{{.Job.ID}}" class="btn btn-sm" data-i18n="view">View</a>
                     </td>

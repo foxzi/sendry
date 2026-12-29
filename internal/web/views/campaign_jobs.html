@@ -7,6 +7,8 @@
     </div>
 </div>
 
+{{with .Tracking}}{{template "tracking_cards" .}}{{end}}
+
 <div class="card">
     <div class="card-body">
         {{if .Jobs}}
@@ -33,7 +35,7 @@
                         </div>
                     </td>
                     <td>{{.Stats.Sent}} / {{.Stats.Total}}</td>
-                    <td>{{.Job.CreatedAt.Format "2006-01-02 15:04"}}</td>
+                    <td>{{fmtTime .Job.CreatedAt "2006-01-02 15:04"}}</td>
                     <td>
                         <a href="/jobs/{{.Job.ID}}" class="btn btn-sm" data-i18n="view">View</a>
                     </td>

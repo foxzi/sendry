@@ -29,7 +29,7 @@
                     <th class="sortable" data-col="2" data-i18n="to">To</th>
                     <th class="sortable" data-col="3" data-i18n="subject">Subject</th>
                     <th class="sortable" data-col="4" data-i18n="status">Status</th>
-                    <th class="sortable" data-col="5" data-i18n="common.created">Created</th>
+                    <th class="sortable sort-desc" data-col="5" data-i18n="common.created">Created</th>
                     <th data-i18n="actions">Actions</th>
                 </tr>
             </thead>
@@ -41,7 +41,7 @@
                     <td>{{joinList .To}}</td>
                     <td>{{.Subject}}</td>
                     <td><span class="badge badge-{{.Status}}" data-i18n="status.{{.Status}}">{{.Status}}</span></td>
-                    <td class="nowrap" title="{{.CreatedAt}}">{{shortTime .CreatedAt}}</td>
+                    <td class="nowrap" title="{{fmtTime .CreatedAt "2006-01-02 15:04:05"}}">{{fmtTime .CreatedAt "2006-01-02 15:04"}}</td>
                     <td class="actions">
                         <div class="icon-actions">
                             <a href="/servers/{{$.ServerName}}/queue/{{.ID}}" class="btn-icon-sm" title="View" data-i18n-title="view" aria-label="View" data-i18n-aria="view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></a>

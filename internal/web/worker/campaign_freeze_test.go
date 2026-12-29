@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/foxzi/sendry/internal/web/config"
-	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/sendry"
 )
 
@@ -158,9 +157,7 @@ func TestCampaignFreezeIsWriteOnce(t *testing.T) {
 	exec(t, d, `UPDATE send_jobs SET status = 'running'`)
 	w.processJob(runningJob(t, w))
 
-	live, _ := w.campaigns.GetByID("c1")
-	variants, _ := w.campaigns.GetVariants("c1")
-	kept, err := w.jobs.FreezeCampaignSettings("j1", modelsSettings(live, variants))
+	kept, err := w.jobs.FreezeJobSettings("j1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,18 +253,12 @@ func TestRetryRefreezesOnlyWhenNothingWasDelivered(t *testing.T) {
 		}
 		editCampaign(t, d) // the fix
 
-		if n, err := w.jobs.RetryFailedItems("j1"); err != nil || n != 2 {
+		if n, err := w.jobs.RetryJob("j1", false); err != nil || n != 2 {
 			t.Fatalf("retry: %d %v", n, err)
 		}
-		if s, _ := w.jobs.GetCampaignSettings("j1"); s != nil {
-			t.Errorf("the settings of a job that delivered nothing were kept: %+v", s)
-		}
 		fail.Store(false)
-		if _, err := w.jobs.RestartJob("j1"); err != nil {
-			t.Fatal(err)
-		}
 		if s, _ := w.jobs.GetCampaignSettings("j1"); s == nil || s.FromEmail != "new@example.com" {
-			t.Errorf("a restart must freeze the fixed settings: %+v", s)
+			t.Errorf("the retry must freeze the fixed settings: %+v", s)
 		}
 		w.processJob(runningJob(t, w))
 		got := mails()
@@ -284,13 +275,10 @@ func TestRetryRefreezesOnlyWhenNothingWasDelivered(t *testing.T) {
 		finish(t, w, "completed")
 		editCampaign(t, d)
 
-		if n, err := w.jobs.RetryFailedItems("j1"); err != nil || n != 2 {
+		if n, err := w.jobs.RetryJob("j1", false); err != nil || n != 2 {
 			t.Fatalf("retry: %d %v", n, err)
 		}
 		fail.Store(false)
-		if _, err := w.jobs.RestartJob("j1"); err != nil {
-			t.Fatal(err)
-		}
 		w.processJob(runningJob(t, w))
 		got := mails()
 		if len(got) != 4 {
@@ -300,8 +288,4 @@ func TestRetryRefreezesOnlyWhenNothingWasDelivered(t *testing.T) {
 			checkFrozen(t, i, m)
 		}
 	})
-}
-
-func modelsSettings(c *models.Campaign, v []models.CampaignVariant) *models.JobCampaignSettings {
-	return models.NewJobCampaignSettings(c, v)
 }

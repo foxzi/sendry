@@ -41,6 +41,7 @@ server:
 
 database:
   path: "/var/lib/sendry-web/app.db"
+  sends_max_age_days: 365   # send history, days; 0 = keep forever
 
 logging:
   level: info    # debug, info, warn, error
@@ -232,6 +233,9 @@ not be reached. The worker updates `queued` sends by polling the MTA, like job i
 meant "accepted by the MTA"; old records are not re-checked. The API response still returns
 `"status": "sent"` meaning "accepted". Delivery Errors block and the error type filter work as on the job page.
 
+Sends older than `database.sends_max_age_days` (365 by default, 0 = never) are deleted once a day together with their
+opens and clicks. Links in those emails keep working. Campaign mail is not affected.
+
 ### Monitoring
 
 - Dashboard with server status overview
@@ -413,6 +417,7 @@ See the full [DNS Sync guide](dns-sync.md) for flags, output format, and authent
 - CSRF protection for state parameter in OIDC flow
 - Secure cookie settings (HttpOnly, Secure, SameSite)
 - Group-based access control with OIDC
+- Two roles: `admin` and `user`. The Infrastructure section (servers, queue, domains, DKIM, monitoring), the Administration section and the matching MCP token permissions are for admins only
 - API key encryption in database (planned)
 
 ## Troubleshooting

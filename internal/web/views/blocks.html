@@ -84,7 +84,7 @@
                         <span class="text-muted">-</span>
                         {{end}}
                     </td>
-                    <td>{{.UpdatedAt.Format "2006-01-02 15:04"}}</td>
+                    <td>{{fmtTime .UpdatedAt "2006-01-02 15:04"}}</td>
                     <td class="actions">
                         <div class="icon-actions">
                         <a href="/blocks/{{.ID}}/edit" class="btn-icon-sm" title="Edit" data-i18n-title="edit" aria-label="Edit" data-i18n-aria="edit">

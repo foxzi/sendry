@@ -215,7 +215,6 @@ func TestCreateUpdateDeployDomain(t *testing.T) {
 
 // memZone is a DNS provider with one zone in memory.
 type memZone struct {
-	mu      sync.Mutex
 	name    string
 	zone    string
 	records map[string]dnsprovider.Record // by ID

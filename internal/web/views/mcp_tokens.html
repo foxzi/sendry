@@ -58,11 +58,11 @@
                         </span>
                     </td>
                     <td class="date-cell" data-label="Expires" data-i18n-label="mcp.expires">
-                        {{if $t.ExpiresAt}}{{$t.ExpiresAt.Format "2006-01-02"}}{{else}}<span data-i18n="mcp.never_short">never</span>{{end}}
-                        <div class="cell-sub"><span data-i18n="admin.created_on">created</span> {{$t.CreatedAt.Format "2006-01-02"}}</div>
+                        {{if $t.ExpiresAt}}{{fmtTime $t.ExpiresAt "2006-01-02"}}{{else}}<span data-i18n="mcp.never_short">never</span>{{end}}
+                        <div class="cell-sub"><span data-i18n="admin.created_on">created</span> {{fmtTime $t.CreatedAt "2006-01-02"}}</div>
                     </td>
                     <td class="used-cell" data-label="Last used" data-i18n-label="admin.last_used">
-                        {{if $t.LastUsedAt}}{{$t.LastUsedAt.Format "2006-01-02 15:04"}}{{else}}<span class="text-secondary" data-i18n="admin.never_used">never</span>{{end}}
+                        {{if $t.LastUsedAt}}{{fmtTime $t.LastUsedAt "2006-01-02 15:04"}}{{else}}<span class="text-secondary" data-i18n="admin.never_used">never</span>{{end}}
                     </td>
                     <td class="actions">
                         {{if eq .Status "active"}}

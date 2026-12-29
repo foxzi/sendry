@@ -150,6 +150,11 @@ func (s *Server) setupRoutes() http.Handler {
 
 	// Protected routes
 	protected := http.NewServeMux()
+	adminOnly := middleware.AdminOnly(h.Forbidden)
+	// infra registers a page of the Infrastructure section: admins only.
+	infra := func(pattern string, f http.HandlerFunc) {
+		protected.Handle(pattern, adminOnly(f))
+	}
 
 	// Dashboard
 	protected.HandleFunc("GET /{$}", h.Dashboard)
@@ -255,58 +260,58 @@ func (s *Server) setupRoutes() http.Handler {
 	protected.HandleFunc("POST /jobs/{id}/ab-winner", h.JobABWinner)
 
 	// Central DKIM Management
-	protected.HandleFunc("GET /dkim", h.CentralDKIMList)
-	protected.HandleFunc("GET /dkim/new", h.CentralDKIMNew)
-	protected.HandleFunc("POST /dkim", h.CentralDKIMCreate)
-	protected.HandleFunc("GET /dkim/{id}", h.CentralDKIMView)
-	protected.HandleFunc("DELETE /dkim/{id}", h.CentralDKIMDelete)
+	infra("GET /dkim", h.CentralDKIMList)
+	infra("GET /dkim/new", h.CentralDKIMNew)
+	infra("POST /dkim", h.CentralDKIMCreate)
+	infra("GET /dkim/{id}", h.CentralDKIMView)
+	infra("DELETE /dkim/{id}", h.CentralDKIMDelete)
 
 	// Central Domain Management
-	protected.HandleFunc("GET /domains", h.CentralDomainsList)
-	protected.HandleFunc("GET /domains/new", h.CentralDomainsNew)
-	protected.HandleFunc("POST /domains", h.CentralDomainsCreate)
-	protected.HandleFunc("GET /domains/{id}", h.CentralDomainsView)
-	protected.HandleFunc("GET /domains/{id}/edit", h.CentralDomainsEdit)
-	protected.HandleFunc("PUT /domains/{id}", h.CentralDomainsUpdate)
-	protected.HandleFunc("DELETE /domains/{id}", h.CentralDomainsDelete)
-	protected.HandleFunc("POST /domains/{id}/deploy", h.CentralDomainsDeploy)
-	protected.HandleFunc("POST /domains/{id}/sync", h.CentralDomainsSync)
-	protected.HandleFunc("POST /domains/{id}/dns-publish", h.CentralDomainsPublishDNS)
+	infra("GET /domains", h.CentralDomainsList)
+	infra("GET /domains/new", h.CentralDomainsNew)
+	infra("POST /domains", h.CentralDomainsCreate)
+	infra("GET /domains/{id}", h.CentralDomainsView)
+	infra("GET /domains/{id}/edit", h.CentralDomainsEdit)
+	infra("PUT /domains/{id}", h.CentralDomainsUpdate)
+	infra("DELETE /domains/{id}", h.CentralDomainsDelete)
+	infra("POST /domains/{id}/deploy", h.CentralDomainsDeploy)
+	infra("POST /domains/{id}/sync", h.CentralDomainsSync)
+	infra("POST /domains/{id}/dns-publish", h.CentralDomainsPublishDNS)
 
 	// Queue overview (all servers)
-	protected.HandleFunc("GET /queue", h.QueueOverview)
+	infra("GET /queue", h.QueueOverview)
 
 	// Servers
-	protected.HandleFunc("GET /servers", h.ServerList)
-	protected.HandleFunc("GET /servers/{name}", h.ServerView)
-	protected.HandleFunc("POST /servers/{name}/dnsbl", h.ServerDNSBLCheck)
-	protected.HandleFunc("GET /servers/{name}/queue", h.ServerQueue)
-	protected.HandleFunc("POST /servers/{name}/queue/purge", h.QueuePurge)
-	protected.HandleFunc("GET /servers/{name}/queue/{id}", h.QueueMessageView)
-	protected.HandleFunc("POST /servers/{name}/queue/{id}/delete", h.QueueMessageDelete)
-	protected.HandleFunc("GET /servers/{name}/dlq", h.ServerDLQ)
-	protected.HandleFunc("POST /servers/{name}/dlq/purge", h.DLQPurge)
-	protected.HandleFunc("POST /servers/{name}/dlq/{id}/retry", h.DLQMessageRetry)
-	protected.HandleFunc("POST /servers/{name}/dlq/{id}/delete", h.DLQMessageDelete)
-	protected.HandleFunc("GET /servers/{name}/sandbox", h.ServerSandbox)
-	protected.HandleFunc("POST /servers/{name}/sandbox", h.ServerSandbox)
+	infra("GET /servers", h.ServerList)
+	infra("GET /servers/{name}", h.ServerView)
+	infra("POST /servers/{name}/dnsbl", h.ServerDNSBLCheck)
+	infra("GET /servers/{name}/queue", h.ServerQueue)
+	infra("POST /servers/{name}/queue/purge", h.QueuePurge)
+	infra("GET /servers/{name}/queue/{id}", h.QueueMessageView)
+	infra("POST /servers/{name}/queue/{id}/delete", h.QueueMessageDelete)
+	infra("GET /servers/{name}/dlq", h.ServerDLQ)
+	infra("POST /servers/{name}/dlq/purge", h.DLQPurge)
+	infra("POST /servers/{name}/dlq/{id}/retry", h.DLQMessageRetry)
+	infra("POST /servers/{name}/dlq/{id}/delete", h.DLQMessageDelete)
+	infra("GET /servers/{name}/sandbox", h.ServerSandbox)
+	infra("POST /servers/{name}/sandbox", h.ServerSandbox)
 
 	// Domains (per server)
-	protected.HandleFunc("GET /servers/{server}/domains", h.DomainsList)
-	protected.HandleFunc("GET /servers/{server}/domains/new", h.DomainsNew)
-	protected.HandleFunc("POST /servers/{server}/domains", h.DomainsCreate)
-	protected.HandleFunc("GET /servers/{server}/domains/{domain}", h.DomainsView)
-	protected.HandleFunc("GET /servers/{server}/domains/{domain}/edit", h.DomainsEdit)
-	protected.HandleFunc("POST /servers/{server}/domains/{domain}", h.DomainsUpdate)
-	protected.HandleFunc("POST /servers/{server}/domains/{domain}/delete", h.DomainsDelete)
-	protected.HandleFunc("POST /servers/{server}/domains/{domain}/import", h.DomainsImport)
+	infra("GET /servers/{server}/domains", h.DomainsList)
+	infra("GET /servers/{server}/domains/new", h.DomainsNew)
+	infra("POST /servers/{server}/domains", h.DomainsCreate)
+	infra("GET /servers/{server}/domains/{domain}", h.DomainsView)
+	infra("GET /servers/{server}/domains/{domain}/edit", h.DomainsEdit)
+	infra("POST /servers/{server}/domains/{domain}", h.DomainsUpdate)
+	infra("POST /servers/{server}/domains/{domain}/delete", h.DomainsDelete)
+	infra("POST /servers/{server}/domains/{domain}/import", h.DomainsImport)
 
 	// Send History
 	protected.HandleFunc("GET /sends", h.SendsList)
 	protected.HandleFunc("GET /sends/{id}", h.SendView)
 
-	// Internal endpoints
-	protected.HandleFunc("GET /nav-stats", h.NavStats)
+	// Queue size for the badge of the Infrastructure menu item
+	infra("GET /nav-stats", h.NavStats)
 
 	// Personal MCP tokens: every role, each user sees only their own
 	protected.HandleFunc("GET /account/mcp-tokens", h.MCPTokensList)
@@ -314,12 +319,11 @@ func (s *Server) setupRoutes() http.Handler {
 	protected.HandleFunc("POST /account/mcp-tokens/{id}/revoke", h.MCPTokenRevoke)
 
 	// Monitoring
-	protected.HandleFunc("GET /monitoring", h.Monitoring)
-	protected.HandleFunc("GET /monitoring/api/stats", h.MonitoringAPIStats)
-	protected.HandleFunc("GET /monitoring/api/servers", h.MonitoringAPIServers)
+	infra("GET /monitoring", h.Monitoring)
+	infra("GET /monitoring/api/stats", h.MonitoringAPIStats)
+	infra("GET /monitoring/api/servers", h.MonitoringAPIServers)
 
 	// Settings — admin only
-	adminOnly := middleware.AdminOnly(h.Forbidden)
 	protected.HandleFunc("GET /settings", adminOnly(http.HandlerFunc(h.Settings)).ServeHTTP)
 	protected.HandleFunc("GET /settings/variables", adminOnly(http.HandlerFunc(h.GlobalVariables)).ServeHTTP)
 	protected.HandleFunc("PUT /settings/variables", adminOnly(http.HandlerFunc(h.GlobalVariablesUpdate)).ServeHTTP)
@@ -343,10 +347,10 @@ func (s *Server) setupRoutes() http.Handler {
 	protected.HandleFunc("POST /settings/test-email/preview", adminOnly(http.HandlerFunc(h.SettingsTestEmailPreview)).ServeHTTP)
 
 	// DKIM (per server)
-	protected.HandleFunc("GET /servers/{server}/dkim", h.DKIMList)
-	protected.HandleFunc("GET /servers/{server}/dkim/new", h.DKIMNew)
-	protected.HandleFunc("POST /servers/{server}/dkim", h.DKIMCreate)
-	protected.HandleFunc("GET /servers/{server}/dkim/{id}", h.DKIMView)
+	infra("GET /servers/{server}/dkim", h.DKIMList)
+	infra("GET /servers/{server}/dkim/new", h.DKIMNew)
+	infra("POST /servers/{server}/dkim", h.DKIMCreate)
+	infra("GET /servers/{server}/dkim/{id}", h.DKIMView)
 
 	// DNS/IP Checks (per server)
 
@@ -388,10 +392,11 @@ func (s *Server) Run(ctx context.Context) error {
 	// Start background worker
 	s.worker.Start()
 
-	// Purge expired sessions in the background
+	// Purge expired sessions and old send history in the background
 	cleanupCtx, cancelCleanup := context.WithCancel(ctx)
 	defer cancelCleanup()
 	go s.sessionCleanupLoop(cleanupCtx)
+	go s.sendsCleanupLoop(cleanupCtx)
 
 	errCh := make(chan error, 1)
 

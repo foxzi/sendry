@@ -47,7 +47,7 @@ func (h *Handlers) JobList(w http.ResponseWriter, r *http.Request) {
 		"Status":     status,
 	}
 
-	h.render(w, "jobs", data)
+	h.render(w, r, "jobs", data)
 }
 
 // jobsWithStats builds template rows (Job, Stats, Progress) for a list of jobs.
@@ -149,18 +149,20 @@ func (h *Handlers) JobView(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	h.render(w, "job_view", data)
+	h.render(w, r, "job_view", data)
 }
 
 // trackingCards returns the stats for the engagement cards of a job or
 // campaign page, or nil to hide them: on a load error (statsErr), or when the
-// campaign tracks neither opens nor clicks and nobody unsubscribed or was
-// skipped as unsubscribed (unsubscribe links are always on).
+// campaign tracks neither opens nor clicks and there is nothing to show: no
+// opens or clicks from the time it did, nobody unsubscribed or was skipped as
+// unsubscribed (unsubscribe links are always on).
 func trackingCards(c *models.Campaign, st models.TrackingStats, statsErr error) *models.TrackingStats {
 	if statsErr != nil {
 		return nil
 	}
-	if c != nil && !c.TrackOpens && !c.TrackClicks && st.Unsubscribed == 0 && st.SkippedUnsub == 0 {
+	if c != nil && !c.TrackOpens && !c.TrackClicks &&
+		st.UniqueOpens == 0 && st.UniqueClicks == 0 && st.Unsubscribed == 0 && st.SkippedUnsub == 0 {
 		return nil
 	}
 	return &st
@@ -222,7 +224,7 @@ func (h *Handlers) JobItems(w http.ResponseWriter, r *http.Request) {
 		"Clicked":    clicked,
 	}
 
-	h.render(w, "job_items", data)
+	h.render(w, r, "job_items", data)
 }
 
 // auditJob records a status change of a launch, in the shape of the MCP entries.

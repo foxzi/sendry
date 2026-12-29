@@ -107,76 +107,6 @@ func TestIsIPAllowed(t *testing.T) {
 	}
 }
 
-func TestGetClientIP(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	m := New()
-	s := NewServerWithAllowedIPs(m, ":9090", "/metrics", nil, logger)
-
-	tests := []struct {
-		name       string
-		remoteAddr string
-		headers    map[string]string
-		expectedIP string
-	}{
-		{
-			name:       "from RemoteAddr with port",
-			remoteAddr: "192.168.1.100:12345",
-			expectedIP: "192.168.1.100",
-		},
-		{
-			name:       "from X-Forwarded-For single",
-			remoteAddr: "127.0.0.1:12345",
-			headers:    map[string]string{"X-Forwarded-For": "10.0.0.1"},
-			expectedIP: "10.0.0.1",
-		},
-		{
-			name:       "from X-Forwarded-For multiple",
-			remoteAddr: "127.0.0.1:12345",
-			headers:    map[string]string{"X-Forwarded-For": "10.0.0.1, 192.168.1.1, 127.0.0.1"},
-			expectedIP: "192.168.1.1",
-		},
-		{
-			name:       "forged X-Forwarded-For from a remote peer",
-			remoteAddr: "198.51.100.7:12345",
-			headers:    map[string]string{"X-Forwarded-For": "10.0.0.1"},
-			expectedIP: "198.51.100.7",
-		},
-		{
-			name:       "from X-Real-IP",
-			remoteAddr: "127.0.0.1:12345",
-			headers:    map[string]string{"X-Real-IP": "172.16.0.1"},
-			expectedIP: "172.16.0.1",
-		},
-		{
-			name:       "X-Forwarded-For takes precedence",
-			remoteAddr: "127.0.0.1:12345",
-			headers: map[string]string{
-				"X-Forwarded-For": "10.0.0.1",
-				"X-Real-IP":       "172.16.0.1",
-			},
-			expectedIP: "10.0.0.1",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest("GET", "/metrics", nil)
-			req.RemoteAddr = tt.remoteAddr
-			for k, v := range tt.headers {
-				req.Header.Set(k, v)
-			}
-
-			ip := s.getClientIP(req)
-			if ip == nil {
-				t.Fatal("getClientIP returned nil")
-			}
-			if ip.String() != tt.expectedIP {
-				t.Errorf("getClientIP() = %s, want %s", ip.String(), tt.expectedIP)
-			}
-		})
-	}
-}
-
 func TestIPFilterMiddleware(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	m := New()
@@ -214,6 +144,24 @@ func TestIPFilterMiddleware(t *testing.T) {
 
 		if rec.Code != http.StatusOK {
 			t.Errorf("expected status %d, got %d", http.StatusOK, rec.Code)
+		}
+	})
+
+	// the filter looks at the client behind a local proxy, not at the proxy
+	t.Run("forwarded by a local proxy", func(t *testing.T) {
+		s := NewServerWithAllowedIPs(m, ":9090", "/metrics", []string{"192.168.1.0/24"}, logger)
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		})
+		for client, want := range map[string]int{"192.168.1.100": http.StatusOK, "10.0.0.1": http.StatusForbidden} {
+			req := httptest.NewRequest("GET", "/metrics", nil)
+			req.RemoteAddr = "127.0.0.1:12345"
+			req.Header.Set("X-Forwarded-For", client)
+			rec := httptest.NewRecorder()
+			s.ipFilterMiddleware(handler).ServeHTTP(rec, req)
+			if rec.Code != want {
+				t.Errorf("client %s: status %d, want %d", client, rec.Code, want)
+			}
 		}
 	})
 

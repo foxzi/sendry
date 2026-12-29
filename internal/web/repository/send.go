@@ -298,6 +298,47 @@ func (r *SendRepository) ErrorCounts(filter models.SendFilter) ([]models.ErrorCo
 	return counts, rows.Err()
 }
 
+// DeleteOlderThan deletes up to limit sends created before cutoff, with their
+// opens and clicks (email_events has no foreign keys), and returns their number.
+func (r *SendRepository) DeleteOlderThan(cutoff time.Time, limit int) (int, error) {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	// Dates are stored in several forms, see sendWhere
+	rows, err := tx.Query(`SELECT id FROM sends WHERE datetime(created_at) < datetime(?) LIMIT ?`, cutoff.UTC(), limit)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var ids []any
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return 0, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+
+	in := ` IN (?` + strings.Repeat(`, ?`, len(ids)-1) + `)`
+	if _, err := tx.Exec(`DELETE FROM email_events WHERE source_type = ? AND source_id`+in,
+		append([]any{models.SourceSend}, ids...)...); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`DELETE FROM sends WHERE id`+in, ids...); err != nil {
+		return 0, err
+	}
+	return len(ids), tx.Commit()
+}
+
 // GetQueuedSends returns sends accepted by the MTA but not delivered yet, starting after the given rowid.
 // It also returns the rowid of the last send, to be passed as afterRowID on the next call.
 func (r *SendRepository) GetQueuedSends(afterRowID int64, limit int) ([]models.Send, int64, error) {
@@ -381,24 +422,32 @@ func (r *SendRepository) GetTimeSeries(filter models.MonitoringFilter) ([]models
 		groupBy = "%Y-%m-%d"
 	}
 
+	// Hours and days are cut in the viewer's zone, by its current offset
+	loc := filter.Loc
+	if loc == nil {
+		loc = time.UTC
+	}
+	_, offset := time.Now().In(loc).Zone()
+	shift := fmt.Sprintf("%+d seconds", offset)
+
 	query := `
 		SELECT
-			strftime(?, created_at) as timestamp,
+			strftime(?, created_at, ?) as timestamp,
 			SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END) as sent,
 			SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed,
 			SUM(CASE WHEN status IN ('pending', 'queued') THEN 1 ELSE 0 END) as pending
 		FROM sends
 		WHERE created_at >= datetime('now', ?)`
 
-	args := []any{groupBy, interval}
+	args := []any{groupBy, shift, interval}
 
 	if filter.Domain != "" {
 		query += " AND sender_domain = ?"
 		args = append(args, filter.Domain)
 	}
 
-	query += ` GROUP BY strftime(?, created_at) ORDER BY timestamp`
-	args = append(args, groupBy)
+	query += ` GROUP BY strftime(?, created_at, ?) ORDER BY timestamp`
+	args = append(args, groupBy, shift)
 
 	rows, err := r.db.Query(query, args...)
 	if err != nil {
@@ -415,9 +464,9 @@ func (r *SendRepository) GetTimeSeries(filter models.MonitoringFilter) ([]models
 		}
 		// Parse timestamp
 		if filter.Period == "24h" {
-			p.Timestamp, _ = time.Parse("2006-01-02 15:04:05", ts)
+			p.Timestamp, _ = time.ParseInLocation("2006-01-02 15:04:05", ts, loc)
 		} else {
-			p.Timestamp, _ = time.Parse("2006-01-02", ts)
+			p.Timestamp, _ = time.ParseInLocation("2006-01-02", ts, loc)
 		}
 		points = append(points, p)
 	}

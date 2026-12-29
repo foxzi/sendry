@@ -60,7 +60,7 @@
                         <span class="text-muted" data-i18n="infra.not_deployed">Not deployed</span>
                         {{end}}
                     </td>
-                    <td>{{.CreatedAt.Format "2006-01-02"}}</td>
+                    <td>{{fmtTime .CreatedAt "2006-01-02"}}</td>
                 </tr>
                 {{end}}
             </tbody>

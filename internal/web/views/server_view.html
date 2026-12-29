@@ -28,7 +28,7 @@
                 <dd>{{.Server.Version}}</dd>
                 <dt data-i18n="infra.uptime">Uptime</dt>
                 <dd>{{with .Server.Uptime}}{{if .Key}}<span data-i18n="{{.Key}}" data-i18n-arg-d="{{.Args.d}}" data-i18n-arg-h="{{.Args.h}}" data-i18n-arg-m="{{.Args.m}}">{{.Text}}</span>
-                    <span class="text-muted">· <span data-i18n="infra.uptime_since">since</span> <time class="local-time" datetime="{{.Since.UTC.Format "2006-01-02T15:04:05Z"}}">{{.Since.UTC.Format "2006-01-02 15:04"}} UTC</time></span>{{else}}<span class="text-muted">—</span>{{end}}{{end}}</dd>
+                    <span class="text-muted">· <span data-i18n="infra.uptime_since">since</span> {{fmtTime .Since "2006-01-02 15:04"}}</span>{{else}}<span class="text-muted">—</span>{{end}}{{end}}</dd>
                 {{if .Server.Hostname}}
                 <dt data-i18n="infra.hostname">Hostname</dt>
                 <dd><code>{{.Server.Hostname}}</code></dd>
@@ -93,7 +93,7 @@
 
 {{if .DNSBLError}}
 <div class="alert alert-danger" id="dnsbl" style="margin-top: 1rem;">
-    <span data-i18n="infra.dnsbl_check_failed">DNSBL check failed</span> (<time class="local-time" datetime="{{.DNSBLCheckedAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.DNSBLCheckedAt.UTC.Format "2006-01-02 15:04"}} UTC</time>): {{.DNSBLError}}
+    <span data-i18n="infra.dnsbl_check_failed">DNSBL check failed</span> ({{fmtTime .DNSBLCheckedAt "2006-01-02 15:04"}}): {{.DNSBLError}}
 </div>
 {{end}}
 
@@ -101,7 +101,7 @@
 <div class="card" id="dnsbl" style="margin-top: 1rem;">
     <div class="card-header">
         <h3><span data-i18n="infra.dnsbl_results_for">DNSBL check of</span> {{.DNSBL.IP}}</h3>
-        <p class="text-muted" style="margin-top: 0.25rem; font-size: 0.85rem;"><span data-i18n="infra.dnsbl_checked_at">Checked</span> <time class="local-time" datetime="{{.DNSBLCheckedAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.DNSBLCheckedAt.UTC.Format "2006-01-02 15:04"}} UTC</time></p>
+        <p class="text-muted" style="margin-top: 0.25rem; font-size: 0.85rem;"><span data-i18n="infra.dnsbl_checked_at">Checked</span> {{fmtTime .DNSBLCheckedAt "2006-01-02 15:04"}}</p>
     </div>
     <div class="card-body">
         <!-- Summary -->

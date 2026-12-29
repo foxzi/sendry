@@ -28,10 +28,9 @@ func TestFreezeJobSettingsReadsCampaignVariantsAndGlobals(t *testing.T) {
 	}
 }
 
-func TestFreezeCampaignSettingsNeverReturnsNilWithoutError(t *testing.T) {
+func TestFreezeJobSettingsNeverReturnsNilWithoutError(t *testing.T) {
 	jobs := controlFixture(t)
-	// a job that does not exist: the insert fails on the foreign key, the call must say so
-	if s, err := jobs.FreezeCampaignSettings("no-such-job", &models.JobCampaignSettings{}); err == nil || s != nil {
+	if s, err := jobs.FreezeJobSettings("no-such-job"); err == nil || s != nil {
 		t.Errorf("got %+v %v", s, err)
 	}
 }
@@ -97,22 +96,24 @@ func TestLaunchStartAndRestartFreezeSettings(t *testing.T) {
 	}
 }
 
-func TestFreezeCampaignSettingsIsWriteOnce(t *testing.T) {
+func TestFreezeJobSettingsIsWriteOnce(t *testing.T) {
 	jobs := controlFixture(t)
 	if s, err := jobs.GetCampaignSettings("job-1"); err != nil || s != nil {
 		t.Fatalf("before the freeze: %v %v", s, err)
 	}
 
-	// concurrent first freezes: one wins, everybody sees the winner
+	// concurrent first freezes of a campaign being edited: one wins, everybody
+	// sees the winner
 	var wg sync.WaitGroup
 	results := make([]*models.JobCampaignSettings, 8)
 	for i := range results {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			s := &models.JobCampaignSettings{CampaignID: "c1", FromEmail: string(rune('a'+i)) + "@example.com",
-				SubjectOverrides: map[string]string{"v1": "s"}}
-			got, err := jobs.FreezeCampaignSettings("job-1", s)
+			if _, err := jobs.db.Exec(`UPDATE campaigns SET from_email = ?`, string(rune('a'+i))+"@example.com"); err != nil {
+				t.Error(err)
+			}
+			got, err := jobs.FreezeJobSettings("job-1")
 			if err != nil {
 				t.Error(err)
 			}
@@ -121,13 +122,8 @@ func TestFreezeCampaignSettingsIsWriteOnce(t *testing.T) {
 	}
 	wg.Wait()
 	for i, r := range results {
-		if r == nil || r.FromEmail != results[0].FromEmail {
+		if r == nil || results[0] == nil || r.FromEmail != results[0].FromEmail {
 			t.Errorf("freeze %d returned %+v, first %+v", i, r, results[0])
 		}
-	}
-
-	again, err := jobs.FreezeCampaignSettings("job-1", &models.JobCampaignSettings{FromEmail: "late@example.com"})
-	if err != nil || again.FromEmail != results[0].FromEmail || again.SubjectOverrides["v1"] != "s" {
-		t.Errorf("later freeze: %+v %v", again, err)
 	}
 }

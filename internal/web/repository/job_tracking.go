@@ -11,14 +11,6 @@ import (
 	"github.com/foxzi/sendry/internal/web/models"
 )
 
-// SetSkippedUnsubscribed stores how many list recipients were left out at job
-// start because they are unsubscribed in the list.
-func (r *JobRepository) SetSkippedUnsubscribed(jobID string, n int) error {
-	_, err := r.db.Exec("UPDATE send_jobs SET skipped_unsubscribed = ?, updated_at = ? WHERE id = ?",
-		n, time.Now().UTC(), jobID)
-	return err
-}
-
 // GetVariantTemplates returns the template sources frozen for a job, by
 // variant id. Variants without a snapshot (or with a snapshot from before the
 // source was stored) are absent. The rendered snapshot HTML is not read.
@@ -104,31 +96,6 @@ func (r *JobRepository) GetCampaignSettings(jobID string) (*models.JobCampaignSe
 		return nil, fmt.Errorf("parse frozen campaign settings: %w", err)
 	}
 	return s, nil
-}
-
-// FreezeCampaignSettings stores the campaign settings of a job. It is
-// write-once: when the job already has them, the stored ones are kept. The
-// settings the job ends up with are returned either way, never nil without an
-// error.
-func (r *JobRepository) FreezeCampaignSettings(jobID string, s *models.JobCampaignSettings) (*models.JobCampaignSettings, error) {
-	data, err := json.Marshal(s)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := r.db.Exec(`
-		INSERT INTO job_campaign_settings (job_id, settings, created_at) VALUES (?, ?, ?)
-		ON CONFLICT(job_id) DO NOTHING`, jobID, string(data), time.Now().UTC()); err != nil {
-		return nil, fmt.Errorf("failed to freeze campaign settings: %w", err)
-	}
-	// the row is never updated, so this is what the first freeze stored
-	kept, err := r.GetCampaignSettings(jobID)
-	if err != nil {
-		return nil, err
-	}
-	if kept == nil {
-		return nil, fmt.Errorf("campaign settings of job %s are missing right after the freeze", jobID)
-	}
-	return kept, nil
 }
 
 // FreezeJobSettings freezes the campaign settings of a job from the campaign,

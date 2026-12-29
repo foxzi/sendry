@@ -21,6 +21,7 @@ type auditValue struct {
 	Text string
 	Key  string
 	URL  string
+	Time time.Time // set when the value is a timestamp; shown instead of Text
 }
 
 // auditRow is a "label: value" line; Param is the part of the label that is
@@ -294,7 +295,7 @@ func auditText(field string, v any) auditValue {
 			return auditValue{Text: x, Key: "audit.v." + field + "." + x}
 		}
 		if t, err := time.Parse(time.RFC3339, x); err == nil {
-			return auditValue{Text: t.Local().Format("2006-01-02 15:04:05")}
+			return auditValue{Text: x, Time: t}
 		}
 		return auditValue{Text: x}
 	case json.Number:

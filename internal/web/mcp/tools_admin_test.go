@@ -25,8 +25,14 @@ func TestAdminReadDefinition(t *testing.T) {
 			t.Errorf("%s tools: %v", key, got)
 		}
 	}
-	for _, key := range []string{models.MCPPermDeleteTemplates, models.MCPPermDeleteLists, models.MCPPermDeleteCampaigns, models.MCPPermInfraWrite} {
+	for _, key := range []string{models.MCPPermDeleteTemplates, models.MCPPermDeleteLists, models.MCPPermDeleteCampaigns} {
 		if d, _ := models.MCPPermissionDefByKey(key); d.MinRole != models.RoleUser {
+			t.Errorf("%s: %+v", key, d)
+		}
+	}
+	// the Infrastructure section of the panel is for admins, so are its groups
+	for _, key := range []string{models.MCPPermInfraView, models.MCPPermInfra, models.MCPPermInfraWrite, models.MCPPermDomains, models.MCPPermDNSPublish} {
+		if d, _ := models.MCPPermissionDefByKey(key); d.MinRole != models.RoleAdmin {
 			t.Errorf("%s: %+v", key, d)
 		}
 	}
@@ -63,14 +69,21 @@ func TestAdminReadToolsFollowTheRoleOnEveryRequest(t *testing.T) {
 	}
 }
 
-func TestAdminReadNotForUserRole(t *testing.T) {
+// A stored token can hold admin groups (issued before they became admin-only,
+// or before the owner was lowered), but a user gets no tool of them.
+func TestAdminGroupsNotForUserRole(t *testing.T) {
 	d, srv := setup(t)
-	// a token can hold the key (stored), but a user gets no tool
-	cs := connect(t, srv.URL, issue(t, d, models.MCPPermAudit, models.MCPPermVariables).Token)
-	for _, n := range listToolNames(t, cs) {
-		if n == "list_audit_log" || n == "list_global_variables" {
+	addUser(t, d, "usr", "user")
+	adminGroups := []string{models.MCPPermAudit, models.MCPPermVariables, models.MCPPermInfraView, models.MCPPermInfra, models.MCPPermInfraWrite, models.MCPPermDomains, models.MCPPermDNSPublish}
+	forbidden := (&Server{}).ToolNames(adminGroups)
+	names := listToolNames(t, sessionFor(t, d, srv.URL, "usr", append(adminGroups, models.MCPPermRead)...))
+	for _, n := range names {
+		if slices.Contains(forbidden, n) {
 			t.Errorf("%s offered to a user", n)
 		}
+	}
+	if !slices.Contains(names, "list_domains") {
+		t.Error("a user needs the domain list to choose a sender")
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"sync"
 	"time"
 
@@ -102,6 +103,11 @@ func (h *Handlers) QueueOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	wg.Wait()
 
+	// Servers answer in any order
+	sortNewestFirst(queueMessages)
+	sortNewestFirst(dlqMessages)
+	sort.Slice(stats, func(i, j int) bool { return stats[i].Name < stats[j].Name })
+
 	data := map[string]any{
 		"Title":         "Queue",
 		"Active":        "queue",
@@ -113,7 +119,16 @@ func (h *Handlers) QueueOverview(w http.ResponseWriter, r *http.Request) {
 		"Servers":       stats,
 	}
 
-	h.render(w, "queue_overview", data)
+	h.render(w, r, "queue_overview", data)
+}
+
+// sortNewestFirst orders message rows by the time shown in "Created"
+func sortNewestFirst(rows []map[string]any) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, _ := rows[i]["CreatedAt"].(time.Time)
+		b, _ := rows[j]["CreatedAt"].(time.Time)
+		return a.After(b)
+	})
 }
 
 // ServerList shows all configured Sendry servers
@@ -140,7 +155,7 @@ func (h *Handlers) ServerList(w http.ResponseWriter, r *http.Request) {
 		"Servers": servers,
 	}
 
-	h.render(w, "servers", data)
+	h.render(w, r, "servers", data)
 }
 
 // ServerView shows details of a single server
@@ -204,7 +219,7 @@ func (h *Handlers) ServerView(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	h.render(w, "server_view", data)
+	h.render(w, r, "server_view", data)
 }
 
 // ServerQueue shows the queue for a server
@@ -237,6 +252,8 @@ func (h *Handlers) ServerQueue(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	sortNewestFirst(messages)
+
 	data := map[string]any{
 		"Title":      name + " - Queue",
 		"Active":     "servers",
@@ -247,7 +264,7 @@ func (h *Handlers) ServerQueue(w http.ResponseWriter, r *http.Request) {
 		"Error":      errMsg(err),
 	}
 
-	h.render(w, "server_queue", data)
+	h.render(w, r, "server_queue", data)
 }
 
 // ServerDLQ shows the dead letter queue for a server
@@ -280,6 +297,8 @@ func (h *Handlers) ServerDLQ(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	sortNewestFirst(messages)
+
 	data := map[string]any{
 		"Title":      name + " - Dead letter queue",
 		"Active":     "servers",
@@ -290,7 +309,7 @@ func (h *Handlers) ServerDLQ(w http.ResponseWriter, r *http.Request) {
 		"Error":      errMsg(err),
 	}
 
-	h.render(w, "server_dlq", data)
+	h.render(w, r, "server_dlq", data)
 }
 
 // QueueMessageView shows details of a single queue message
@@ -318,7 +337,7 @@ func (h *Handlers) QueueMessageView(w http.ResponseWriter, r *http.Request) {
 		"Message":    status,
 	}
 
-	h.render(w, "server_queue_view", data)
+	h.render(w, r, "server_queue_view", data)
 }
 
 // QueueMessageDelete deletes a message from queue
@@ -446,7 +465,7 @@ func (h *Handlers) ServerSandbox(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		if err := r.ParseForm(); err != nil {
 			data["Error"] = "Invalid form data"
-			h.render(w, "server_sandbox", data)
+			h.render(w, r, "server_sandbox", data)
 			return
 		}
 
@@ -460,7 +479,7 @@ func (h *Handlers) ServerSandbox(w http.ResponseWriter, r *http.Request) {
 		client, err := h.sendry.GetClient(selectedServer)
 		if err != nil {
 			data["Error"] = "Server not found: " + selectedServer
-			h.render(w, "server_sandbox", data)
+			h.render(w, r, "server_sandbox", data)
 			return
 		}
 
@@ -490,7 +509,7 @@ func (h *Handlers) ServerSandbox(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	h.render(w, "server_sandbox", data)
+	h.render(w, r, "server_sandbox", data)
 }
 
 func errMsg(err error) string {

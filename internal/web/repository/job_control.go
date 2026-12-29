@@ -52,12 +52,6 @@ func (r *JobRepository) ResumeJob(id string) (*JobTransition, error) {
 	return r.transition(id, "running", []string{"paused"})
 }
 
-// RestartJob sets a completed or failed job running again (a retry of its
-// failed items); errors as PauseJob.
-func (r *JobRepository) RestartJob(id string) (*JobTransition, error) {
-	return r.transition(id, "running", []string{"completed", "failed"})
-}
-
 // FinishJob is the worker's end of a job: completed or failed, only from
 // running, so a job paused or cancelled since the worker read it keeps that.
 func (r *JobRepository) FinishJob(id, status string) error {

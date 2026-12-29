@@ -17,7 +17,7 @@
                         <option value="" data-i18n="tpl.select_version">Select version...</option>
                         {{range .Versions}}
                         <option value="{{.Version}}" {{if eq .Version $.V1}}selected{{end}}>
-                            v{{.Version}} - {{.CreatedAt.Format "2006-01-02 15:04"}}
+                            v{{.Version}} - {{fmtTime .CreatedAt "2006-01-02 15:04"}}
                             {{if .ChangeNote}}({{.ChangeNote}}){{end}}
                         </option>
                         {{end}}
@@ -29,7 +29,7 @@
                         <option value="" data-i18n="tpl.select_version">Select version...</option>
                         {{range .Versions}}
                         <option value="{{.Version}}" {{if eq .Version $.V2}}selected{{end}}>
-                            v{{.Version}} - {{.CreatedAt.Format "2006-01-02 15:04"}}
+                            v{{.Version}} - {{fmtTime .CreatedAt "2006-01-02 15:04"}}
                             {{if .ChangeNote}}({{.ChangeNote}}){{end}}
                         </option>
                         {{end}}
@@ -152,7 +152,7 @@
                 <div class="diff-panel">
                     <div class="diff-panel-header">v{{.V1}}</div>
                     <div class="diff-content">
-                        <p><strong data-i18n="tpl.created_colon">Created:</strong> {{.Version1.CreatedAt.Format "2006-01-02 15:04:05"}}</p>
+                        <p><strong data-i18n="tpl.created_colon">Created:</strong> {{fmtTime .Version1.CreatedAt "2006-01-02 15:04:05"}}</p>
                         <p><strong data-i18n="tpl.by_colon">By:</strong> {{if .Version1.CreatedBy}}{{.Version1.CreatedBy}}{{else}}-{{end}}</p>
                         <p><strong data-i18n="tpl.note_colon">Note:</strong> {{if .Version1.ChangeNote}}{{.Version1.ChangeNote}}{{else}}-{{end}}</p>
                     </div>
@@ -160,7 +160,7 @@
                 <div class="diff-panel">
                     <div class="diff-panel-header">v{{.V2}}</div>
                     <div class="diff-content">
-                        <p><strong data-i18n="tpl.created_colon">Created:</strong> {{.Version2.CreatedAt.Format "2006-01-02 15:04:05"}}</p>
+                        <p><strong data-i18n="tpl.created_colon">Created:</strong> {{fmtTime .Version2.CreatedAt "2006-01-02 15:04:05"}}</p>
                         <p><strong data-i18n="tpl.by_colon">By:</strong> {{if .Version2.CreatedBy}}{{.Version2.CreatedBy}}{{else}}-{{end}}</p>
                         <p><strong data-i18n="tpl.note_colon">Note:</strong> {{if .Version2.ChangeNote}}{{.Version2.ChangeNote}}{{else}}-{{end}}</p>
                     </div>

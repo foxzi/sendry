@@ -16,10 +16,13 @@ import (
 type Segment struct {
 	Match      string             `json:"match"` // all, any
 	Conditions []SegmentCondition `json:"conditions"`
+	// TZ is the time zone the days of date conditions start in, of the person
+	// who made the segment. Empty is UTC.
+	TZ string `json:"tz,omitempty"`
 }
 
 // SegmentCondition is one condition of a segment. Key is the variable name
-// (field "var" only); Value is a number of days, a date (YYYY-MM-DD, UTC), a
+// (field "var" only); Value is a number of days, a date (YYYY-MM-DD), a
 // tag or a text, depending on the field and the operator.
 type SegmentCondition struct {
 	Field string `json:"field"`
@@ -97,6 +100,26 @@ func ParseSegment(raw string) (*Segment, error) {
 	return &s, nil
 }
 
+// SetLocation sets the time zone of the date conditions; nil is UTC
+func (s *Segment) SetLocation(loc *time.Location) {
+	if s == nil {
+		return
+	}
+	s.TZ = ""
+	if loc != nil && loc != time.UTC {
+		s.TZ = loc.String()
+	}
+}
+
+// Location is the time zone of the date conditions
+func (s *Segment) Location() (*time.Location, error) {
+	loc, err := time.LoadLocation(s.TZ)
+	if err != nil {
+		return nil, fmt.Errorf("unknown time zone %q", s.TZ)
+	}
+	return loc, nil
+}
+
 // Validate checks the segment and normalizes it (trimmed values, match "all"
 // by default).
 func (s *Segment) Validate() error {
@@ -111,6 +134,9 @@ func (s *Segment) Validate() error {
 	}
 	if len(s.Conditions) > maxSegmentConditions {
 		return fmt.Errorf("at most %d conditions", maxSegmentConditions)
+	}
+	if _, err := s.Location(); err != nil {
+		return err
 	}
 	for i := range s.Conditions {
 		if err := s.Conditions[i].validate(); err != nil {
@@ -158,7 +184,7 @@ func (c *SegmentCondition) validate() error {
 			return err
 		}
 	case SegmentOpAfter, SegmentOpBefore:
-		if _, err := c.Date(); err != nil {
+		if _, err := c.Date(time.UTC); err != nil {
 			return err
 		}
 	case SegmentOpGt, SegmentOpLt:
@@ -182,9 +208,9 @@ func (c SegmentCondition) Days() (int, error) {
 	return n, nil
 }
 
-// Date is the value of a date condition: the start of that day in UTC
-func (c SegmentCondition) Date() (time.Time, error) {
-	t, err := time.Parse(SegmentDateLayout, c.Value)
+// Date is the value of a date condition: the start of that day in loc
+func (c SegmentCondition) Date(loc *time.Location) (time.Time, error) {
+	t, err := time.ParseInLocation(SegmentDateLayout, c.Value, loc)
 	if err != nil {
 		return time.Time{}, errors.New("date must be YYYY-MM-DD")
 	}

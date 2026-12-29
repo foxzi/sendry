@@ -29,7 +29,7 @@
                     <td>{{.Domain}}</td>
                     <td>{{.Selector}}</td>
                     <td><code>{{.DNSName}}</code></td>
-                    <td>{{.CreatedAt.Format "2006-01-02"}}</td>
+                    <td>{{fmtTime .CreatedAt "2006-01-02"}}</td>
                     <td>
                         <a href="/dkim/{{.ID}}" class="btn btn-sm btn-secondary" data-i18n="view">View</a>
                     </td>

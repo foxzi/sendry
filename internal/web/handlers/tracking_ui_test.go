@@ -244,3 +244,36 @@ func TestJobViewRendersTrackingStats(t *testing.T) {
 		t.Errorf("job items: %d", rec.Code)
 	}
 }
+
+func TestCampaignJobsRendersTrackingStats(t *testing.T) {
+	h := newTrackingTestHandlers(t)
+	page := func(campaignID string) string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.CampaignJobs(rec, withID(httptest.NewRequest(http.MethodGet, "/campaigns/"+campaignID+"/jobs", nil), campaignID))
+		if rec.Code != 200 {
+			t.Fatalf("code %d: %s", rec.Code, rec.Body.String())
+		}
+		return rec.Body.String()
+	}
+
+	j := seedJob(t, h)
+	if strings.Contains(page(j.CampaignID), "eng-tiles") {
+		t.Error("cards shown before the first launch started")
+	}
+	if err := h.jobs.UpdateStatus(j.ID, "running"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(page(j.CampaignID), "eng-tiles") {
+		t.Error("no engagement cards for a started launch")
+	}
+
+	// Not tracked and nobody unsubscribed: nothing to show
+	off := seedJobTracked(t, h, false)
+	if err := h.jobs.UpdateStatus(off.ID, "running"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(page(off.CampaignID), "eng-tiles") {
+		t.Error("cards shown for an untracked campaign")
+	}
+}

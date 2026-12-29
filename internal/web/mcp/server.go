@@ -133,8 +133,11 @@ type Server struct {
 	links       *uploadLinks
 	codes       *confirmCodes
 
-	failedMu  sync.Mutex
-	failedAt  map[string]time.Time // client IP -> last audited auth failure
+	failedMu sync.Mutex
+	failedAt map[string]time.Time // client IP -> last audited auth failure
+	// schemas keeps the JSON schemas of the tools between requests: building
+	// them is the slow part of a server. It holds nothing about a token.
+	schemas   *sdk.SchemaCache
 	logger    *slog.Logger
 	version   string
 	publicURL string         // server.public_url; with the tracking base URL setting it tells whether tracking links can be built
@@ -172,6 +175,7 @@ func New(db *sql.DB, logger *slog.Logger, version string) *Server {
 		fetch:       newFetchClient(),
 		links:       &uploadLinks{m: map[string]uploadLink{}},
 		codes:       &confirmCodes{m: map[string]issuedCode{}},
+		schemas:     sdk.NewSchemaCache(),
 		logger:      logger,
 		version:     version,
 		onDeploy:    func(string) {},
@@ -350,7 +354,7 @@ func unauthorized(w http.ResponseWriter, msg string) {
 // build makes a server with the tools the token may use.
 func (s *Server) build(auth *models.MCPAuth) *sdk.Server {
 	srv := sdk.NewServer(&sdk.Implementation{Name: "sendry", Title: "Sendry", Version: s.version},
-		&sdk.ServerOptions{Instructions: instructions, Logger: s.logger})
+		&sdk.ServerOptions{Instructions: instructions, Logger: s.logger, SchemaCache: s.schemas})
 	for _, t := range s.tools() {
 		if t.allowed(auth) {
 			t.add(srv, auth)

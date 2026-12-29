@@ -17,13 +17,13 @@ func (h *Handlers) LoginPage(w http.ResponseWriter, r *http.Request) {
 		"OIDCEnabled":  h.cfg.Auth.OIDC.Enabled,
 		"OIDCProvider": h.cfg.Auth.OIDC.Provider,
 	}
-	h.render(w, "login", data)
+	h.render(w, r, "login", data)
 }
 
 // Login handles login form submission
 func (h *Handlers) Login(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		h.renderLoginError(w, "Invalid form data")
+		h.renderLoginError(w, r, "Invalid form data")
 		return
 	}
 
@@ -38,13 +38,13 @@ func (h *Handlers) Login(w http.ResponseWriter, r *http.Request) {
 	).Scan(&userID, &passwordHash)
 
 	if err != nil {
-		h.renderLoginError(w, "Invalid email or password")
+		h.renderLoginError(w, r, "Invalid email or password")
 		return
 	}
 
 	// Check password
 	if err := bcrypt.CompareHashAndPassword([]byte(passwordHash), []byte(password)); err != nil {
-		h.renderLoginError(w, "Invalid email or password")
+		h.renderLoginError(w, r, "Invalid email or password")
 		return
 	}
 
@@ -85,14 +85,14 @@ func (h *Handlers) Logout(w http.ResponseWriter, r *http.Request) {
 // OIDCLogin initiates OIDC login flow
 func (h *Handlers) OIDCLogin(w http.ResponseWriter, r *http.Request) {
 	if h.oidc == nil {
-		h.renderLoginError(w, "OIDC is not configured")
+		h.renderLoginError(w, r, "OIDC is not configured")
 		return
 	}
 
 	url, state, err := h.oidc.AuthCodeURL()
 	if err != nil {
 		h.logger.Error("failed to generate auth URL", "error", err)
-		h.renderLoginError(w, "Failed to initiate login")
+		h.renderLoginError(w, r, "Failed to initiate login")
 		return
 	}
 
@@ -113,14 +113,14 @@ func (h *Handlers) OIDCLogin(w http.ResponseWriter, r *http.Request) {
 // OIDCCallback handles OIDC callback
 func (h *Handlers) OIDCCallback(w http.ResponseWriter, r *http.Request) {
 	if h.oidc == nil {
-		h.renderLoginError(w, "OIDC is not configured")
+		h.renderLoginError(w, r, "OIDC is not configured")
 		return
 	}
 
 	// Get state from cookie
 	stateCookie, err := r.Cookie("oidc_state")
 	if err != nil {
-		h.renderLoginError(w, "Invalid state")
+		h.renderLoginError(w, r, "Invalid state")
 		return
 	}
 
@@ -135,7 +135,7 @@ func (h *Handlers) OIDCCallback(w http.ResponseWriter, r *http.Request) {
 
 	state := r.URL.Query().Get("state")
 	if state != stateCookie.Value {
-		h.renderLoginError(w, "Invalid state")
+		h.renderLoginError(w, r, "Invalid state")
 		return
 	}
 
@@ -148,7 +148,7 @@ func (h *Handlers) OIDCCallback(w http.ResponseWriter, r *http.Request) {
 		if errorDesc == "" {
 			errorDesc = "Authorization failed"
 		}
-		h.renderLoginError(w, errorDesc)
+		h.renderLoginError(w, r, errorDesc)
 		return
 	}
 
@@ -156,7 +156,7 @@ func (h *Handlers) OIDCCallback(w http.ResponseWriter, r *http.Request) {
 	userInfo, err := h.oidc.Exchange(r.Context(), state, code)
 	if err != nil {
 		h.logger.Error("OIDC exchange failed", "error", err)
-		h.renderLoginError(w, "Authentication failed: "+err.Error())
+		h.renderLoginError(w, r, "Authentication failed: "+err.Error())
 		return
 	}
 
@@ -172,7 +172,7 @@ func (h *Handlers) OIDCCallback(w http.ResponseWriter, r *http.Request) {
 		)
 		if err != nil {
 			h.logger.Error("failed to create OIDC user", "error", err)
-			h.renderLoginError(w, "Failed to create user")
+			h.renderLoginError(w, r, "Failed to create user")
 			return
 		}
 		h.logger.Info("created OIDC user", "email", userInfo.Email)
@@ -209,12 +209,12 @@ func (h *Handlers) createSession(w http.ResponseWriter, userID, email string) {
 	})
 }
 
-func (h *Handlers) renderLoginError(w http.ResponseWriter, message string) {
+func (h *Handlers) renderLoginError(w http.ResponseWriter, r *http.Request, message string) {
 	data := map[string]any{
 		"LocalEnabled": h.cfg.Auth.LocalEnabled,
 		"OIDCEnabled":  h.cfg.Auth.OIDC.Enabled,
 		"OIDCProvider": h.cfg.Auth.OIDC.Provider,
 		"Error":        message,
 	}
-	h.render(w, "login", data)
+	h.render(w, r, "login", data)
 }

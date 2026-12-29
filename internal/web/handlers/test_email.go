@@ -106,7 +106,7 @@ func (h *Handlers) SettingsTestEmail(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
 			data["Error"] = "Invalid form data or the request is too large"
 			data["SendToken"] = h.testEmailTokens.issue()
-			h.render(w, "settings_test_email", data)
+			h.render(w, r, "settings_test_email", data)
 			return
 		}
 		for _, k := range []string{"server", "from", "to", "source", "template", "subject", "variables", "html", "text"} {
@@ -121,7 +121,7 @@ func (h *Handlers) SettingsTestEmail(w http.ResponseWriter, r *http.Request) {
 			// page): show the form again and send nothing
 			data["Replayed"] = true
 			data["SendToken"] = h.testEmailTokens.issue()
-			h.render(w, "settings_test_email", data)
+			h.render(w, r, "settings_test_email", data)
 			return
 		}
 
@@ -135,7 +135,7 @@ func (h *Handlers) SettingsTestEmail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data["SendToken"] = h.testEmailTokens.issue()
-	h.render(w, "settings_test_email", data)
+	h.render(w, r, "settings_test_email", data)
 }
 
 // fillTestEmailLists adds the servers and templates to choose from

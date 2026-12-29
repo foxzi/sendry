@@ -31,10 +31,10 @@
             <dd>v{{.Template.CurrentVersion}}</dd>
 
             <dt data-i18n="common.created">Created</dt>
-            <dd>{{.Template.CreatedAt.Format "2006-01-02 15:04:05"}}</dd>
+            <dd>{{fmtTime .Template.CreatedAt "2006-01-02 15:04:05"}}</dd>
 
             <dt data-i18n="common.updated">Updated</dt>
-            <dd>{{.Template.UpdatedAt.Format "2006-01-02 15:04:05"}}</dd>
+            <dd>{{fmtTime .Template.UpdatedAt "2006-01-02 15:04:05"}}</dd>
         </dl>
     </div>
 </div>

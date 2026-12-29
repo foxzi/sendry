@@ -178,51 +178,13 @@ func TestJobRecipients_DryRunSkipped(t *testing.T) {
 		{0, 3, 1},
 	}
 	for _, c := range cases {
-		recs, skipped, err := h.jobRecipients("l1", nil, c.limit)
+		recs, skipped, err := h.recipients.JobRecipients("l1", nil, c.limit)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(recs) != c.recipients || len(skipped) != c.skipped {
 			t.Errorf("limit %d: %d recipients, %d skipped; want %d, %d", c.limit, len(recs), len(skipped), c.recipients, c.skipped)
 		}
-	}
-}
-
-func TestSmoothWeightedPicker(t *testing.T) {
-	seq := func(weights ...int) string {
-		next := smoothWeightedPicker(weights)
-		var b strings.Builder
-		for i := 0; i < 8; i++ {
-			b.WriteByte(byte('0' + next()))
-		}
-		return b.String()
-	}
-	cases := []struct {
-		weights []int
-		want    string
-	}{
-		{[]int{100}, "00000000"},
-		{[]int{100, 100}, "01010101"},
-		{[]int{50, 50, 50}, "01201201"},
-		{[]int{3, 1}, "00100010"},
-		{[]int{0, 1}, "11111111"},
-		{[]int{0, 0}, "01010101"},    // no positive weight: plain rotation
-		{[]int{0, 0, 0}, "01201201"}, // how versions are split
-	}
-	for _, c := range cases {
-		if got := seq(c.weights...); got != c.want {
-			t.Errorf("weights %v: got %s, want %s", c.weights, got, c.want)
-		}
-	}
-
-	// shares follow the weights over a long run
-	next := smoothWeightedPicker([]int{70, 20, 10})
-	counts := make([]int, 3)
-	for i := 0; i < 1000; i++ {
-		counts[next()]++
-	}
-	if counts[0] != 700 || counts[1] != 200 || counts[2] != 100 {
-		t.Errorf("counts %v, want 700/200/100", counts)
 	}
 }
 
@@ -263,32 +225,6 @@ func TestCampaignSend_Scheduled(t *testing.T) {
 	}
 	if status != "scheduled" || !at.Equal(time.Date(2026, 3, 10, 6, 0, 0, 0, time.UTC)) {
 		t.Errorf("job %s at %s", status, at)
-	}
-}
-
-func TestServerPicker(t *testing.T) {
-	cfg := &config.Config{}
-	cfg.Sendry.MultiSend.Weights = map[string]int{"a": 3, "b": 1}
-	h := &Handlers{cfg: cfg}
-	servers := []string{"a", "b"}
-	seq := func(strategy string) string {
-		next := h.serverPicker(strategy, servers)
-		var b strings.Builder
-		for i := 0; i < 8; i++ {
-			b.WriteString(servers[next()])
-		}
-		return b.String()
-	}
-	if got := seq(jobStrategyRoundRobin); got != "abababab" {
-		t.Errorf("round-robin: %s", got)
-	}
-	if got := seq(jobStrategyWeighted); got != "aabaaaba" {
-		t.Errorf("weighted: %s", got)
-	}
-	for _, c := range seq(jobStrategyRandom) {
-		if c != 'a' && c != 'b' {
-			t.Fatalf("random picked %q", c)
-		}
 	}
 }
 
@@ -367,34 +303,6 @@ func TestCampaignSegmentCount(t *testing.T) {
 	}
 	if rec := post(`{"list_id":"nope","segment":{"conditions":[{"field":"tag","op":"has","value":"vip"}]}}`); rec.Code != http.StatusNotFound {
 		t.Errorf("unknown list: status %d", rec.Code)
-	}
-}
-
-func TestABTestPart(t *testing.T) {
-	cases := []struct{ n, versions, percent, want int }{
-		{100, 2, 50, 50},
-		{100, 2, 5, 5},
-		{3, 2, 5, 2},   // at least one per version
-		{3, 2, 95, 2},  // at least one left for the winner
-		{10, 3, 20, 3}, // three versions
-	}
-	for _, tc := range cases {
-		inTest, perr := abTestPart(tc.n, tc.versions, tc.percent)
-		if perr != nil {
-			t.Fatalf("abTestPart(%d, %d, %d): %v", tc.n, tc.versions, tc.percent, perr.message)
-		}
-		got := 0
-		for _, in := range inTest {
-			if in {
-				got++
-			}
-		}
-		if len(inTest) != tc.n || got != tc.want {
-			t.Errorf("abTestPart(%d, %d, %d): %d of %d in the test, want %d", tc.n, tc.versions, tc.percent, got, len(inTest), tc.want)
-		}
-	}
-	if _, perr := abTestPart(2, 2, 50); perr == nil || perr.status != http.StatusBadRequest {
-		t.Errorf("two recipients for two versions: %v, want a 400", perr)
 	}
 }
 

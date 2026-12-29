@@ -27,9 +27,9 @@
             <dd class="text-danger">{{.Message.LastError}}</dd>
             {{end}}
             <dt data-i18n="common.created">Created</dt>
-            <dd>{{.Message.CreatedAt}}</dd>
+            <dd>{{fmtTime .Message.CreatedAt "2006-01-02 15:04:05"}}</dd>
             <dt data-i18n="common.updated">Updated</dt>
-            <dd>{{.Message.UpdatedAt}}</dd>
+            <dd>{{fmtTime .Message.UpdatedAt "2006-01-02 15:04:05"}}</dd>
         </dl>
     </div>
 </div>

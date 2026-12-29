@@ -127,7 +127,7 @@
                         <td><a href="/sends/{{.ID}}">{{slice .ID 0 8}}...</a>{{if eq .Kind "test"}} <span class="badge badge-draft" data-i18n="cmp.kind_test_badge">test</span>{{end}}</td>
                         <td class="cell-break">{{emailBreak .FromAddress}}</td>
                         <td class="cell-break">{{with jsonList .ToAddresses}}<span title="{{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}}">{{emailBreak (index . 0)}}</span>{{if gt (len .) 1}} <span class="text-muted">+{{sub (len .) 1}}</span>{{end}}{{end}}</td>
-                        <td>{{if .Subject}}{{if gt (len .Subject) 40}}{{slice .Subject 0 40}}...{{else}}{{.Subject}}{{end}}{{else}}<em data-i18n="cmp.no_subject">No subject</em>{{end}}</td>
+                        <td>{{if .Subject}}<span title="{{.Subject}}">{{truncate .Subject 40}}</span>{{else}}<em data-i18n="cmp.no_subject">No subject</em>{{end}}</td>
                         <td>{{.ServerName}}</td>
                         <td>
                             {{if eq .Status "sent"}}
@@ -141,8 +141,8 @@
                             {{end}}
                         </td>
                         <td>{{if .ErrorMessage}}<span class="text-muted" title="{{.ErrorMessage}}" data-i18n="error_type.{{errorType .ErrorMessage}}">{{(errorType .ErrorMessage).Label}}</span>{{else}}<span class="text-muted">–</span>{{end}}</td>
-                        <td>{{if .OpenedAt}}<span class="nowrap">{{.OpenedAt.Format "2006-01-02"}}</span> <span class="nowrap">{{.OpenedAt.Format "15:04"}}</span>{{else}}<span class="text-muted">-</span>{{end}}</td>
-                        <td><span class="nowrap">{{.CreatedAt.Format "2006-01-02"}}</span> <span class="nowrap">{{.CreatedAt.Format "15:04"}}</span></td>
+                        <td>{{if .OpenedAt}}<span class="nowrap">{{fmtTime .OpenedAt "2006-01-02"}}</span> <span class="nowrap">{{fmtTime .OpenedAt "15:04"}}</span>{{else}}<span class="text-muted">-</span>{{end}}</td>
+                        <td><span class="nowrap">{{fmtTime .CreatedAt "2006-01-02"}}</span> <span class="nowrap">{{fmtTime .CreatedAt "15:04"}}</span></td>
                     </tr>
                     {{end}}
                 </tbody>

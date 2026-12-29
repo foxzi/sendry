@@ -74,7 +74,7 @@ func (h *Handlers) RecipientListList(w http.ResponseWriter, r *http.Request) {
 		"AddressesLimit": addressSearchLimit,
 	}
 
-	h.render(w, "recipients", data)
+	h.render(w, r, "recipients", data)
 }
 
 // fillListUsage sets UsedBy on the lists, so the delete button can explain
@@ -102,7 +102,7 @@ func (h *Handlers) RecipientListNew(w http.ResponseWriter, r *http.Request) {
 		"User":   h.getUserFromContext(r),
 	}
 
-	h.render(w, "recipient_list_new", data)
+	h.render(w, r, "recipient_list_new", data)
 }
 
 func (h *Handlers) RecipientListCreate(w http.ResponseWriter, r *http.Request) {
@@ -201,7 +201,7 @@ func (h *Handlers) RecipientListView(w http.ResponseWriter, r *http.Request) {
 		"Tags":        tags,
 	}
 
-	h.render(w, "recipient_list_view", data)
+	h.render(w, r, "recipient_list_view", data)
 }
 
 // RecipientListReview records that a person checked the recipients of a list
@@ -250,7 +250,7 @@ func (h *Handlers) RecipientListEdit(w http.ResponseWriter, r *http.Request) {
 		"List":   list,
 	}
 
-	h.render(w, "recipient_list_edit", data)
+	h.render(w, r, "recipient_list_edit", data)
 }
 
 func (h *Handlers) RecipientListUpdate(w http.ResponseWriter, r *http.Request) {
@@ -326,7 +326,7 @@ func (h *Handlers) RecipientImportPage(w http.ResponseWriter, r *http.Request) {
 		"List":   list,
 	}
 
-	h.render(w, "recipient_import", data)
+	h.render(w, r, "recipient_import", data)
 }
 
 // importErrorsShown is how many error lines the import result page lists.
@@ -385,7 +385,7 @@ func (h *Handlers) RecipientImport(w http.ResponseWriter, r *http.Request) {
 		"ErrorsMore": errorsMore,
 	}
 
-	h.render(w, "recipient_import_result", data)
+	h.render(w, r, "recipient_import_result", data)
 }
 
 // RecipientAdd handles adding a single recipient

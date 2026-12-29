@@ -205,6 +205,7 @@ sendry_firewall_allowed_ports:
 
 sendry_web_enabled: false
 sendry_web_data_dir: /var/lib/sendry-web
+sendry_web_sends_max_age_days: 365  # Send history, days; 0 = keep forever
 sendry_web_listen: "127.0.0.1:8088"  # localhost only, Caddy will proxy
 
 # IP addresses/CIDRs allowed to access web panel (empty = allow all)

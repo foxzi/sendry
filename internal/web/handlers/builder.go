@@ -68,7 +68,7 @@ func (h *Handlers) BuilderPage(w http.ResponseWriter, r *http.Request) {
 		data["LegacyEmpty"] = len(sections) == 0 && t.HTML != ""
 	}
 
-	h.render(w, "template_builder", data)
+	h.render(w, r, "template_builder", data)
 }
 
 // builderForm is the template content posted by the builder
