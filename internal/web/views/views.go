@@ -52,14 +52,24 @@ var funcs = template.FuncMap{
 		}
 		return float64(a) * 100 / float64(b)
 	},
+	// slice cuts by characters: a cut by bytes breaks a Cyrillic letter in two
 	"slice": func(s string, start, end int) string {
-		if start >= len(s) {
+		r := []rune(s)
+		if start >= len(r) {
 			return ""
 		}
-		if end > len(s) {
-			end = len(s)
+		if end > len(r) {
+			end = len(r)
 		}
-		return s[start:end]
+		return string(r[start:end])
+	},
+	// truncate shortens s to max characters and marks the cut
+	"truncate": func(s string, max int) string {
+		r := []rune(s)
+		if len(r) <= max {
+			return s
+		}
+		return strings.TrimSpace(string(r[:max])) + "..."
 	},
 	"toJSON": func(v any) template.JS {
 		b, err := json.Marshal(v)
