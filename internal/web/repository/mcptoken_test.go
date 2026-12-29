@@ -262,7 +262,7 @@ func TestMCPToken_ActiveLimit(t *testing.T) {
 			first = r
 		}
 	}
-	if n, _ := repo.CountActive("u1"); n != models.MaxActiveMCPTokensPerUser {
+	if n, _ := countActiveMCPTokens(db, "u1", time.Now()); n != models.MaxActiveMCPTokensPerUser {
 		t.Fatalf("active: %d", n)
 	}
 	if _, err := repo.Create(MCPTokenCreateOptions{UserID: "u1", Name: "x"}); !errors.Is(err, ErrMCPTokenLimit) {
@@ -279,7 +279,7 @@ func TestMCPToken_ActiveLimit(t *testing.T) {
 	if _, err := db.Exec(`UPDATE mcp_tokens SET expires_at = ? WHERE user_id = 'u1' AND revoked_at IS NULL AND id != (SELECT id FROM mcp_tokens WHERE user_id = 'u1' AND revoked_at IS NULL LIMIT 1)`, time.Now().Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := repo.CountActive("u1"); n != 1 {
+	if n, _ := countActiveMCPTokens(db, "u1", time.Now()); n != 1 {
 		t.Errorf("active after expiry: %d", n)
 	}
 	newMCPToken(t, repo, "u1", nil, time.Hour)

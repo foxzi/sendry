@@ -178,19 +178,6 @@ type JobCampaignSettings struct {
 	GlobalVariables map[string]string `json:"global_variables,omitempty"`
 }
 
-// NewJobCampaignSettings takes the settings of a campaign and its variants as they are now.
-func NewJobCampaignSettings(c *Campaign, variants []CampaignVariant) *JobCampaignSettings {
-	s := &JobCampaignSettings{
-		CampaignID: c.ID, Name: c.Name, FromEmail: c.FromEmail, FromName: c.FromName, ReplyTo: c.ReplyTo,
-		Variables: c.Variables, TrackOpens: c.TrackOpens, TrackClicks: c.TrackClicks, AddUTM: c.AddUTM,
-		SubjectOverrides: map[string]string{},
-	}
-	for _, v := range variants {
-		s.SubjectOverrides[v.ID] = v.SubjectOverride
-	}
-	return s
-}
-
 // Campaign returns the campaign as the job froze it.
 func (s *JobCampaignSettings) Campaign() *Campaign {
 	return &Campaign{

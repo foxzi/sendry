@@ -403,16 +403,6 @@ func (h *Handlers) buildJobItems(variants []models.CampaignVariant, p jobParams,
 	return plan.Items, plan.Recipients, plan.Unsubscribed, nil
 }
 
-// abTestPart picks the recipients of the test part of an A/B test at random
-// (repository.ABTestPart); too few recipients for it is a 400.
-func abTestPart(n, versions, percent int) ([]bool, *statusError) {
-	inTest, err := repository.ABTestPart(n, versions, percent)
-	if err != nil {
-		return nil, &statusError{http.StatusBadRequest, err.Error()}
-	}
-	return inTest, nil
-}
-
 func (h *Handlers) CampaignJobs(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
@@ -448,31 +438,12 @@ func (h *Handlers) CampaignJobs(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "campaign_jobs", data)
 }
 
-// jobRecipients returns the active recipients of a list to send a job to, in
-// list order, at most limit of them (0 = all), and the recipients unsubscribed
-// in the list that were passed over to get them. With a segment only the
-// recipients matching it are looked at. With a dry-run limit only the
-// unsubscribed recipients met before the limit is reached are returned.
-func (h *Handlers) jobRecipients(listID string, seg *models.Segment, limit int) ([]models.Recipient, []models.Recipient, error) {
-	return h.recipients.JobRecipients(listID, seg, limit)
-}
-
 // Server distribution strategies of the campaign send form
 const (
 	jobStrategyRoundRobin = repository.StrategyRoundRobin
 	jobStrategyRandom     = repository.StrategyRandom
 	jobStrategyWeighted   = repository.StrategyWeighted
 )
-
-// serverPicker returns a function that yields server indexes for the job
-// items: plain rotation, uniformly random, or in proportion to the
-// sendry.multi_send.weights of the config.
-func (h *Handlers) serverPicker(strategy string, servers []string) func() int {
-	return repository.ServerPicker(strategy, servers, h.cfg.Sendry.MultiSend.Weights)
-}
-
-// smoothWeightedPicker is repository.SmoothWeightedPicker.
-func smoothWeightedPicker(in []int) func() int { return repository.SmoothWeightedPicker(in) }
 
 // parseScheduledAt parses the datetime-local value of the send form, entered
 // in the browser's time zone: the IANA name tz, or else offset, the minutes

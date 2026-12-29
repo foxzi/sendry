@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/foxzi/sendry/internal/web/models"
-	"github.com/foxzi/sendry/internal/web/repository"
 	"github.com/foxzi/sendry/internal/web/sendry"
 )
 
@@ -55,9 +54,4 @@ func (h *Handlers) updateSendStatus(id, status, errorMsg, serverMsgID string, se
 	if err := h.sends.UpdateStatus(id, status, errorMsg, serverMsgID, sentAt); err != nil {
 		h.logger.Error("failed to update test send status", "send_id", id, "error", err)
 	}
-}
-
-// senderDomain returns the domain of a From address, with or without a display name
-func senderDomain(from string) string {
-	return repository.SenderDomain(from)
 }

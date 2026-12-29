@@ -79,11 +79,6 @@ var funcs = template.FuncMap{
 		s := strings.ReplaceAll(string(b), "</", `<\/`)
 		return template.JS(s)
 	},
-	// softBreaks escapes s and allows line breaks after commas, so compact
-	// JSON wraps between fields instead of in the middle of a key.
-	"softBreaks": func(s string) template.HTML {
-		return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(s), ",", ",<wbr>"))
-	},
 	// emailBreak escapes an address and lets it wrap before the "@",
 	// so a narrow column shows "name" / "@domain" instead of a cut domain.
 	"emailBreak": func(s string) template.HTML {
@@ -233,12 +228,8 @@ func New() (*Engine, error) {
 	return e, nil
 }
 
-// Render renders a page for a viewer whose time zone is not known
-func (e *Engine) Render(w io.Writer, name string, data any) error {
-	return e.RenderIn(w, name, data, nil)
-}
-
-// RenderIn renders a page with its times in loc
+// RenderIn renders a page with its times in loc (nil: the viewer's time zone
+// is not known)
 func (e *Engine) RenderIn(w io.Writer, name string, data any, loc *time.Location) error {
 	page, ok := e.standalone[name]
 	if !ok {

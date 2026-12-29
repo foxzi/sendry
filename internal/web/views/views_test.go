@@ -21,7 +21,7 @@ func TestRenderJobErrors(t *testing.T) {
 	items := []models.SendJobItem{{Email: "a@example.org", Status: "failed", Error: "RCPT TO a failed: 550 5.1.1 User unknown"}}
 
 	var buf bytes.Buffer
-	err = e.Render(&buf, "job_view", map[string]any{
+	err = e.RenderIn(&buf, "job_view", map[string]any{
 		"Job":   job,
 		"Stats": models.JobStats{Total: 1, Failed: 1},
 		"Items": items,
@@ -30,7 +30,7 @@ func TestRenderJobErrors(t *testing.T) {
 			Failed   int
 			Retrying int
 		}{{Type: stats.ErrorAddressNotFound, Failed: 1}},
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("render job_view: %v", err)
 	}
@@ -40,7 +40,7 @@ func TestRenderJobErrors(t *testing.T) {
 	}
 
 	buf.Reset()
-	err = e.Render(&buf, "job_items", map[string]any{
+	err = e.RenderIn(&buf, "job_items", map[string]any{
 		"Job":        job,
 		"Items":      items,
 		"Total":      1,
@@ -49,7 +49,7 @@ func TestRenderJobErrors(t *testing.T) {
 		"Status":     "failed",
 		"ErrorType":  stats.ErrorAddressNotFound,
 		"ErrorTypes": stats.ErrorTypes,
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("render job_items: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestRenderSendErrors(t *testing.T) {
 	}}}
 
 	var buf bytes.Buffer
-	err = e.Render(&buf, "sends_list", map[string]any{
+	err = e.RenderIn(&buf, "sends_list", map[string]any{
 		"Sends":      sends,
 		"Stats":      &models.SendStats{Total: 1, Queued: 1},
 		"Total":      1,
@@ -90,7 +90,7 @@ func TestRenderSendErrors(t *testing.T) {
 			Failed   int
 			Retrying int
 		}{{Type: stats.ErrorTechnical, Retrying: 1}},
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("render sends_list: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestLayoutFooterYear(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 	var buf bytes.Buffer
-	if err := e.Render(&buf, "sends_list", map[string]any{}); err != nil {
+	if err := e.RenderIn(&buf, "sends_list", map[string]any{}, nil); err != nil {
 		t.Fatalf("render: %v", err)
 	}
 	if want := fmt.Sprintf("Sendry Web &copy; %d", time.Now().Year()); !strings.Contains(buf.String(), want) {

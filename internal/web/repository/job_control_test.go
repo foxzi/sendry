@@ -112,7 +112,7 @@ func TestPauseAndCancelRace(t *testing.T) {
 	}
 }
 
-func TestResumeRestartFinishAreGuarded(t *testing.T) {
+func TestResumeRetryFinishAreGuarded(t *testing.T) {
 	jobs := controlFixture(t)
 	var se *JobStatusError
 
@@ -157,15 +157,17 @@ func TestResumeRestartFinishAreGuarded(t *testing.T) {
 		t.Errorf("finish: %+v", got)
 	}
 
-	// restart: completed or failed only, completed_at cleared
-	if tr, err := jobs.RestartJob("f-run"); err != nil || tr.From != "failed" {
-		t.Fatalf("restart: %+v %v", tr, err)
+	// retry: completed or failed only, completed_at cleared
+	mustExec(t, jobs.db, `INSERT INTO recipients (id, list_id, email) VALUES ('r-retry', 'l1', 'retry@example.org')`)
+	mustExec(t, jobs.db, `INSERT INTO send_job_items (id, job_id, recipient_id, variant_id, status) VALUES ('i-retry', 'f-run', 'r-retry', 'v1', 'failed')`)
+	if n, err := jobs.RetryJob("f-run", false); err != nil || n != 1 {
+		t.Fatalf("retry: %d %v", n, err)
 	}
 	if got, _ := jobs.GetByID("f-run"); got.Status != "running" || got.CompletedAt != nil || got.StartedAt == nil {
-		t.Errorf("restarted: %+v", got)
+		t.Errorf("retried: %+v", got)
 	}
-	if _, err := jobs.RestartJob("f-paused"); !errors.As(err, &se) {
-		t.Errorf("restart paused: %v", err)
+	if _, err := jobs.RetryJob("f-paused", false); !errors.As(err, &se) {
+		t.Errorf("retry paused: %v", err)
 	}
 }
 

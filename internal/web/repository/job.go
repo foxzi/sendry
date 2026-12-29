@@ -236,26 +236,11 @@ func (r *JobRepository) UpdateStats(id string, stats models.JobStats) error {
 	return err
 }
 
-// RetryFailedItems puts the failed items of a job back to pending, clearing
+// resetFailedItems puts the failed items of a job back to pending, clearing
 // their delivery state, and returns how many were reset. The frozen template
 // of a variant none of whose messages reached the MTA is dropped, so the
 // retry picks up the fixed template (typically the failures were render
-// errors); a variant that has delivered mail keeps its frozen template.
-func (r *JobRepository) RetryFailedItems(jobID string) (int64, error) {
-	tx, err := r.db.Begin()
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
-
-	n, err := resetFailedItems(tx, jobID, false)
-	if err != nil {
-		return 0, err
-	}
-	return n, tx.Commit()
-}
-
-// resetFailedItems is the reset of RetryFailedItems inside a transaction. With
+// errors); a variant that has delivered mail keeps its frozen template. With
 // keepFrozen the frozen campaign settings and templates stay as they are.
 func resetFailedItems(tx execer, jobID string, keepFrozen bool) (int64, error) {
 	if keepFrozen {

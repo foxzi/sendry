@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/foxzi/sendry/internal/web/config"
-	"github.com/foxzi/sendry/internal/web/models"
 	"github.com/foxzi/sendry/internal/web/sendry"
 )
 
@@ -158,9 +157,7 @@ func TestCampaignFreezeIsWriteOnce(t *testing.T) {
 	exec(t, d, `UPDATE send_jobs SET status = 'running'`)
 	w.processJob(runningJob(t, w))
 
-	live, _ := w.campaigns.GetByID("c1")
-	variants, _ := w.campaigns.GetVariants("c1")
-	kept, err := w.jobs.FreezeCampaignSettings("j1", modelsSettings(live, variants))
+	kept, err := w.jobs.FreezeJobSettings("j1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,8 +288,4 @@ func TestRetryRefreezesOnlyWhenNothingWasDelivered(t *testing.T) {
 			checkFrozen(t, i, m)
 		}
 	})
-}
-
-func modelsSettings(c *models.Campaign, v []models.CampaignVariant) *models.JobCampaignSettings {
-	return models.NewJobCampaignSettings(c, v)
 }
