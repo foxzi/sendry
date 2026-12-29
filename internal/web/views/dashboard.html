@@ -22,7 +22,8 @@
     </a>
 </div>
 
-<div class="grid-2">
+<div class="{{if .User.IsAdmin}}grid-2{{end}}">
+    {{if .User.IsAdmin}}
     <div class="card">
         <div class="card-header">
             <h2 data-i18n="cmp.servers_status">Servers status</h2>
@@ -63,6 +64,7 @@
             {{end}}
         </div>
     </div>
+    {{end}}
 
     <div class="card">
         <div class="card-header">

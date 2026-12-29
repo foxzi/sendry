@@ -417,6 +417,7 @@ See the full [DNS Sync guide](dns-sync.md) for flags, output format, and authent
 - CSRF protection for state parameter in OIDC flow
 - Secure cookie settings (HttpOnly, Secure, SameSite)
 - Group-based access control with OIDC
+- Two roles: `admin` and `user`. The Infrastructure section (servers, queue, domains, DKIM, monitoring), the Administration section and the matching MCP token permissions are for admins only
 - API key encryption in database (planned)
 
 ## Troubleshooting

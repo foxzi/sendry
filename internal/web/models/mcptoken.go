@@ -94,15 +94,15 @@ type MCPPermissionDef struct {
 }
 
 // MCPPermissions is the single place that maps permission groups to roles.
-// The panel routes (internal/web/server) put only settings, users, API keys,
+// The panel routes (internal/web/server) put the Infrastructure section
+// (servers, queue, domains, DKIM, monitoring), settings, users, API keys,
 // tracking settings, global variables and the test-email page behind
-// AdminOnly; everything these groups cover (templates, audience, campaigns,
-// test sends, runs, recipient addresses, deletes, queue actions) is open to
-// the "user" role, so those groups are available to both roles. audit_log
-// and global_variables cover admin-only sections, so they need the admin
-// role. Raise MinRole to RoleAdmin here when a group starts covering an
-// admin-only section. Order is display order: by section, and inside a
-// section from the harmless to the dangerous.
+// AdminOnly, so the groups of the servers and admin sections need the admin
+// role. Everything the other groups cover (templates, audience, campaigns,
+// test sends, runs, recipient addresses, deletes) is open to the "user" role.
+// Raise MinRole to RoleAdmin here when a group starts covering an admin-only
+// section. Order is display order: by section, and inside a section from the
+// harmless to the dangerous.
 var MCPPermissions = []MCPPermissionDef{
 	{Key: MCPPermRead, Section: MCPSectionGeneral, MinRole: RoleUser, Always: true},
 
@@ -124,11 +124,11 @@ var MCPPermissions = []MCPPermissionDef{
 	{Key: MCPPermRecipRemove, Section: MCPSectionAudience, MinRole: RoleUser},
 	{Key: MCPPermDeleteLists, Section: MCPSectionAudience, MinRole: RoleUser},
 
-	{Key: MCPPermInfraView, Section: MCPSectionServers, MinRole: RoleUser},
-	{Key: MCPPermInfra, Section: MCPSectionServers, MinRole: RoleUser},
-	{Key: MCPPermInfraWrite, Section: MCPSectionServers, MinRole: RoleUser},
-	{Key: MCPPermDomains, Section: MCPSectionServers, MinRole: RoleUser},
-	{Key: MCPPermDNSPublish, Section: MCPSectionServers, MinRole: RoleUser},
+	{Key: MCPPermInfraView, Section: MCPSectionServers, MinRole: RoleAdmin},
+	{Key: MCPPermInfra, Section: MCPSectionServers, MinRole: RoleAdmin},
+	{Key: MCPPermInfraWrite, Section: MCPSectionServers, MinRole: RoleAdmin},
+	{Key: MCPPermDomains, Section: MCPSectionServers, MinRole: RoleAdmin},
+	{Key: MCPPermDNSPublish, Section: MCPSectionServers, MinRole: RoleAdmin},
 
 	{Key: MCPPermAudit, Section: MCPSectionAdmin, MinRole: RoleAdmin},
 	{Key: MCPPermVariables, Section: MCPSectionAdmin, MinRole: RoleAdmin},
