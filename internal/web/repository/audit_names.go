@@ -19,6 +19,7 @@ var auditNameQueries = map[string]string{
 	"user":           "SELECT id, email FROM users WHERE id IN ",
 	"api_key":        "SELECT id, name FROM api_keys WHERE id IN ",
 	"dkim_key":       "SELECT id, selector || '._domainkey.' || domain FROM dkim_keys WHERE id IN ",
+	"delivery_rule":  "SELECT id, trim(from_domain || ': ' || COALESCE((SELECT group_concat(value, ', ') FROM json_each(domains)), ''), ': ') FROM delivery_rules WHERE id IN ",
 	"job":            "SELECT j.id, COALESCE(c.name, '') FROM send_jobs j LEFT JOIN campaigns c ON c.id = j.campaign_id WHERE j.id IN ",
 }
 

@@ -260,7 +260,7 @@ func navSection(v any) string {
 		return "audience"
 	case "sends":
 		return "sends"
-	case "servers", "queue", "domains", "dkim", "monitoring", "test_email":
+	case "servers", "queue", "domains", "dkim", "delivery_rules", "monitoring", "test_email":
 		return "infra"
 	case "settings", "users", "apikeys", "mcptokens_admin", "tracking", "audit":
 		return "admin"

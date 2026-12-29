@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/foxzi/sendry/internal/web/models"
@@ -45,8 +46,12 @@ func (r *RecipientRepository) JobRecipients(listID string, seg *models.Segment, 
 type JobItemPlan struct {
 	Variants []models.CampaignVariant // the active versions, at least one
 	Servers  []string                 // at least one
-	// NextServer yields the index in Servers of the next item's server
-	NextServer func() int
+	// Rules narrow Servers to those preferred for mail from From to the recipient
+	From  string
+	Rules models.DeliveryRules
+	// ServerPicker makes the function that yields the index of the next
+	// item's server; each set of preferred servers has its own rotation
+	ServerPicker func(servers []string) func() int
 	// NextVariant yields the index in Variants of the next test item's
 	// version; versions are split evenly
 	NextVariant func() int
@@ -61,10 +66,16 @@ type JobItemPlan struct {
 // else. The items have no JobID yet.
 func BuildJobItems(recipients, unsubscribed []models.Recipient, p JobItemPlan) []models.SendJobItem {
 	items := make([]models.SendJobItem, len(recipients), len(recipients)+len(unsubscribed))
+	pickers := map[string]func() int{}
 	for i, recipient := range recipients {
+		servers := p.Rules.Prefer(p.Servers, p.From, recipient.Email)
+		key := strings.Join(servers, "\n")
+		if pickers[key] == nil {
+			pickers[key] = p.ServerPicker(servers)
+		}
 		items[i] = models.SendJobItem{
 			RecipientID: recipient.ID,
-			ServerName:  p.Servers[p.NextServer()],
+			ServerName:  servers[pickers[key]()],
 		}
 		if p.InTest == nil || p.InTest[i] {
 			items[i].VariantID = p.Variants[p.NextVariant()].ID

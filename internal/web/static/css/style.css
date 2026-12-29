@@ -4420,3 +4420,84 @@ td.actions form {
     .dv-servers li { grid-template-columns: minmax(0, 1fr) auto; }
     .dv-srv-state { grid-column: 1 / -1; grid-row: 2; }
 }
+
+/* Delivery rule as a route: a solid line from the sender through the server to
+   the recipients, and a dashed detour through another server after an error */
+.route-box { container-type: inline-size; min-width: 0; flex: 1; }
+.route { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); }
+.route-stop { position: relative; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 1.25rem .75rem 0; border-bottom: 2px solid var(--primary); }
+.route-stop::after, .route-detour::after { content: ""; position: absolute; width: 12px; height: 12px; border: 2px solid var(--primary); border-radius: 50%; background: var(--bg-card); }
+.route-stop::after { left: 0; bottom: -7px; }
+.route-stop strong, .route-detour strong { font-weight: 600; overflow-wrap: anywhere; }
+.route-cap { font-size: .8125rem; color: var(--text-muted); }
+.route-to { grid-area: 1 / 3; border-bottom-color: transparent; padding-right: 0; }
+.route-detour { position: relative; grid-area: 2 / 2; display: flex; flex-direction: column; margin: 7px -7px 6px 5px; padding: .5rem 1rem .75rem; border: 2px dashed var(--warning); border-top: 0; border-radius: 0 0 var(--radius) var(--radius); }
+.route-detour[hidden] { display: none; }
+.route-detour::after { left: 1rem; bottom: -7px; border-color: var(--warning); }
+
+.route-preview { padding: 1.5rem 1.75rem; border-bottom: 1px solid var(--border); }
+.df + .df-help { margin-top: .75rem; }
+
+.rule-form .route-preview { padding-block: 1rem .75rem; }
+.page-header:has(+ .rule-form) { margin-bottom: 1rem; }
+.rule-form .df-sec { padding-block: 1.125rem; }
+.rule-form .df-foot { padding-block: .75rem; }
+.rule-fields { display: grid; grid-template-columns: minmax(0, 14rem) minmax(0, 1fr); gap: 1rem 1.25rem; }
+.rule-providers { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .625rem; }
+.rule-provider { padding: .25rem .875rem; border: 1px solid var(--border); border-radius: 9999px; background: transparent; color: var(--text); font: inherit; font-size: .875rem; cursor: pointer; }
+.rule-provider:hover { border-color: var(--primary); }
+.rule-provider[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); font-weight: 600; }
+.rule-provider:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.rule-servers { display: flex; flex-wrap: wrap; gap: .5rem; }
+.rule-servers .df-mode { padding: .375rem .875rem; border: 1px solid var(--border); border-radius: var(--radius); }
+.rule-errors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem .75rem; margin: -.375rem -.625rem 0; }
+.rule-errors .df-mode { padding: .25rem .625rem; border-radius: var(--radius); }
+.rule-form .df-mode:has(input[type="checkbox"]:checked) { background: var(--primary-soft); }
+.rule-servers .df-mode:has(input:checked) { border-color: var(--primary); }
+.rule-servers .df-mode[hidden] { display: none; }
+.rule-kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.rule-kinds .df-mode { padding: .5rem .875rem; border: 1px solid var(--border); border-radius: var(--radius); }
+.rule-kinds .df-mode:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
+.rule-form:has(input[value="route"]:checked) .rule-only-retry, .rule-form:has(input[value="retry"]:checked) .rule-only-route { display: none; }
+.rule-hint { font-weight: 400; color: var(--text-muted); }
+
+.send-attempts { display: grid; gap: .5rem; list-style: none; overflow-wrap: anywhere; }
+
+@container (max-width: 32rem) {
+    .route { grid-template-columns: minmax(0, 1fr); }
+    .route-stop { padding: 0 0 1rem 1.25rem; border-bottom: 0; border-left: 2px solid var(--primary); }
+    .route-stop::after { left: -7px; top: 3px; }
+    .route-to { grid-area: auto; padding-bottom: 0; border-left-color: transparent; }
+    .route-detour { grid-area: auto; margin: 0; padding: 0 0 1rem 2.5rem; border: 0; border-left: 2px solid var(--primary); border-radius: 0; }
+    .route-detour::before { content: ""; position: absolute; left: 0; top: .75rem; width: 1.5rem; border-top: 2px dashed var(--warning); }
+    .route-detour::after { left: 1.375rem; top: 6px; }
+}
+.rule-table td { vertical-align: top; overflow-wrap: anywhere; }
+.rule-table tr:last-child td { border-bottom: 0; }
+@media (min-width: 641px) {
+    .df > .rule-table :is(th, td):first-child { padding-left: 1.75rem; }
+    .df > .rule-table :is(th, td):last-child { padding-right: 1.75rem; }
+    .rule-table td:first-child > span { white-space: nowrap; }
+}
+.df-fields .rule-table :is(th, td) { padding: .5rem .75rem .5rem 0; }
+.df-fields .rule-table thead th { padding-top: 0; }
+.rule-table .icon-actions { justify-content: flex-end; }
+.rule-table .rule-actions { width: 1%; padding-block: .375rem; }
+.rule-reasons { margin-left: .375rem; font-size: .8125rem; color: var(--text-muted); }
+@media (max-width: 640px) {
+    .rule-table, .rule-table tbody { display: block; }
+    .rule-table thead { display: none; }
+    .rule-table tr { position: relative; display: block; padding: .75rem 0; border-bottom: 1px solid var(--border); }
+    .rule-table tr:last-child { border-bottom: 0; }
+    .df > .rule-table tr { padding-inline: 1.25rem; }
+    .rule-table tr td, .df > .rule-table tr td, .df-fields .rule-table tr td { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: .5rem; padding: .125rem 0; border: 0; }
+    .rule-table tr td:first-child, .df > .rule-table tr td:first-child { padding-right: 5rem; }
+    .rule-table td[data-label]::before { content: attr(data-label); font-size: .8125rem; color: var(--text-muted); }
+    .rule-table tr td.rule-actions { position: absolute; top: .5rem; right: 0; display: block; width: auto; }
+    .df > .rule-table tr td.rule-actions { right: 1.25rem; }
+    .route-preview { padding-inline: 1.25rem; }
+}
+.df-page .header-actions .btn { white-space: nowrap; }
+@media (max-width: 640px) {
+    .rule-fields, .rule-errors, .rule-kinds { grid-template-columns: minmax(0, 1fr); }
+}

@@ -27,6 +27,8 @@ type Worker struct {
 	templates *repository.TemplateRepository
 	settings  *repository.SettingsRepository
 	tracking  *repository.TrackingRepository
+	domains   *repository.DomainRepository
+	rules     *repository.DeliveryRuleRepository
 	sendry    *sendry.Manager
 
 	batchSize    int
@@ -36,6 +38,8 @@ type Worker struct {
 	// rowid of the last queued job item and send checked, so status tracking cycles through all of them
 	queuedCursor     int64
 	queuedSendCursor int64
+
+	messagesPurgedAt time.Time
 
 	// jobs already warned about sending without the public origin
 	noOriginWarned sync.Map
@@ -74,6 +78,8 @@ func New(cfg *config.Config, db *sql.DB, logger *slog.Logger, workerCfg Config) 
 		templates:    repository.NewTemplateRepository(db),
 		settings:     repository.NewSettingsRepository(db),
 		tracking:     repository.NewTrackingRepository(db),
+		domains:      repository.NewDomainRepository(db),
+		rules:        repository.NewDeliveryRuleRepository(db),
 		sendry:       sendry.NewManager(cfg.Sendry.Servers),
 		batchSize:    workerCfg.BatchSize,
 		pollInterval: workerCfg.PollInterval,
@@ -121,6 +127,7 @@ func (w *Worker) processJobs() {
 	// Track status of queued items and API sends
 	w.trackQueuedItems()
 	w.trackQueuedSends()
+	w.cleanUpRetries()
 
 	// Get all running jobs
 	jobs, err := w.jobs.GetRunningJobs()
@@ -223,6 +230,16 @@ func (w *Worker) trackQueuedSends() {
 			continue
 		}
 
+		if newStatus == models.SendStatusFailed {
+			retried, err := w.retryElsewhere(send.ID, errorMsg)
+			if err != nil {
+				w.logger.Error("failed to send the email again through another server", "send_id", send.ID, "error", err)
+			}
+			if retried || err != nil {
+				continue
+			}
+		}
+
 		var sentAt *time.Time
 		if newStatus == models.SendStatusSent {
 			now := time.Now()
@@ -231,6 +248,11 @@ func (w *Worker) trackQueuedSends() {
 		if err := w.sends.UpdateStatus(send.ID, newStatus, errorMsg, send.ServerMsgID, sentAt); err != nil {
 			w.logger.Error("failed to update send status", "send_id", send.ID, "error", err)
 		} else {
+			if newStatus != models.SendStatusQueued {
+				if err := w.sends.DeleteMessage(send.ID); err != nil {
+					w.logger.Error("failed to delete the kept message", "send_id", send.ID, "error", err)
+				}
+			}
 			w.logger.Debug("send status updated", "send_id", send.ID, "old", send.Status, "new", newStatus)
 		}
 	}

@@ -132,8 +132,14 @@ func (h *Handlers) SendView(w http.ResponseWriter, r *http.Request) {
 		h.logger.Error("failed to load send events", "id", id, "error", err)
 	}
 
+	attempts, err := h.sends.Attempts(id)
+	if err != nil {
+		h.logger.Error("failed to load send attempts", "id", id, "error", err)
+	}
+
 	data := map[string]any{
 		"Title":        "Send details",
+		"Attempts":     attempts,
 		"Events":       events,
 		"Active":       "sends",
 		"User":         h.getUserFromContext(r),

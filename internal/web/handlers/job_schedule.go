@@ -72,7 +72,7 @@ func (h *Handlers) JobSchedule(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ab := abTest(params, variants)
-	items, recipients, unsubscribed, perr := h.buildJobItems(variants, params, ab)
+	items, recipients, unsubscribed, perr := h.buildJobItems(c.FromEmail, variants, params, ab)
 	if perr != nil {
 		h.scheduleFail(w, r, perr)
 		return

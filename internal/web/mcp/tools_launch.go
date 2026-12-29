@@ -194,7 +194,7 @@ func (s *Server) prepareLaunch(in launchIn) (*launchPrep, error) {
 // plan builds the items of the launch from the list as it is now.
 func (s *Server) plan(p *launchPrep) (*repository.LaunchPlan, error) {
 	return s.recipient.PlanLaunch(repository.LaunchPlanSpec{
-		ListID: p.list.ID, Variants: p.variants, Servers: p.servers, Strategy: p.strategy,
+		ListID: p.list.ID, From: p.c.FromEmail, Variants: p.variants, Servers: p.servers, Strategy: p.strategy,
 		Weights: s.weights, AB: p.ab,
 	})
 }

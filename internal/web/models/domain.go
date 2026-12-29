@@ -29,6 +29,12 @@ type Domain struct {
 	DKIMKey     *DKIMKey           `json:"dkim_key,omitempty"`
 }
 
+// DeliversOnlyToRecipients reports whether the servers send the mail of the
+// domain to its recipients and nobody else: no capture, redirect or copies.
+func (d *Domain) DeliversOnlyToRecipients() bool {
+	return d.Mode == "" || d.Mode == "production"
+}
+
 // DomainDeployment represents a domain deployment to a server
 type DomainDeployment struct {
 	ID         int64     `json:"id"`

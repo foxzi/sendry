@@ -475,6 +475,11 @@ func (s *Server) addLaunchPilot(srv *sdk.Server, auth *models.MCPAuth) {
 			return nil, launchPilotOut{}, userErrf("the recipient list has no active recipients")
 		}
 
+		rules, err := s.rules.List()
+		if err != nil {
+			return nil, launchPilotOut{}, s.internal("get delivery rules", err)
+		}
+
 		serversJSON, _ := json.Marshal(servers)
 		job := &models.SendJob{
 			CampaignID: c.ID, RecipientListID: list.ID, Servers: string(serversJSON), Strategy: pilotStrategy,
@@ -484,8 +489,9 @@ func (s *Server) addLaunchPilot(srv *sdk.Server, auth *models.MCPAuth) {
 		// versions and servers in rotation, the unsubscribed passed over as
 		// skipped items: the panel's own item builder
 		items := repository.BuildJobItems(recipients, unsubscribed, repository.JobItemPlan{
-			Variants: variants, Servers: servers,
-			NextServer: repository.RotateIndex(len(servers)), NextVariant: repository.RotateIndex(len(variants)),
+			Variants: variants, Servers: servers, From: c.FromEmail, Rules: rules,
+			ServerPicker: func(servers []string) func() int { return repository.RotateIndex(len(servers)) },
+			NextVariant:  repository.RotateIndex(len(variants)),
 		})
 		// The rules are checked in the transaction that stores the job, so two
 		// calls at once cannot both pass; a refusal or a failure stores

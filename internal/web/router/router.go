@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/mail"
+	"slices"
 	"strings"
 	"sync"
 
@@ -69,6 +70,7 @@ type EmailRouter struct {
 	templates       *repository.TemplateRepository
 	sends           *repository.SendRepository
 	settings        *repository.SettingsRepository
+	rules           *repository.DeliveryRuleRepository
 	sendry          *sendry.Manager
 	cfg             *config.MultiSendConfig
 	publicURL       string
@@ -76,7 +78,7 @@ type EmailRouter struct {
 	logger          *slog.Logger
 
 	mu         sync.Mutex
-	rrCounters map[string]int // Round-robin counters per domain
+	rrCounters map[string]int // Round-robin counters, by counterKey
 }
 
 // RouterConfig contains configuration for the router
@@ -85,6 +87,7 @@ type RouterConfig struct {
 	Templates       *repository.TemplateRepository
 	Sends           *repository.SendRepository
 	Settings        *repository.SettingsRepository
+	Rules           *repository.DeliveryRuleRepository // nil: no delivery rules
 	Sendry          *sendry.Manager
 	MultiSend       *config.MultiSendConfig
 	PublicURL       string
@@ -107,6 +110,7 @@ func NewEmailRouter(cfg RouterConfig) *EmailRouter {
 		templates:       cfg.Templates,
 		sends:           cfg.Sends,
 		settings:        cfg.Settings,
+		rules:           cfg.Rules,
 		sendry:          cfg.Sendry,
 		cfg:             cfg.MultiSend,
 		publicURL:       cfg.PublicURL,
@@ -204,7 +208,10 @@ func (r *EmailRouter) Send(ctx context.Context, req *APISendRequest, apiKey *mod
 	}
 	sendReq.From = from
 
-	// Select server
+	// Select server: the preferred ones for the recipients come first, the
+	// others are left for failover
+	rules := r.deliveryRules()
+	servers, preferred := preferServers(rules, servers, req.From, slices.Concat(req.To, req.CC, req.BCC))
 	var selectedServer *ServerInfo
 	if req.PreferServer != "" {
 		// Try to use preferred server
@@ -216,7 +223,7 @@ func (r *EmailRouter) Send(ctx context.Context, req *APISendRequest, apiKey *mod
 		}
 	}
 	if selectedServer == nil {
-		selectedServer = r.selectServer(senderDomain, servers)
+		selectedServer = r.selectServer(senderDomain, servers[:preferred])
 	}
 
 	// Create send record
@@ -241,15 +248,37 @@ func (r *EmailRouter) Send(ctx context.Context, req *APISendRequest, apiKey *mod
 	// The send ID is known now: add the pixel and tracked links
 	r.applyTracking(sendReq, send.ID, trackOpens, trackClicks)
 
+	// Keep the message if a rule may have to send it again through another
+	// server. Only for one recipient: the MTA fails a message as a whole, so
+	// others may have got it already.
+	kept := len(req.To) == 1 && len(req.CC)+len(req.BCC) == 0 && len(servers) > 1 &&
+		domain.DeliversOnlyToRecipients() && rules.Retry(req.From, req.To[0]) != nil
+	if kept {
+		if err := r.sends.SaveMessage(send.ID, repository.ToJSON(sendReq)); err != nil {
+			r.logger.Error("failed to keep the message, it will not be sent again on an error", "send_id", send.ID, "error", err)
+		}
+	}
+
 	// Send with failover
 	resp, actualServer, err := r.sendWithFailover(ctx, sendReq, servers, selectedServer)
 
 	// Update send record with result. Delivery is confirmed later by the worker polling the MTA.
 	if err != nil {
 		r.sends.UpdateStatus(send.ID, models.SendStatusFailed, err.Error(), "", nil)
+		if kept {
+			if err := r.sends.DeleteMessage(send.ID); err != nil {
+				r.logger.Error("failed to delete the kept message", "send_id", send.ID, "error", err)
+			}
+		}
 		return nil, err
 	}
 
+	// The worker asks this server for the result
+	if actualServer != send.ServerName {
+		if err := r.sends.SetServer(send.ID, actualServer); err != nil {
+			r.logger.Error("failed to record the server of the send", "send_id", send.ID, "error", err)
+		}
+	}
 	r.sends.UpdateStatus(send.ID, models.SendStatusQueued, "", resp.ID, nil)
 
 	r.logger.Info("email sent via API",
@@ -266,6 +295,50 @@ func (r *EmailRouter) Send(ctx context.Context, req *APISendRequest, apiKey *mod
 		ServerName:  actualServer,
 		ServerMsgID: resp.ID,
 	}, nil
+}
+
+// deliveryRules returns the rules. Problems with them are logged and never
+// fail a send.
+func (r *EmailRouter) deliveryRules() models.DeliveryRules {
+	if r.rules == nil {
+		return nil
+	}
+	rules, err := r.rules.List()
+	if err != nil {
+		r.logger.Error("delivery rules unavailable, sending without them", "error", err)
+		return nil
+	}
+	return rules
+}
+
+// preferServers puts the servers preferred by the rules for mail from the
+// sender to the recipients first and returns their number (all of them without
+// a matching rule).
+func preferServers(rules models.DeliveryRules, servers []ServerInfo, from string, recipients []string) ([]ServerInfo, int) {
+	names := make([]string, len(servers))
+	for i, s := range servers {
+		names[i] = s.Name
+	}
+	preferred := rules.Prefer(names, from, recipients...)
+	ordered := make([]ServerInfo, 0, len(servers))
+	var rest []ServerInfo
+	for _, s := range servers {
+		if slices.Contains(preferred, s.Name) {
+			ordered = append(ordered, s)
+		} else {
+			rest = append(rest, s)
+		}
+	}
+	return append(ordered, rest...), len(preferred)
+}
+
+// counterKey names the rotation counter of a set of servers: a counter is an
+// index into its own set, sets of different size must not share it.
+func counterKey(prefix string, servers []ServerInfo) string {
+	for _, s := range servers {
+		prefix += "\n" + s.Name
+	}
+	return prefix
 }
 
 // getDeployedServers returns servers where domain is deployed
@@ -420,8 +493,9 @@ func (r *EmailRouter) roundRobinSelect(domain string, servers []ServerInfo) *Ser
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	counter := r.rrCounters[domain]
-	r.rrCounters[domain] = (counter + 1) % len(servers)
+	key := counterKey(domain, servers)
+	counter := r.rrCounters[key]
+	r.rrCounters[key] = (counter + 1) % len(servers)
 
 	return &servers[counter]
 }
@@ -443,8 +517,9 @@ func (r *EmailRouter) weightedSelect(domain string, servers []ServerInfo) *Serve
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	counter := r.rrCounters["_weighted"]
-	r.rrCounters["_weighted"] = (counter + 1) % totalWeight
+	key := counterKey("_weighted", servers)
+	counter := r.rrCounters[key]
+	r.rrCounters[key] = (counter + 1) % totalWeight
 
 	cumulative := 0
 	for i := range servers {

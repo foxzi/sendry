@@ -24,31 +24,32 @@ import (
 )
 
 type Handlers struct {
-	cfg        *config.Config
-	db         *db.DB
-	logger     *slog.Logger
-	views      *views.Engine
-	sendry     *sendry.Manager
-	oidc       *auth.OIDCProvider
-	templates  *repository.TemplateRepository
-	recipients *repository.RecipientRepository
-	campaigns  *repository.CampaignRepository
-	jobs       *repository.JobRepository
-	settings   *repository.SettingsRepository
-	dkim       *repository.DKIMRepository
-	domains    *repository.DomainRepository
-	sends      *repository.SendRepository
-	apiKeys    *repository.APIKeyRepository
-	mcpTokens  *repository.MCPTokenRepository
-	blocks     *repository.BlockRepository
-	media      *repository.MediaRepository
-	userSMTP   *repository.UserSMTPRepository
-	cipher     *crypto.Cipher
-	router     *router.EmailRouter
-	tracking   *repository.TrackingRepository
-	unsubs     *repository.UnsubscribeRepository
-	dnsbl      *repository.DNSBLRepository
-	proxies    tracking.TrustedProxies // reverse proxies allowed to set the client IP
+	cfg           *config.Config
+	db            *db.DB
+	logger        *slog.Logger
+	views         *views.Engine
+	sendry        *sendry.Manager
+	oidc          *auth.OIDCProvider
+	templates     *repository.TemplateRepository
+	recipients    *repository.RecipientRepository
+	campaigns     *repository.CampaignRepository
+	jobs          *repository.JobRepository
+	settings      *repository.SettingsRepository
+	dkim          *repository.DKIMRepository
+	domains       *repository.DomainRepository
+	sends         *repository.SendRepository
+	apiKeys       *repository.APIKeyRepository
+	mcpTokens     *repository.MCPTokenRepository
+	blocks        *repository.BlockRepository
+	media         *repository.MediaRepository
+	userSMTP      *repository.UserSMTPRepository
+	cipher        *crypto.Cipher
+	router        *router.EmailRouter
+	tracking      *repository.TrackingRepository
+	unsubs        *repository.UnsubscribeRepository
+	dnsbl         *repository.DNSBLRepository
+	deliveryRules *repository.DeliveryRuleRepository
+	proxies       tracking.TrustedProxies // reverse proxies allowed to set the client IP
 
 	dnsProviders []dnsprovider.Provider // DNS hosting accounts from dns_providers
 
@@ -84,12 +85,14 @@ func New(cfg *config.Config, db *db.DB, logger *slog.Logger, v *views.Engine, oi
 	domains := repository.NewDomainRepository(db.DB)
 	sends := repository.NewSendRepository(db.DB)
 	apiKeys := repository.NewAPIKeyRepository(db.DB)
+	deliveryRules := repository.NewDeliveryRuleRepository(db.DB)
 
 	emailRouter := router.NewEmailRouter(router.RouterConfig{
 		Domains:         domains,
 		Templates:       templates,
 		Sends:           sends,
 		Settings:        settings,
+		Rules:           deliveryRules,
 		Sendry:          sendryMgr,
 		MultiSend:       &cfg.Sendry.MultiSend,
 		PublicURL:       cfg.Server.PublicURL,
@@ -98,31 +101,32 @@ func New(cfg *config.Config, db *db.DB, logger *slog.Logger, v *views.Engine, oi
 	})
 
 	return &Handlers{
-		cfg:        cfg,
-		db:         db,
-		logger:     logger,
-		views:      v,
-		sendry:     sendryMgr,
-		oidc:       oidcProvider,
-		templates:  templates,
-		recipients: repository.NewRecipientRepository(db.DB),
-		campaigns:  repository.NewCampaignRepository(db.DB),
-		jobs:       repository.NewJobRepository(db.DB),
-		settings:   settings,
-		dkim:       repository.NewDKIMRepository(db.DB),
-		domains:    domains,
-		sends:      sends,
-		apiKeys:    apiKeys,
-		mcpTokens:  repository.NewMCPTokenRepository(db.DB),
-		blocks:     repository.NewBlockRepository(db.DB),
-		media:      repository.NewMediaRepository(db.DB),
-		userSMTP:   repository.NewUserSMTPRepository(db.DB),
-		cipher:     ciph,
-		router:     emailRouter,
-		tracking:   repository.NewTrackingRepository(db.DB),
-		unsubs:     repository.NewUnsubscribeRepository(db.DB),
-		dnsbl:      repository.NewDNSBLRepository(db.DB),
-		proxies:    proxies,
+		cfg:           cfg,
+		db:            db,
+		logger:        logger,
+		views:         v,
+		sendry:        sendryMgr,
+		oidc:          oidcProvider,
+		templates:     templates,
+		recipients:    repository.NewRecipientRepository(db.DB),
+		campaigns:     repository.NewCampaignRepository(db.DB),
+		jobs:          repository.NewJobRepository(db.DB),
+		settings:      settings,
+		dkim:          repository.NewDKIMRepository(db.DB),
+		domains:       domains,
+		sends:         sends,
+		apiKeys:       apiKeys,
+		mcpTokens:     repository.NewMCPTokenRepository(db.DB),
+		blocks:        repository.NewBlockRepository(db.DB),
+		media:         repository.NewMediaRepository(db.DB),
+		userSMTP:      repository.NewUserSMTPRepository(db.DB),
+		cipher:        ciph,
+		router:        emailRouter,
+		tracking:      repository.NewTrackingRepository(db.DB),
+		unsubs:        repository.NewUnsubscribeRepository(db.DB),
+		dnsbl:         repository.NewDNSBLRepository(db.DB),
+		deliveryRules: deliveryRules,
+		proxies:       proxies,
 
 		dnsProviders: dnsprovider.FromConfig(cfg.DNSProviders),
 

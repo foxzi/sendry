@@ -1,0 +1,27 @@
+{{define "content"}}
+<div class="df-page">
+    <div class="page-header">
+        <div>
+            <h1 data-i18n="infra.delivery_rules">Delivery rules</h1>
+            <p class="text-muted" data-i18n="infra.dr_sub">Through which servers mail goes, and when it is sent again through another one. Mail without a rule goes through the servers of its domain in turn.</p>
+        </div>
+        {{if .Routes}}
+        <div class="header-actions">
+            <a href="/delivery-rules/new" class="btn btn-primary" data-i18n="infra.dr_add">Add a rule</a>
+        </div>
+        {{end}}
+    </div>
+
+    <div class="df">
+        {{if .Routes}}
+        {{template "delivery_rule_table" .Routes}}
+        {{else}}
+        <div class="empty-state">
+            <p data-i18n="infra.dr_empty">No rules yet. Add one if a mail service takes your mail better from one of the servers.</p>
+            <a href="/delivery-rules/new" class="btn btn-primary" data-i18n="infra.dr_add">Add a rule</a>
+        </div>
+        {{end}}
+    </div>
+    {{if .Routes}}<p class="df-help" data-i18n="infra.dr_order">If several rules fit an email, a rule for its sender domain wins, then a rule for its recipient domain.</p>{{end}}
+</div>
+{{end}}

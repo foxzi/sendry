@@ -32,6 +32,7 @@
                 <option value="dkim_key" {{if eq .Filter.EntityType "dkim_key"}}selected{{end}} data-i18n="admin.entity.dkim_key">DKIM key</option>
                 <option value="server" {{if eq .Filter.EntityType "server"}}selected{{end}} data-i18n="admin.entity.server">Server</option>
                 <option value="mta_message" {{if eq .Filter.EntityType "mta_message"}}selected{{end}} data-i18n="admin.entity.mta_message">Queue message</option>
+                <option value="delivery_rule" {{if eq .Filter.EntityType "delivery_rule"}}selected{{end}} data-i18n="admin.entity.delivery_rule">Delivery rule</option>
                 <option value="smtp_server" {{if eq .Filter.EntityType "smtp_server"}}selected{{end}} data-i18n="admin.entity.smtp_server">SMTP server</option>
                 <option value="api_key" {{if eq .Filter.EntityType "api_key"}}selected{{end}} data-i18n="admin.entity.api_key">API key</option>
                 <option value="mcp_token" {{if eq .Filter.EntityType "mcp_token"}}selected{{end}} data-i18n="admin.entity.mcp_token">MCP token</option>

@@ -1,0 +1,163 @@
+{{define "content"}}
+<div class="df-page">
+    <a href="{{.Back}}" class="df-back">{{if eq .Back "/delivery-rules"}}<span data-i18n="infra.delivery_rules">Delivery rules</span>{{else}}{{.BackDomain}}{{end}}</a>
+    <div class="page-header">
+        {{if .Rule.ID}}<h1 data-i18n="infra.dr_edit">Edit rule</h1>{{else}}<h1 data-i18n="infra.dr_new">New rule</h1>{{end}}
+    </div>
+
+    {{with .Error}}<div class="alert alert-error" role="alert" data-i18n="{{.Key}}" data-i18n-arg-domain="{{.Domain}}">{{.Text}}</div>{{end}}
+
+    <form method="post" action="/delivery-rules{{if .Rule.ID}}/{{.Rule.ID}}{{end}}" class="df rule-form" id="rule-form">
+        <input type="hidden" name="back" value="{{.BackDomain}}">
+        <div class="route-preview">{{template "delivery_route" .Route}}</div>
+
+        <section class="df-sec">
+            <div class="df-about">
+                <h2 id="kind-title" data-i18n="infra.dr_kind">What the rule does</h2>
+            </div>
+            <div class="df-fields rule-kinds" role="radiogroup" aria-labelledby="kind-title">
+                <label class="df-mode"><input type="radio" name="kind" value="route"{{if not .IsRetry}} checked{{end}}>
+                    <span><b data-i18n="infra.dr_kind_route">Chooses the server</b><span data-i18n="infra.dr_kind_route_about">This mail goes through the chosen servers. For the API and campaigns.</span></span></label>
+                <label class="df-mode"><input type="radio" name="kind" value="retry"{{if .IsRetry}} checked{{end}}>
+                    <span><b data-i18n="infra.dr_kind_retry">Sends again after an error</b><span data-i18n="infra.dr_kind_retry_about">Sends once more through another server. Only for the API, one recipient.</span></span></label>
+            </div>
+        </section>
+
+        <section class="df-sec">
+            <div class="df-about">
+                <h2 data-i18n="infra.dr_mail">Which mail</h2>
+                <p data-i18n="infra.dr_mail_about">The rule works for mail from this sender to these recipients.</p>
+            </div>
+            <div class="df-fields rule-fields">
+                <div class="df-field">
+                    <label for="from_domain" data-i18n="infra.dr_from">Sender domain</label>
+                    <select id="from_domain" name="from_domain" class="input">
+                        <option value="" data-i18n="infra.dr_any_domain">any domain</option>
+                        {{range .Domains}}
+                        <option value="{{.Name}}" data-servers="{{joinList .Servers}}"{{if eq .Name $.Rule.FromDomain}} selected{{end}}>{{.Name}}</option>
+                        {{end}}
+                    </select>
+                </div>
+                <div class="df-field">
+                    <label for="domains"><span data-i18n="infra.dr_domains">Recipient domains</span> <span class="rule-hint" data-i18n="infra.dr_domains_help">separated by commas, empty for all</span></label>
+                    <input type="text" id="domains" name="domains" class="input" autocomplete="off" spellcheck="false" value="{{joinList .Rule.Domains}}">
+                    <div class="rule-providers">
+                        {{range .Providers}}
+                        <button type="button" class="rule-provider" aria-pressed="false" data-domains="{{joinList .Domains}}">{{.Name}}</button>
+                        {{end}}
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="df-sec rule-only-retry">
+            <div class="df-about">
+                <h2 id="errors-title" data-i18n="infra.dr_errors">After which errors</h2>
+            </div>
+            <div class="df-fields rule-errors" role="group" aria-labelledby="errors-title">
+                {{range $t := .RetryErrors}}
+                <label class="df-mode"><input type="checkbox" name="retry_on" value="{{$t}}"{{range $.Rule.RetryOn}}{{if eq . (print $t)}} checked{{end}}{{end}}>
+                    <span><b data-i18n="error_type.{{$t}}">{{$t.Label}}</b><span data-i18n="infra.dr_on_{{$t}}"></span></span></label>
+                {{end}}
+            </div>
+        </section>
+
+        <section class="df-sec">
+            <div class="df-about" id="servers-title">
+                <h2 class="rule-only-route" data-i18n="infra.dr_servers">Send through</h2>
+                <h2 class="rule-only-retry" data-i18n="infra.dr_retry_servers">Send again through</h2>
+                <p class="rule-only-route" data-i18n="infra.dr_servers_help">Several servers take turns.</p>
+                <p class="rule-only-retry" data-i18n="infra.dr_retry_servers_help">Each tries once. None chosen: any other one.</p>
+            </div>
+            <div class="df-fields">
+                <div class="rule-servers" role="group" aria-labelledby="servers-title">
+                    {{range $s := .Servers}}
+                    <label class="df-mode"><input type="checkbox" name="servers" value="{{$s.Name}}"{{range $.Rule.Servers}}{{if eq . $s.Name}} checked{{end}}{{end}}>
+                        <span><b>{{$s.Name}}</b></span></label>
+                    {{end}}
+                </div>
+                <p class="text-muted" id="no-servers" hidden data-i18n="infra.dr_no_servers">The domain is not deployed to any server yet.</p>
+            </div>
+        </section>
+
+        <div class="df-foot">
+            <div class="df-foot-btns">
+                <a href="{{.Back}}" class="btn btn-secondary" data-i18n="cancel">Cancel</a>
+                <button type="submit" class="btn btn-primary" data-i18n="infra.dr_save">Save rule</button>
+            </div>
+        </div>
+    </form>
+</div>
+
+<script>
+(function() {
+    var form = document.getElementById('rule-form');
+    var domains = document.getElementById('domains');
+    var from = document.getElementById('from_domain');
+    var providers = Array.from(form.querySelectorAll('.rule-provider'));
+
+    function split(s) { return s.toLowerCase().split(/[\s,;]+/).map(function(d) { return d.replace(/^@/, ''); }).filter(Boolean); }
+    function has(list, part) { return part.every(function(d) { return list.indexOf(d) >= 0; }); }
+    function checked(name) { return Array.from(form.querySelectorAll('input[name="' + name + '"]:checked:enabled')); }
+
+    // Writes the items into a part of the route; an item with a key is translated
+    function fill(part, items, emptyKey) {
+        var el = form.querySelector('[data-route="' + part + '"]');
+        el.textContent = '';
+        (items.length ? items : [{key: emptyKey}]).forEach(function(item, i) {
+            if (i) el.append(', ');
+            if (!item.key) { el.append(item); return; }
+            var span = document.createElement('span');
+            span.setAttribute('data-i18n', item.key);
+            span.textContent = I18n.t(item.key);
+            el.append(span);
+        });
+    }
+    function values(inputs) { return inputs.map(function(i) { return i.value; }); }
+
+    // Only the servers the sender domain is deployed to are offered. The ticks
+    // of the others are kept, in case the domain is changed back, but not sent.
+    function offerServers() {
+        var deployed = from.value ? split(from.selectedOptions[0].dataset.servers || '') : null;
+        form.querySelectorAll('.rule-servers input').forEach(function(input) {
+            input.disabled = !!deployed && deployed.indexOf(input.value.toLowerCase()) < 0;
+            input.closest('label').hidden = input.disabled;
+        });
+        document.getElementById('no-servers').hidden = !deployed || deployed.length > 0;
+    }
+
+    function redraw() {
+        offerServers();
+        var list = split(domains.value), named = [], rest = list;
+        providers.forEach(function(button) {
+            var own = split(button.dataset.domains), on = has(list, own);
+            button.setAttribute('aria-pressed', on);
+            if (!on) return;
+            named.push(button.textContent);
+            rest = rest.filter(function(d) { return own.indexOf(d) < 0; });
+        });
+        var retry = checked('kind')[0].value === 'retry';
+        var errors = checked('retry_on'), servers = values(checked('servers'));
+        fill('from', from.value ? [from.value] : [], 'infra.dr_any_domain');
+        fill('to', named.concat(rest), 'infra.dr_everyone');
+        fill('via', retry ? [] : servers, retry ? 'infra.dr_as_usual' : 'infra.dr_not_chosen');
+        fill('errors', errors.map(function(i) { return {key: 'error_type.' + i.value}; }), 'infra.dr_not_chosen');
+        fill('retry', servers, 'infra.dr_other_server');
+        form.querySelector('[data-route="detour"]').hidden = !retry;
+    }
+
+    providers.forEach(function(button) {
+        button.addEventListener('click', function() {
+            var list = split(domains.value), own = split(button.dataset.domains);
+            list = has(list, own)
+                ? list.filter(function(d) { return own.indexOf(d) < 0; })
+                : list.concat(own.filter(function(d) { return list.indexOf(d) < 0; }));
+            domains.value = list.join(', ');
+            redraw();
+        });
+    });
+    form.addEventListener('input', redraw);
+    document.addEventListener('DOMContentLoaded', redraw);
+})();
+</script>
+{{end}}

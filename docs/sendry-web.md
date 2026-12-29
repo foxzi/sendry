@@ -122,6 +122,36 @@ sendry:
 
 Strategies: `round_robin` sends to servers in turn, `weighted` follows `weights`, `first_healthy` always uses the first server in the list. `domain_affinity` is not implemented yet: the value is accepted but works as `round_robin` (a warning is logged at startup). The old name `weighted_round_robin` is a deprecated alias of `weighted`. An unknown value is a configuration error.
 
+### Delivery rules
+
+The page Infrastructure → Delivery rules (admins only) sets through which servers mail goes and when it is sent again through another one. The rules of a domain are also shown on its page. They are kept in the panel database and work at once, without a restart.
+
+A rule is for a sender domain (or any) and recipient domains (or all) and is of one of two kinds:
+
+- **Chooses the server** — this mail goes through the chosen servers, for example `icloud.com, me.com, mac.com` → `mx2`. A sender domain or recipient domains must be given, a rule for all mail is refused.
+- **Sends again after an error** — after the chosen errors the email is sent once more through another server.
+
+If several rules of a kind fit an email, a rule for its sender domain wins, then a rule for its recipient domain. Rules of different kinds work together. Only one rule of a kind can be for the same sender and recipient domain.
+
+Preferred servers:
+
+- They apply to mail sent through the API and to campaigns. A campaign uses the servers chosen at its launch; the server of each email is picked when the launch is started or scheduled.
+- Several servers take turns by the `multi_send` strategy (by its own strategy in a campaign).
+- This is a preference. When the sender domain is deployed to none of the servers, the email goes as usual. When a server does not take the email and `failover` is on, the panel tries the other servers of the domain.
+- `prefer_server` of an API request wins over a rule. Test emails do not use the rules.
+- A recipient domain is matched as a whole, subdomains are listed separately.
+
+Sending again:
+
+- Works for emails sent through the API to one recipient (no CC or BCC) from a domain in the `production` mode. Campaigns are not sent again.
+- It starts when the server finally gives up. After a temporary error the server first uses up its own attempts, which can take hours.
+- A wrong address and a full mailbox are not among the errors to choose: another server does not help there.
+- Each server the domain is deployed to tries once. The page of the email lists the failed attempts.
+- For this the panel keeps the ready text of such emails in its database until the delivery is over, for each server 3 days at most. An email accepted before the rule was created is not kept and not sent again.
+- If a server got the email but its answer was lost, the email is not sent further: it may have been delivered.
+- The failed copy stays in the DLQ of its server. Do not retry it there if the email was delivered through another server, the recipient would get it twice.
+- The server that failed still sends its bounce message to the sender address.
+
 ## CLI Commands
 
 ### Server Management

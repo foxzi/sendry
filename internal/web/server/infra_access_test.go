@@ -49,7 +49,7 @@ func TestInfrastructureIsAdminOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes := regexp.MustCompile(`"(GET|POST|PUT|DELETE) (/(?:servers|queue|domains|dkim|monitoring|nav-stats)(?:/[^"]*)?)"`).FindAllStringSubmatch(string(src), -1)
+	routes := regexp.MustCompile(`"(GET|POST|PUT|DELETE) (/(?:servers|queue|domains|dkim|delivery-rules|monitoring|nav-stats)(?:/[^"]*)?)"`).FindAllStringSubmatch(string(src), -1)
 	if len(routes) < 40 {
 		t.Fatalf("found only %d routes", len(routes))
 	}

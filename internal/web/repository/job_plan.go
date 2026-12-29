@@ -159,6 +159,7 @@ var ErrNoActiveRecipients = errors.New("no active recipients")
 // LaunchPlanSpec says what to build the items of a launch from.
 type LaunchPlanSpec struct {
 	ListID  string
+	From    string          // sender address, the delivery rules depend on its domain
 	Segment *models.Segment // nil: the whole list
 	Limit   int             // dry-run limit; 0 = all
 	// Variants are the active versions, Servers the servers to use; both
@@ -199,12 +200,20 @@ func (r *RecipientRepository) PlanLaunch(spec LaunchPlanSpec) (*LaunchPlan, erro
 			return nil, err
 		}
 	}
+	rules, err := listDeliveryRules(r.db)
+	if err != nil {
+		return nil, err
+	}
 	// versions are split evenly, with or without a test (a test compares them
 	// on equal groups, and each gets at least one recipient)
 	items := BuildJobItems(recipients, unsubscribed, JobItemPlan{
-		Variants:    spec.Variants,
-		Servers:     spec.Servers,
-		NextServer:  ServerPicker(spec.Strategy, spec.Servers, spec.Weights),
+		Variants: spec.Variants,
+		Servers:  spec.Servers,
+		From:     spec.From,
+		Rules:    rules,
+		ServerPicker: func(servers []string) func() int {
+			return ServerPicker(spec.Strategy, servers, spec.Weights)
+		},
 		NextVariant: SmoothWeightedPicker(make([]int, len(spec.Variants))),
 		InTest:      inTest,
 	})

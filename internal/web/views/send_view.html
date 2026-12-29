@@ -79,6 +79,18 @@
                 <th data-i18n="common.server">Server</th>
                 <td>{{.Send.ServerName}}</td>
             </tr>
+            {{if .Attempts}}
+            <tr>
+                <th data-i18n="cmp.attempts">Not delivered through</th>
+                <td>
+                    <ul class="send-attempts">
+                        {{range .Attempts}}
+                        <li><strong>{{.ServerName}}</strong> <span class="text-muted">{{fmtTime .CreatedAt "2006-01-02 15:04:05"}}</span> <span class="badge" data-i18n="error_type.{{errorType .ErrorMessage}}">{{(errorType .ErrorMessage).Label}}</span> <span class="text-danger">{{.ErrorMessage}}</span></li>
+                        {{end}}
+                    </ul>
+                </td>
+            </tr>
+            {{end}}
             {{if .Send.ServerMsgID}}
             <tr>
                 <th data-i18n="cmp.server_msg_id">Server Message ID</th>

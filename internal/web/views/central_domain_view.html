@@ -117,6 +117,21 @@
                 {{end}}
             </ul>
         </section>
+
+        <section class="df-sec scroll-target" id="delivery-rules">
+            <div class="df-about">
+                <h2 data-i18n="infra.delivery_rules">Delivery rules</h2>
+                <p data-i18n="infra.dr_domain_about">Through which servers the mail of the domain goes, and when it is sent again through another one.</p>
+            </div>
+            <div class="df-fields">
+                {{if .Routes}}
+                {{template "delivery_rule_table" .Routes}}
+                {{else}}
+                <p class="text-muted" data-i18n="infra.dr_domain_empty">No rules: mail goes through the servers of the domain in turn.</p>
+                {{end}}
+                <p class="dv-gap"><a href="/delivery-rules/new?domain={{.Domain.Domain}}" class="btn btn-secondary" data-i18n="infra.dr_add">Add a rule</a></p>
+            </div>
+        </section>
     </div>
 
     <div class="df scroll-target" id="dns-check">

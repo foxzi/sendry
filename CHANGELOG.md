@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- sendry-web: delivery rules (Infrastructure → Delivery rules, also on the page of a domain): through which servers mail from a sender domain to chosen recipient domains goes, e.g. iCloud through mx2 only, for mail sent through the API and campaigns. Another kind of rule sends an API email again through another server after chosen errors, e.g. when it was taken for spam; the page of the email lists the failed attempts
 - sendry-web, MCP infrastructure: new right "View infrastructure" (`list_servers`, `check_server_blacklists`, `get_domain`, `list_dkim_keys`, `list_sandbox_messages`), "Domains and DKIM" (`create_domain`, `update_domain`, `create_dkim_key`, `deploy_domain` with a warning and a `confirm_code`) and "Publish DNS" (`preview_dns_publish`, `publish_dns`, namedot only). Deleting stays in the panel; existing tokens do not get these rights
 - sendry-web, MCP recipients: `list_recipients` and `get_recipient` need the new right "View recipients"; `update_recipient`, `update_recipient_list`; `remove_recipients` and `unsubscribe_recipients` need the new right "Remove and unsubscribe recipients"
 - sendry-web, MCP single sends: `list_sends` has the filters of the Sends page, `get_send` shows one email with its opens and clicks, `get_send_stats` counts sends and errors for a period
@@ -22,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - sendry-web: on the page of your MCP tokens the form of a new token stays in view while the table scrolls
 
 ### Fixed
+- sendry-web: when failover moved an API email to another server, the panel kept the name of the first one and never learned the delivery result
 - sendry-web: `POST /api/v1/send` and `/api/v1/send/template` accept `from_name`; the panel ignored it, and mail sent by sites came without the sender name
 - sendry-web: unfolding the domains of an API key no longer changes the column widths of the table
 - sendry-web: the DKIM selector of a domain is always that of its key. It could differ, and the key was published in DNS under a name the servers do not sign with. Such domains are shown as outdated after the update until they are synced to the servers once

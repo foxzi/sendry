@@ -119,6 +119,7 @@ type Server struct {
 	dkim      *repository.DKIMRepository
 	dnsbl     *repository.DNSBLRepository
 	settings  *repository.SettingsRepository
+	rules     *repository.DeliveryRuleRepository
 	recipient *repository.RecipientRepository
 	unsubs    *repository.UnsubscribeRepository
 	deleter   *repository.MCPDeleter
@@ -163,6 +164,7 @@ func New(db *sql.DB, logger *slog.Logger, version string) *Server {
 		dkim:        repository.NewDKIMRepository(db),
 		dnsbl:       repository.NewDNSBLRepository(db),
 		settings:    repository.NewSettingsRepository(db),
+		rules:       repository.NewDeliveryRuleRepository(db),
 		recipient:   repository.NewRecipientRepository(db),
 		unsubs:      repository.NewUnsubscribeRepository(db),
 		deleter:     repository.NewMCPDeleter(db),
